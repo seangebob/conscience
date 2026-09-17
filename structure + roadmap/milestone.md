@@ -1,0 +1,275 @@
+# Milestones
+
+Component breakdown and completion milestones for the local memory graph.
+Source architecture: [roadmap.md](roadmap.md) — this file sequences it into shippable units.
+
+**Invariants that hold at every milestone:**
+1. No network calls in the pipeline. Ever.
+2. `chat.db` is never queried live — only a snapshot copy.
+3. Every asserted fact carries message IDs back to its evidence.
+
+---
+
+## Module layout
+
+```
+memory-graph/
+├── data/                      # gitignored: snapshots + derived DBs
+│   ├── snapshots/chat.db      # copied, read-only
+│   ├── snapshots/contacts.abcddb
+│   └── memory.db              # everything derived lives here
+├── memgraph/
+│   ├── ingest/                # M1: chat_db.py, attributed_body.py
+│   ├── resolve/               # M2: contacts.py, identity.py, phone.py
+│   ├── graph/                 # M3: schema.sql, build.py, ner.py
+│   ├── signal/                # M4: frequency.py, changepoints.py
+│   ├── retrieve/              # M5: embed.py, index.py, select.py
+│   ├── narrate/               # M6: prompt.py, generate.py
+│   └── verify/                # M7: citations.py, report.py
+├── ui/                        # M8: graph + timeline
+└── tests/
+```
+
+Each milestone writes into `memory.db` and reads only from the milestone before it. That boundary is what lets you rebuild any single stage without re-running the whole pipeline.
+
+---
+
+## Milestone map
+
+| ID | Component | Outcome | Depends on | Demoable alone? |
+|----|-----------|---------|-----------|-----------------|
+| M0 | Foundation | Snapshot + offline harness | — | No |
+| M1 | Ingestion | Clean `messages` table | M0 | Yes (counts) |
+| M2 | Entity resolution | `person` table, handles merged | M1 | Yes |
+| M3 | Graph schema | Nodes + evidence-bearing edges | M2 | Yes |
+| M4 | Frequency shape | Per-relationship time series + changepoints | M2 | **Yes — first real "wow"** |
+| M5 | Retrieval | Local embeddings + top-k selection | M2 | No |
+| M6 | Narration | Cited sentences from local LLM | M5 | Yes |
+| M7 | Verification | Groundedness rate — **the deliverable** | M6 | **Yes — the headline number** |
+| M8 | Visualization | Force graph + timeline scrubber | M3, M4, M7 | Yes |
+| M9 | Proof & packaging | Offline recording, README, repro | M7 | — |
+
+```mermaid
+graph LR
+  M0[M0 Foundation] --> M1[M1 Ingestion] --> M2[M2 Entity resolution]
+  M2 --> M3[M3 Graph]
+  M2 --> M4[M4 Frequency shape]
+  M2 --> M5[M5 Retrieval] --> M6[M6 Narration] --> M7[M7 Verification]
+  M3 --> M8[M8 Visualization]
+  M4 --> M8
+  M7 --> M8
+  M7 --> M9[M9 Proof & packaging]
+```
+
+**Critical path to a credible project: M0 → M1 → M2 → M5 → M6 → M7.**
+M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before M7.
+
+---
+
+## M0 — Foundation
+
+**Goal:** a repo that can touch the data safely and prove it never phones home.
+
+**Build**
+- `scripts/snapshot.sh` — copies `chat.db` (+ `-wal`, `-shm`) and the AddressBook source to `data/snapshots/`, then `chmod a-w` them.
+- `memgraph/db.py` — opens snapshots read-only (`file:...?mode=ro`), opens `memory.db` read-write.
+- Pinned deps, no cloud SDKs in the lockfile.
+- `tests/test_no_network.py` — monkeypatches `socket.socket` to raise; the full pipeline runs under it in CI.
+
+**Done when**
+- [ ] Snapshot script is idempotent and records source mtime + row count in a manifest.
+- [ ] Any accidental write to a snapshot raises, not corrupts.
+- [ ] The network-blocking test exists and passes (it's cheap now, and it's the test that keeps M5/M6 honest once you start pulling models).
+
+**Gotchas**
+- Reading `~/Library/Messages` requires Full Disk Access for your terminal/IDE. Grant it once, note it in the README.
+- Copy the `-wal` file too, or you'll silently lose the most recent messages.
+
+---
+
+## M1 — Ingestion
+
+**Goal:** every message in `chat.db` becomes a row with real text and a real timestamp.
+
+**Build**
+- `ingest/chat_db.py` — joins `message`, `handle`, `chat`, `chat_message_join`; emits `messages(id, chat_id, handle, is_from_me, ts_utc, text, source)`.
+- `ingest/attributed_body.py` — NSKeyedArchiver decoder for the binary blob. Try `pytypedstream` first; keep a byte-marker fallback for blobs it chokes on.
+
+**Done when**
+- [ ] **≥98% of non-attachment, non-tapback rows have non-empty text.** Track the miss list — don't let it hide.
+- [ ] Timestamps spot-check correctly against the Messages app for 10 random messages across different years.
+- [ ] Group chats resolve to all participants, not just the last sender.
+- [ ] `source` column records whether text came from `text` or `attributedBody`, so you can measure the parser's contribution.
+
+**Gotchas**
+- **Two epochs, not one.** Newer rows are nanoseconds since 2001-01-01; older rows are *seconds* since 2001-01-01. Branch on magnitude (`date > 1e11`) or every pre-2013 message lands in 1970.
+- Tapbacks (`associated_message_type != 0`) are not messages — exclude them or they inflate every count in M4.
+- Edited messages keep the original in `text` and the edit in `message_summary_info`. Decide once, document it.
+- This is the milestone that eats the most time. It is also the one that makes the project not look like a tutorial. Budget accordingly.
+
+---
+
+## M2 — Entity resolution
+
+**Goal:** one human = one node, regardless of how many handles they have.
+
+**Build**
+- `resolve/phone.py` — normalize every handle to E.164 (or lowercase email). All matching happens post-normalization.
+- `resolve/contacts.py` — read `ZABCDRECORD` / `ZABCDPHONENUMBER` / `ZABCDEMAILADDRESS` from the AddressBook source.
+- `resolve/identity.py` — `handle → person_id`; unmatched handles become anonymous nodes keyed by normalized handle.
+- `data/overrides.yaml` — hand-written merges for what Contacts gets wrong. Expect to need this.
+
+**Done when**
+- [ ] Hand-verify your **top 20 contacts by volume**: each has exactly one `person_id`, and no two people are merged.
+- [ ] A report prints: handles matched, handles anonymous, people with ≥2 handles.
+- [ ] Re-running with a changed `overrides.yaml` rebuilds identities without re-ingesting.
+
+**Gotchas**
+- Multiple AddressBook `Sources/<UUID>/` directories exist (iCloud + local). Read all of them and dedupe by record UID.
+- Phone formats vary within one contact card: `+1 (555) 123-4567`, `5551234567`, `+15551234567`. Normalization *is* the milestone.
+- Unglamorous, but every downstream number — frequency, ranking, graph weight — is wrong if this is wrong. Verify by hand before moving on.
+
+---
+
+## M3 — Graph schema
+
+**Goal:** an inspectable graph where every edge points at the messages that justify it.
+
+**Build**
+- `graph/schema.sql` — `person`, `place`, `event`, and `edge(source_id, target_id, type, weight, evidence_message_ids)` with evidence as a JSON array.
+- `graph/ner.py` — spaCy `en_core_web_sm` over message text for `GPE`/`LOC`/`FAC`/`DATE`.
+- `graph/build.py` — co-occurrence edges from shared chats, mention edges from NER hits.
+
+**Done when**
+- [ ] Every edge row has a non-empty `evidence_message_ids`. Enforce it with a CHECK constraint, not a convention.
+- [ ] Places appearing fewer than N times are filtered (tune N by eyeballing — chat text produces a lot of junk entities).
+- [ ] Spot-check 20 extracted places: **≥70% are real locations.** Below that, tighten with a gazetteer rather than trusting the model.
+
+**Gotchas**
+- spaCy is trained on news, not lowercase texting. Precision will disappoint. Filter aggressively; you need *enough* structure to hang narrative on, not a perfect knowledge graph.
+- Store evidence IDs at write time. Reconstructing them later is miserable.
+
+---
+
+## M4 — Frequency shape
+
+**Goal:** detect how a relationship's pace changed — with no LLM at all.
+
+**Build**
+- `signal/frequency.py` — per-person weekly message counts, **zero-filled across the full span** (missing weeks are the signal).
+- `signal/changepoints.py` — `ruptures` (Pelt + rbf) over the series; classify into `steady`, `faded`, `reawakened`, `seasonal`, `new`.
+- CLI: `memgraph shape --person "Sarah"` → sparkline + detected shifts with dates.
+
+**Done when**
+- [ ] For your top 20 contacts, the assigned shape **matches your own memory for ≥15 of them.** This is the honest test.
+- [ ] Every detected changepoint reports a date and the messages bracketing it.
+- [ ] People below a volume floor (say 50 messages) are excluded, not classified from noise.
+
+**Gotchas**
+- Zero-fill before smoothing, or gaps vanish and "reawakened" becomes undetectable.
+- Tune the `ruptures` penalty on real data; the default over-segments chatty threads.
+- **This is your first demoable result and it needs no model.** Get it working before writing a line of LLM code — it de-risks the whole project.
+
+---
+
+## M5 — Retrieval
+
+**Goal:** given a relationship, select the handful of messages worth narrating.
+
+**Build**
+- `retrieve/embed.py` — `all-MiniLM-L6-v2` over conversation *windows* (3–5 messages), not lone messages. Cache by content hash so re-runs are free.
+- `retrieve/index.py` — flat NumPy matrix + cosine similarity. At tens of thousands of messages this beats adding a dependency.
+- `retrieve/select.py` — compose a candidate set: earliest exchanges + peak-frequency period + M4 changepoint neighborhoods + M3 event mentions, then diversify (MMR) so you don't return five phrasings of the same night.
+
+**Done when**
+- [ ] Full embed pass over your corpus completes on CPU and the runtime is recorded.
+- [ ] Re-running after adding messages only embeds the new ones.
+- [ ] For 3 relationships, the selected windows are ones you'd have picked yourself.
+
+**Gotchas**
+- Lone texts ("lol", "ok") embed to noise. Windowing is what makes retrieval work here.
+- Selection strategy matters more than index sophistication. Diversity beats raw top-k similarity.
+
+---
+
+## M6 — Citation-grounded narration
+
+**Goal:** the local model cannot emit a sentence without attaching message IDs.
+
+**Build**
+- `narrate/prompt.py` — numbered messages in, strict `[sentence] {103,104}` out.
+- `narrate/generate.py` — Ollama (Llama 3.1 8B or Qwen2.5 7B), temperature ≤0.3, **parse-and-reject loop**: malformed or citation-less output is retried, then dropped. Never accept an uncited sentence into the record.
+- Persist `claim(id, person_id, text, cited_message_ids, model, prompt_version)`.
+
+**Done when**
+- [ ] **100% of persisted sentences carry ≥1 parsed citation** — enforced by the parser, so this is structural, not measured.
+- [ ] Cited IDs are constrained to the IDs actually shown in that prompt; out-of-set IDs are rejected at parse time.
+- [ ] `prompt_version` is stored, so M7's numbers are attributable to a specific prompt.
+
+**Gotchas**
+- Small models drift from output format over long generations. Short outputs, hard parsing, cheap retries.
+- Resist post-hoc citation attachment. If the model didn't cite it, it isn't grounded — that's the finding, not a bug to paper over.
+
+---
+
+## M7 — Verification & groundedness measurement
+
+**Goal:** the project's actual deliverable — an honest number for how much of this you can trust.
+
+**Build**
+- `verify/citations.py` — two tiers: (1) embedding similarity between sentence and each cited message; (2) a second local LLM call, `"does message X support claim Y? yes/no"`, for anything near the threshold.
+- `verify/gold.py` — **hand-label 50–100 sentences yourself as supported/unsupported.** Calibrate the auto-verifier against these before reporting anything.
+- `verify/report.py` — emits citation coverage, citation validity rate, ungrounded-claim rate, plus 3–5 real examples of caught fabrications.
+
+**Done when**
+- [ ] Auto-verifier agrees with your hand labels **≥85%** of the time. Report that agreement number alongside the results — an uncalibrated verifier measures nothing.
+- [ ] ≥100 generated sentences scored end to end.
+- [ ] README states the ungrounded-claim rate with its methodology and its examples, including the failures.
+
+**Gotchas**
+- Embedding similarity catches topical drift but misses *inverted* claims ("you two grew close" vs. messages showing the opposite). That's why tier 2 exists.
+- A verifier you never validated is worse than no verifier — it converts an unknown into a false claim of rigor.
+- Publish the unflattering number. It's more interesting than the prose, and it's the question a product in this space lives or dies on.
+
+---
+
+## M8 — Visualization
+
+**Goal:** the demo lands in 30 seconds.
+
+**Build**
+- Force-directed graph (D3 or Cosmograph), nodes sized by message volume, edges weighted by co-occurrence.
+- Timeline scrubber that fades nodes/edges by date — this is what makes M4's shapes *visible* rather than tabular.
+- Node click → M6 blurb with citations rendered as clickable message previews.
+- Served from a local static file reading an exported JSON. No CDN links — vendor the libraries.
+
+**Done when**
+- [ ] Scrubbing across a known gap visibly shows a relationship fading and returning.
+- [ ] Every citation in the panel opens the real message text.
+- [ ] Loads with wifi off.
+
+**Gotchas**
+- A CDN `<script>` tag silently breaks invariant #1. Vendor everything.
+- Least intellectually interesting, highest demo leverage. Time-box it.
+
+---
+
+## M9 — Proof & packaging
+
+**Goal:** the privacy claim is demonstrated, not asserted.
+
+**Done when**
+- [ ] Wifi off, full pipeline start to finish, screen-recorded. Linked in the README.
+- [ ] `test_no_network.py` runs in CI over the whole pipeline.
+- [ ] README documents the two genuine engineering problems (attributedBody, dual epochs), the groundedness number with methodology, and the verifier's agreement rate.
+- [ ] Fresh-clone run against a synthetic fixture DB works without your personal data.
+
+---
+
+## Gates
+
+Do not start the next stage until these hold:
+
+- **After M2:** top-20 contacts hand-verified. Everything downstream inherits these errors.
+- **After M4:** something interesting is visible with zero LLM involvement. If nothing is, the data or the ingestion is wrong — fix that before adding a model on top.
+- **After M7:** the number is calibrated and honest, including when it's bad.
