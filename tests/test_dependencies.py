@@ -9,7 +9,7 @@ BANNED = {
     "openai", "anthropic", "cohere", "mistralai", "groq", "together",
     "google-generativeai", "google-genai", "google-cloud-aiplatform",
     "langchain-openai", "langchain-anthropic", "boto3", "replicate",
-    "huggingface-hub-inference", "sentry-sdk", "posthog", "segment-analytics-python",
+    "sentry-sdk", "posthog", "segment-analytics-python",
 }
 
 

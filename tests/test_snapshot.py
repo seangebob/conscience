@@ -132,3 +132,54 @@ def test_missing_contacts_warns_but_succeeds(sources, tmp_path):
     result = run(messages, tmp_path / "no-book", data)
     assert result.returncode == 0, result.stderr
     assert "no Contacts" in result.stderr
+
+
+def test_awkward_paths(sources, tmp_path):
+    """Quotes and spaces in paths must not break the sqlite dot-command or the JSON."""
+    messages, book, _ = sources
+    weird = tmp_path / "Sean's \"odd\" dir"
+    moved = weird / "Messages"
+    moved.parent.mkdir()
+    messages.rename(moved)
+    data = weird / "data"
+    result = run(moved, book, data)
+    assert result.returncode == 0, result.stderr
+    manifest = json.loads((data / "snapshots" / "manifest.json").read_text())
+    assert manifest["chat_db"]["source"] == str(moved / "chat.db")
+
+
+def test_source_that_keeps_changing_is_refused(sources):
+    """If the app writes during every copy attempt, fail instead of snapshotting a torn pair."""
+    import threading
+    import time
+
+    messages, book, data = sources
+    stop = threading.Event()
+
+    def writer():
+        conn = sqlite3.connect(messages / "chat.db", check_same_thread=False)
+        while not stop.is_set():
+            conn.execute("INSERT INTO message (text) VALUES ('busy')")
+            conn.commit()
+            time.sleep(0.005)
+        conn.close()
+
+    t = threading.Thread(target=writer)
+    t.start()
+    try:
+        result = run(messages, book, data)
+    finally:
+        stop.set()
+        t.join()
+    assert result.returncode != 0
+    assert "kept changing" in result.stderr
+    assert not (data / "snapshots").exists()
+
+
+def test_failed_run_keeps_previous_snapshot(sources, tmp_path):
+    messages, book, data = sources
+    assert run(messages, book, data).returncode == 0
+    before = (data / "snapshots" / "manifest.json").read_text()
+    # Point at an unreadable source: the run fails, the old snapshot must survive.
+    assert run(tmp_path / "gone", book, data).returncode != 0
+    assert (data / "snapshots" / "manifest.json").read_text() == before

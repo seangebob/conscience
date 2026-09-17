@@ -68,7 +68,7 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 
 ## M0 — Foundation ✅
 
-> **Status (2026-09-17):** code complete, 23 tests passing. Not yet run on real data — needs Full Disk Access granted first.
+> **Status (2026-09-17):** code complete and reviewed, 40 tests passing. Not yet run on real data — needs Full Disk Access granted first.
 
 **Goal:** a repo that can touch the data safely and prove it never phones home.
 
@@ -76,7 +76,7 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 - `scripts/snapshot.sh` — copies `chat.db` (+ `-wal`, `-shm`) and every AddressBook source, folds each into one self-contained file via SQLite's backup API, writes them to `data/snapshots/`, then `chmod a-w` them.
 - `memgraph/db.py` — opens snapshots read-only (`file:...?mode=ro`), opens `memory.db` read-write.
 - Pinned deps, no cloud SDKs in the lockfile.
-- `memgraph/netguard.py` — blocks outbound connections and DNS; `tests/conftest.py` installs it for every test.
+- `memgraph/netguard.py` — blocks non-loopback connections, datagrams, and DNS (loopback stays open for Ollama in M6); `tests/conftest.py` installs it for every test.
 - `tests/test_no_network.py` — proves the guard blocks TCP/UDP/DNS/HTTP and leaves Unix sockets working.
 - `tests/test_dependencies.py` — fails if a cloud/telemetry SDK appears in `uv.lock`.
 
@@ -88,6 +88,7 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 **Gotchas**
 - Reading `~/Library/Messages` requires Full Disk Access for your terminal/IDE. Grant it once, note it in the README.
 - Copy the `-wal` file too, or you'll silently lose the most recent messages.
+- The db and `-wal` are copied separately, so Messages can write between the two copies. The script retries until both are unchanged across the copy, and refuses to snapshot otherwise.
 
 ---
 

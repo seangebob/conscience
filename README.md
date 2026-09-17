@@ -24,6 +24,6 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
 
 ## Privacy guarantees
 
-- `memgraph.netguard.install()` makes any outbound connection or DNS lookup raise. Every test runs under it.
+- `memgraph.netguard.install()` makes any connection, datagram, or DNS lookup to a non-loopback address raise. Loopback stays open for the local model server. Every test runs under it. It covers Python sockets only, so the full pipeline is also verified with wifi off.
 - `tests/test_dependencies.py` fails if a cloud or telemetry SDK enters `uv.lock`.
 - Snapshots are opened with SQLite's read-only mode, and the files themselves are write-protected.

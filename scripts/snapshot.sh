@@ -3,8 +3,9 @@
 #
 # Every later stage reads these copies, never the live files. The live DBs run
 # in WAL mode, so recent messages may sit in chat.db-wal rather than chat.db;
-# we copy all three files, then use SQLite's backup API to fold them into one
-# self-contained file.
+# we copy the db and its -wal, then use SQLite's backup API to fold them into
+# one self-contained file. (-shm is not copied: SQLite rebuilds it from the WAL
+# when the copy is opened with no other connections.)
 #
 # Requires Full Disk Access for the terminal/IDE running this script.
 # Source paths can be overridden (used by tests):
@@ -29,15 +30,32 @@ STAGE="$(mktemp -d "$DATA_DIR/.snapshot.XXXXXX")"
 trap 'chmod -R u+w "$STAGE" 2>/dev/null; rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/out/contacts" "$STAGE/raw"
 
-# Copy a live db (+ WAL sidecars) to the raw area, then consolidate into $2.
+# "mtime size" of a file and its -wal; changes if the app writes mid-copy.
+fingerprint() {
+  stat -f '%Fm %z' "$1"
+  if [[ -e "$1-wal" ]]; then stat -f '%Fm %z' "$1-wal"; fi
+}
+
+# Copy a live db (+ -wal) to the raw area, then consolidate into $2.
+# The db and -wal are two separate copies, so the app can write (or checkpoint)
+# between them, producing a pair whose WAL SQLite silently ignores. Retry
+# until both files are unchanged across the copy.
 consolidate() {
-  local src="$1" out="$2" raw
+  local src="$1" out="$2" raw before after attempt
   raw="$STAGE/raw/$(basename "$out")"
-  cp "$src" "$raw"
-  for ext in -wal -shm; do
-    [[ -e "$src$ext" ]] && cp "$src$ext" "$raw$ext"
+  for attempt in 1 2 3 4 5; do
+    rm -f "$raw" "$raw-wal"
+    before="$(fingerprint "$src")"
+    cp "$src" "$raw"
+    if [[ -e "$src-wal" ]]; then cp "$src-wal" "$raw-wal"; fi
+    after="$(fingerprint "$src")"
+    [[ "$before" == "$after" ]] && break
+    [[ $attempt -lt 5 ]] || die "$src kept changing during copy; quit the app and retry"
+    sleep 1
   done
-  sqlite3 "$raw" ".backup '$out'"
+  # Only the fixed basename goes inside the dot-command's quotes, so project
+  # paths containing a ' can't break it.
+  (cd "$(dirname "$out")" && sqlite3 "$raw" ".backup '$(basename "$out")'")
   # The backup inherits WAL mode; switch to a plain single-file journal so
   # read-only opens never need to create -wal/-shm sidecars.
   sqlite3 "$out" 'PRAGMA journal_mode=DELETE;' >/dev/null
@@ -47,6 +65,12 @@ consolidate() {
   [[ "$(sqlite3 "$out" 'PRAGMA integrity_check;')" == "ok" ]] \
     || die "integrity check failed for $src"
 }
+
+# Record source mtimes before copying, so the manifest describes what was copied.
+mtime_utc() { date -u -r "$(stat -f %m "$1")" +%Y-%m-%dT%H:%M:%SZ; }
+source_mtime="$(mtime_utc "$MESSAGES_DIR/chat.db")"
+wal_mtime=""
+if [[ -e "$MESSAGES_DIR/chat.db-wal" ]]; then wal_mtime="$(mtime_utc "$MESSAGES_DIR/chat.db-wal")"; fi
 
 consolidate "$MESSAGES_DIR/chat.db" "$STAGE/out/chat.db"
 
@@ -67,16 +91,14 @@ fi
 [[ $contacts -gt 0 ]] || echo "snapshot: warning: no Contacts databases found (M2 will have no names)" >&2
 
 messages="$(sqlite3 "$STAGE/out/chat.db" 'SELECT count(*) FROM message;')"
-source_mtime="$(date -u -r "$(stat -f %m "$MESSAGES_DIR/chat.db")" +%Y-%m-%dT%H:%M:%SZ)"
-wal_mtime=""
-[[ -e "$MESSAGES_DIR/chat.db-wal" ]] && \
-  wal_mtime="$(date -u -r "$(stat -f %m "$MESSAGES_DIR/chat.db-wal")" +%Y-%m-%dT%H:%M:%SZ)"
+# Escape a string for a JSON string literal (paths may contain " or \).
+json_str() { local v="${1//\\/\\\\}"; printf '"%s"' "${v//\"/\\\"}"; }
 
 cat > "$STAGE/out/manifest.json" <<JSON
 {
   "created_at": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "chat_db": {
-    "source": "$MESSAGES_DIR/chat.db",
+    "source": $(json_str "$MESSAGES_DIR/chat.db"),
     "source_mtime": "$source_mtime",
     "source_wal_mtime": "$wal_mtime",
     "message_rows": $messages,
@@ -89,11 +111,15 @@ JSON
 chmod -R a-w "$STAGE/out"
 chmod u+w "$STAGE/out"  # directory stays writable so the next run can replace it
 
-# Swap in atomically-ish: old snapshot is only removed once the new one is complete.
+# Swap in: the old snapshot is only discarded once the new one is in place,
+# and is put back if the swap fails.
 if [[ -d "$DEST" ]]; then
   chmod -R u+w "$DEST"
   mv "$DEST" "$STAGE/old"
 fi
-mv "$STAGE/out" "$DEST"
+if ! mv "$STAGE/out" "$DEST"; then
+  if [[ -d "$STAGE/old" ]]; then mv "$STAGE/old" "$DEST"; fi
+  die "could not install new snapshot; previous snapshot kept"
+fi
 
 echo "snapshot: $messages messages, $contacts contacts DB(s) -> $DEST"
