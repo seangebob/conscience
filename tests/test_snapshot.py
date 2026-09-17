@@ -1,0 +1,134 @@
+"""Run scripts/snapshot.sh against synthetic Messages/Contacts directories."""
+
+import json
+import os
+import sqlite3
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from memgraph.db import open_snapshot
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "snapshot.sh"
+
+
+def make_wal_db(path: Path, table: str, rows: int, uncheckpointed: int):
+    """Create a WAL-mode DB with some rows left only in the -wal file.
+
+    Returns the open connection: closing it would checkpoint the WAL, and the
+    point is to mimic a live app holding the database open.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA wal_autocheckpoint=0")
+    conn.execute(f"CREATE TABLE {table} (ROWID INTEGER PRIMARY KEY, text TEXT)")
+    conn.executemany(f"INSERT INTO {table} (text) VALUES (?)", [("old",)] * rows)
+    conn.commit()
+    conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    conn.executemany(f"INSERT INTO {table} (text) VALUES (?)", [("new",)] * uncheckpointed)
+    conn.commit()
+    return conn
+
+
+@pytest.fixture
+def sources(tmp_path):
+    messages = tmp_path / "Messages"
+    book = tmp_path / "AddressBook"
+    conns = [
+        make_wal_db(messages / "chat.db", "message", rows=5, uncheckpointed=3),
+        make_wal_db(book / "AddressBook-v22.abcddb", "ZABCDRECORD", 2, 0),
+        make_wal_db(book / "Sources" / "AAAA-1111" / "AddressBook-v22.abcddb", "ZABCDRECORD", 4, 1),
+    ]
+    assert (messages / "chat.db-wal").stat().st_size > 0, "fixture should leave rows in the WAL"
+    yield messages, book, tmp_path / "data"
+    for c in conns:
+        c.close()
+
+
+def run(messages, book, data, **extra):
+    env = {
+        **os.environ,
+        "MEMGRAPH_MESSAGES_DIR": str(messages),
+        "MEMGRAPH_ADDRESSBOOK_DIR": str(book),
+        "MEMGRAPH_DATA_DIR": str(data),
+        **extra,
+    }
+    return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True)
+
+
+def test_snapshot_captures_wal_rows(sources):
+    messages, book, data = sources
+    result = run(messages, book, data)
+    assert result.returncode == 0, result.stderr
+
+    snap = data / "snapshots"
+    # 5 checkpointed + 3 only in the WAL: all 8 must be present.
+    assert open_snapshot(snap / "chat.db").execute("SELECT count(*) FROM message").fetchone()[0] == 8
+    assert not (snap / "chat.db-wal").exists(), "snapshot should be a single self-contained file"
+
+    contacts = sorted(p.name for p in (snap / "contacts").iterdir())
+    assert contacts == ["AAAA-1111.abcddb", "main.abcddb"]
+    n = open_snapshot(snap / "contacts" / "AAAA-1111.abcddb").execute(
+        "SELECT count(*) FROM ZABCDRECORD").fetchone()[0]
+    assert n == 5
+
+
+def test_manifest(sources):
+    messages, book, data = sources
+    assert run(messages, book, data).returncode == 0
+    manifest = json.loads((data / "snapshots" / "manifest.json").read_text())
+    assert manifest["chat_db"]["message_rows"] == 8
+    assert manifest["contacts_dbs"] == 2
+    assert len(manifest["chat_db"]["sha256"]) == 64
+    assert manifest["chat_db"]["source_mtime"].endswith("Z")
+
+
+def test_snapshot_files_are_read_only(sources):
+    messages, book, data = sources
+    assert run(messages, book, data).returncode == 0
+    snap = data / "snapshots"
+    for f in [snap / "chat.db", snap / "manifest.json", *(snap / "contacts").iterdir()]:
+        assert not os.access(f, os.W_OK), f"{f} should be read-only"
+    with pytest.raises(PermissionError):
+        (snap / "chat.db").write_bytes(b"oops")
+
+
+def test_rerun_is_idempotent_and_picks_up_new_messages(sources):
+    messages, book, data = sources
+    assert run(messages, book, data).returncode == 0
+    conn = sqlite3.connect(messages / "chat.db")
+    conn.execute("INSERT INTO message (text) VALUES ('newer')")
+    conn.commit()
+    conn.close()
+
+    result = run(messages, book, data)
+    assert result.returncode == 0, result.stderr
+    snap = data / "snapshots"
+    assert open_snapshot(snap / "chat.db").execute("SELECT count(*) FROM message").fetchone()[0] == 9
+    assert json.loads((snap / "manifest.json").read_text())["chat_db"]["message_rows"] == 9
+    leftovers = [p for p in data.iterdir() if p.name.startswith(".snapshot.")]
+    assert leftovers == [], "staging dirs should be cleaned up"
+
+
+def test_source_is_untouched(sources):
+    messages, book, data = sources
+    before = sqlite3.connect(messages / "chat.db").execute("SELECT count(*) FROM message").fetchone()[0]
+    assert run(messages, book, data).returncode == 0
+    after = sqlite3.connect(messages / "chat.db").execute("SELECT count(*) FROM message").fetchone()[0]
+    assert before == after == 8
+
+
+def test_unreadable_source_explains_full_disk_access(tmp_path):
+    result = run(tmp_path / "missing", tmp_path / "book", tmp_path / "data")
+    assert result.returncode != 0
+    assert "Full Disk Access" in result.stderr
+    assert not (tmp_path / "data" / "snapshots").exists()
+
+
+def test_missing_contacts_warns_but_succeeds(sources, tmp_path):
+    messages, _, data = sources
+    result = run(messages, tmp_path / "no-book", data)
+    assert result.returncode == 0, result.stderr
+    assert "no Contacts" in result.stderr

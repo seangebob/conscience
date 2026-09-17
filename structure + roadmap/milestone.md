@@ -66,20 +66,24 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 
 ---
 
-## M0 — Foundation
+## M0 — Foundation ✅
+
+> **Status (2026-09-17):** code complete, 23 tests passing. Not yet run on real data — needs Full Disk Access granted first.
 
 **Goal:** a repo that can touch the data safely and prove it never phones home.
 
 **Build**
-- `scripts/snapshot.sh` — copies `chat.db` (+ `-wal`, `-shm`) and the AddressBook source to `data/snapshots/`, then `chmod a-w` them.
+- `scripts/snapshot.sh` — copies `chat.db` (+ `-wal`, `-shm`) and every AddressBook source, folds each into one self-contained file via SQLite's backup API, writes them to `data/snapshots/`, then `chmod a-w` them.
 - `memgraph/db.py` — opens snapshots read-only (`file:...?mode=ro`), opens `memory.db` read-write.
 - Pinned deps, no cloud SDKs in the lockfile.
-- `tests/test_no_network.py` — monkeypatches `socket.socket` to raise; the full pipeline runs under it in CI.
+- `memgraph/netguard.py` — blocks outbound connections and DNS; `tests/conftest.py` installs it for every test.
+- `tests/test_no_network.py` — proves the guard blocks TCP/UDP/DNS/HTTP and leaves Unix sockets working.
+- `tests/test_dependencies.py` — fails if a cloud/telemetry SDK appears in `uv.lock`.
 
 **Done when**
-- [ ] Snapshot script is idempotent and records source mtime + row count in a manifest.
-- [ ] Any accidental write to a snapshot raises, not corrupts.
-- [ ] The network-blocking test exists and passes (it's cheap now, and it's the test that keeps M5/M6 honest once you start pulling models).
+- [x] Snapshot script is idempotent and records source mtime + row count in a manifest.
+- [x] Any accidental write to a snapshot raises, not corrupts.
+- [x] The network-blocking test exists and passes (it's cheap now, and it's the test that keeps M5/M6 honest once you start pulling models).
 
 **Gotchas**
 - Reading `~/Library/Messages` requires Full Disk Access for your terminal/IDE. Grant it once, note it in the README.

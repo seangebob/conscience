@@ -416,3 +416,16 @@ FodyWeavers.xsd
 *.msix
 *.msm
 *.msp
+
+# --- memory-graph: personal data must never be committed ---
+data/
+*.db
+*.db-wal
+*.db-shm
+*.abcddb
+*.sqlite
+
+# --- python env ---
+.venv/
+__pycache__/
+.pytest_cache/

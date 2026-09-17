@@ -1,0 +1,19 @@
+[project]
+name = "memgraph"
+version = "0.1.0"
+description = "Fully local personal memory graph with citation-grounded narration."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = []
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# macOS can flag .venv .pth files "hidden", which Python 3.13+ skips.
+pythonpath = ["."]

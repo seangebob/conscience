@@ -1,0 +1,14 @@
+name: test
+
+on: [push, pull_request]
+
+jobs:
+  test:
+    # snapshot.sh uses BSD stat/date and targets macOS data layouts.
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync --locked
+      # Every test runs with outbound networking disabled (tests/conftest.py).
+      - run: uv run pytest -v
