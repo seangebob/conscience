@@ -1,0 +1,300 @@
+"""Preflight checks: can this machine run the pipeline, and is the data ready?
+
+Every check reports a fix, so a failure says what to do next rather than just
+what went wrong.
+"""
+
+import json
+import os
+import shutil
+import socket
+import sqlite3
+import subprocess
+import sys
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from memgraph import netguard
+from memgraph.db import CHAT_DB, CONTACTS_DIR, SNAPSHOT_DIR
+
+MESSAGES_DIR = Path(os.environ.get("MEMGRAPH_MESSAGES_DIR", Path.home() / "Library/Messages"))
+ADDRESSBOOK_DIR = Path(
+    os.environ.get("MEMGRAPH_ADDRESSBOOK_DIR", Path.home() / "Library/Application Support/AddressBook")
+)
+FDA_PANE = "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
+
+
+def _parse_utc(value: str) -> datetime:
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+@dataclass
+class Check:
+    name: str
+    ok: bool
+    detail: str
+    fix: str = ""
+
+
+def responsible_app(pid: int | None = None) -> str:
+    """The .app bundle TCC attributes this process to — the one to grant access.
+
+    Walks up the process tree to the outermost .app, since a shell started by
+    VS Code is granted access through VS Code, not through itself.
+    """
+    pid = pid if pid is not None else os.getppid()
+    app = ""
+    for _ in range(24):  # bounded: pid 1 ends the walk, but never loop forever
+        try:
+            out = subprocess.run(
+                ["ps", "-o", "ppid=,comm=", "-p", str(pid)],
+                capture_output=True, text=True, timeout=5,
+            ).stdout.strip()
+        except (subprocess.SubprocessError, OSError):
+            break
+        if not out:
+            break
+        ppid, _, comm = out.partition(" ")
+        if ".app/" in comm:
+            app = comm[: comm.index(".app/") + 4].split("/")[-1][: -len(".app")]
+        try:
+            pid = int(ppid)
+        except ValueError:
+            break
+        if pid <= 1:
+            break
+    if not app and os.environ.get("TERM_PROGRAM") == "vscode":
+        app = "Visual Studio Code"
+    return app or "your terminal app"
+
+
+def check_sqlite() -> Check:
+    path = shutil.which("sqlite3")
+    return Check(
+        "sqlite3 CLI",
+        bool(path),
+        path or "not found",
+        "Install the Xcode command line tools: xcode-select --install",
+    )
+
+
+def _readable_db(path: Path) -> tuple[bool, str]:
+    if not path.exists():
+        return False, f"{path} does not exist"
+    try:
+        conn = sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True)
+        conn.execute("SELECT 1").fetchone()
+        conn.close()
+        return True, str(path)
+    except sqlite3.Error as e:
+        return False, f"{path}: {e}"
+    except OSError as e:  # PermissionError surfaces here for the directory
+        return False, f"{path}: {e}"
+
+
+def check_messages_access(app: str) -> Check:
+    try:
+        ok, detail = _readable_db(MESSAGES_DIR / "chat.db")
+    except PermissionError as e:
+        ok, detail = False, str(e)
+    return Check(
+        "Messages database readable",
+        ok,
+        detail,
+        f'Grant Full Disk Access to "{app}", then QUIT AND REOPEN it (a restart is required):\n'
+        f"       open '{FDA_PANE}'",
+    )
+
+
+def contacts_dbs() -> list[Path]:
+    """Candidate Contacts databases: one per account, plus a top-level one.
+
+    A path can be discoverable while still being unreadable, so callers must
+    open each one rather than trusting that it exists.
+    """
+    found = []
+    try:
+        top = ADDRESSBOOK_DIR / "AddressBook-v22.abcddb"
+        if top.exists():
+            found.append(top)
+        found.extend(sorted((ADDRESSBOOK_DIR / "Sources").glob("*/AddressBook-v22.abcddb")))
+    except OSError:
+        pass
+    return found
+
+
+def check_contacts_access() -> Check:
+    candidates = contacts_dbs()
+    readable = [p for p in candidates if _readable_db(p)[0]]
+    if readable:
+        detail = f"{len(readable)} of {len(candidates)} database(s) readable"
+    elif candidates:
+        detail = f"found {len(candidates)} database(s) under {ADDRESSBOOK_DIR}, none readable"
+    else:
+        detail = f"no Contacts databases found under {ADDRESSBOOK_DIR}"
+    return Check(
+        "Contacts databases readable",
+        bool(readable),
+        detail,
+        "Covered by the same Full Disk Access grant as above (the separate "
+        "Contacts permission governs the Contacts API, not these files).\n"
+        "       Without it, M2 has no names and the graph shows raw phone numbers.",
+    )
+
+
+def check_snapshot() -> Check:
+    manifest_path = SNAPSHOT_DIR / "manifest.json"
+    if not manifest_path.exists():
+        return Check("Snapshot present", False, f"no snapshot at {SNAPSHOT_DIR}",
+                     "Run ./scripts/snapshot.sh")
+    try:
+        manifest = json.loads(manifest_path.read_text())
+        rows = manifest["chat_db"]["message_rows"]
+        created = manifest["created_at"]
+    except (ValueError, KeyError) as e:
+        return Check("Snapshot present", False, f"manifest unreadable: {e}",
+                     "Re-run ./scripts/snapshot.sh")
+    if not CHAT_DB.exists():
+        return Check("Snapshot present", False, "manifest exists but chat.db is missing",
+                     "Re-run ./scripts/snapshot.sh")
+    contacts = len(list(CONTACTS_DIR.glob("*.abcddb"))) if CONTACTS_DIR.is_dir() else 0
+    return Check("Snapshot present", True,
+                 f"{rows:,} messages, {contacts} contacts db(s), taken {created}")
+
+
+def check_snapshot_fresh() -> Check:
+    """Is the live data newer than what the snapshot actually copied?
+
+    Compared against the source mtimes recorded in the manifest, not against
+    the snapshot's creation time: both are truncated to whole seconds, so a
+    fresh snapshot would otherwise look stale within its own first second.
+    """
+    manifest_path = SNAPSHOT_DIR / "manifest.json"
+    if not manifest_path.exists():
+        return Check("Snapshot up to date", False, "no snapshot yet", "Run ./scripts/snapshot.sh")
+    try:
+        manifest = json.loads(manifest_path.read_text())
+        created = _parse_utc(manifest["created_at"])
+        recorded = [
+            _parse_utc(v)
+            for v in (manifest["chat_db"].get("source_mtime"),
+                      manifest["chat_db"].get("source_wal_mtime"))
+            if v
+        ]
+    except (ValueError, KeyError, OSError) as e:
+        return Check("Snapshot up to date", False, f"manifest unreadable: {e}",
+                     "Re-run ./scripts/snapshot.sh")
+
+    live = MESSAGES_DIR / "chat.db"
+    try:
+        live_mtimes = [
+            datetime.fromtimestamp(int(p.stat().st_mtime), timezone.utc)
+            for p in (live, live.with_name("chat.db-wal")) if p.exists()
+        ]
+    except OSError as e:
+        return Check("Snapshot up to date", True, f"live data not readable; cannot compare ({e})")
+    if not live_mtimes:
+        return Check("Snapshot up to date", True, "live data not readable; cannot compare")
+
+    baseline = max(recorded) if recorded else created
+    stale = max(live_mtimes) > baseline
+    age = datetime.now(timezone.utc) - created
+    return Check("Snapshot up to date", not stale,
+                 f"snapshot is {age.days}d old; live data is "
+                 + ("newer" if stale else "not newer"),
+                 "Re-run ./scripts/snapshot.sh to pick up newer messages")
+
+
+def check_snapshot_readonly() -> Check:
+    if not CHAT_DB.exists():
+        return Check("Snapshot is write-protected", False, "no snapshot yet",
+                     "Run ./scripts/snapshot.sh")
+    writable = os.access(CHAT_DB, os.W_OK)
+    return Check("Snapshot is write-protected", not writable,
+                 "read-only" if not writable else f"{CHAT_DB} is writable",
+                 "Re-run ./scripts/snapshot.sh; it chmods the snapshot read-only")
+
+
+M1_TABLES = ("message", "handle", "chat", "chat_message_join", "chat_handle_join")
+M1_COLUMNS = ("text", "attributedBody", "date", "is_from_me", "handle_id", "associated_message_type")
+
+
+def check_snapshot_schema() -> Check:
+    """The snapshot must expose what M1 reads, before M1 depends on it."""
+    if not CHAT_DB.exists():
+        return Check("Snapshot schema usable by M1", False, "no snapshot yet",
+                     "Run ./scripts/snapshot.sh")
+    try:
+        conn = sqlite3.connect(f"{CHAT_DB.resolve().as_uri()}?mode=ro", uri=True)
+        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        missing_tables = [t for t in M1_TABLES if t not in tables]
+        missing_cols = []
+        if "message" in tables:
+            cols = {r[1] for r in conn.execute("PRAGMA table_info(message)")}
+            missing_cols = [c for c in M1_COLUMNS if c not in cols]
+        conn.close()
+    except sqlite3.Error as e:
+        return Check("Snapshot schema usable by M1", False, str(e), "Re-run ./scripts/snapshot.sh")
+    missing = [f"table {t}" for t in missing_tables] + [f"message.{c}" for c in missing_cols]
+    return Check(
+        "Snapshot schema usable by M1",
+        not missing,
+        "missing " + ", ".join(missing) if missing else
+        f"{len(M1_TABLES)} tables and {len(M1_COLUMNS)} message columns present",
+        "This macOS version stores messages differently than M1 expects; "
+        "the ingestion queries need adjusting before M1 can run.",
+    )
+
+
+def check_netguard() -> Check:
+    """Prove the guard blocks the outside world and still allows loopback."""
+    if not netguard.is_installed():
+        return Check("Network guard active", False, "not installed",
+                     "Run via `python -m memgraph`, which installs it at startup")
+    try:
+        socket.getaddrinfo("example.com", 443)
+        return Check("Network guard active", False, "DNS lookup was NOT blocked",
+                     "memgraph/netguard.py is not taking effect")
+    except netguard.NetworkBlocked:
+        pass
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.bind(("127.0.0.1", 0))
+        s.listen(1)
+        try:
+            with socket.create_connection(s.getsockname(), timeout=2):
+                pass
+        except netguard.NetworkBlocked:
+            return Check("Network guard active", False, "loopback was blocked",
+                         "Loopback must stay open for the local model server (M6)")
+    return Check("Network guard active", True, "outside blocked, loopback allowed")
+
+
+def run_checks() -> list[Check]:
+    app = responsible_app()
+    return [
+        check_sqlite(),
+        check_netguard(),
+        check_messages_access(app),
+        check_contacts_access(),
+        check_snapshot(),
+        check_snapshot_schema(),
+        check_snapshot_readonly(),
+        check_snapshot_fresh(),
+    ]
+
+
+def report(checks: list[Check], stream=None) -> bool:
+    # Resolved at call time: a module-level default would bind a stale stdout.
+    stream = stream if stream is not None else sys.stdout
+    for c in checks:
+        print(f"{'ok  ' if c.ok else 'FAIL'}  {c.name}: {c.detail}", file=stream)
+    failures = [c for c in checks if not c.ok]
+    if failures:
+        print("\nNext steps:", file=stream)
+        for c in failures:
+            if c.fix:
+                print(f"  - {c.name}\n       {c.fix}", file=stream)
+    else:
+        print("\nAll checks passed. Ready for M1 (ingestion).", file=stream)
+    return not failures

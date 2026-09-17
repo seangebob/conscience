@@ -8,17 +8,19 @@ nothing leaves the machine.
 
 Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinstalled).
 
-1. **Grant Full Disk Access** to your terminal or IDE: System Settings → Privacy & Security → Full Disk Access. macOS blocks reading `~/Library/Messages` and Contacts without it.
-2. Install and test:
+1. Install and check your machine:
    ```sh
    uv sync
-   uv run pytest
+   uv run python -m memgraph doctor
    ```
+   `doctor` names the app that needs Full Disk Access, tells you what is still missing, and exits non-zero until the pipeline can run.
+2. **Grant Full Disk Access** to the app `doctor` names (System Settings → Privacy & Security → Full Disk Access, or `uv run python -m memgraph doctor --open-settings`), then **quit and reopen that app** — the grant does not apply to already-running processes. macOS blocks `~/Library/Messages` and the Contacts databases without it.
 3. Snapshot your data:
    ```sh
    ./scripts/snapshot.sh
    ```
-   This copies `chat.db` and your Contacts databases into `data/snapshots/` as read-only, self-contained files, with a `manifest.json` recording row counts and source timestamps. The pipeline only ever reads these copies. Re-run it whenever you want fresh data.
+   This copies `chat.db` and your Contacts databases into `data/snapshots/` as read-only, self-contained files, with a `manifest.json` recording row counts and source timestamps. The pipeline only ever reads these copies. Re-run it whenever you want fresh data — `doctor` tells you when the live data has moved on.
+4. Run the tests: `uv run pytest`
 
 `data/` is gitignored. Nothing in it should ever be committed.
 

@@ -1,0 +1,195 @@
+"""Doctor checks must be honest: a discoverable file is not a readable one."""
+
+import importlib
+import json
+import os
+import sqlite3
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "snapshot.sh"
+
+
+@pytest.fixture
+def doctor(tmp_path, monkeypatch):
+    """A doctor module pointed at a throwaway home directory."""
+    messages = tmp_path / "Messages"
+    book = tmp_path / "AddressBook"
+    messages.mkdir()
+    book.mkdir()
+    monkeypatch.setenv("MEMGRAPH_MESSAGES_DIR", str(messages))
+    monkeypatch.setenv("MEMGRAPH_ADDRESSBOOK_DIR", str(book))
+    monkeypatch.setenv("MEMGRAPH_DATA_DIR", str(tmp_path / "data"))
+    import memgraph.db
+    import memgraph.doctor
+    importlib.reload(memgraph.db)
+    mod = importlib.reload(memgraph.doctor)
+    yield mod
+    importlib.reload(memgraph.db)
+    importlib.reload(memgraph.doctor)
+
+
+def make_db(path: Path, table: str = "message"):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(path)
+    conn.execute(f"CREATE TABLE {table} (x)")
+    conn.execute(f"INSERT INTO {table} VALUES (1)")
+    conn.commit()
+    conn.close()
+    return path
+
+
+def test_messages_check_fails_when_unreadable(doctor, tmp_path):
+    db = make_db(Path(os.environ["MEMGRAPH_MESSAGES_DIR"]) / "chat.db")
+    assert doctor.check_messages_access("App").ok
+    db.chmod(0)
+    try:
+        check = doctor.check_messages_access("App")
+        assert not check.ok
+        assert "Full Disk Access" in check.fix
+    finally:
+        db.chmod(stat.S_IRUSR | stat.S_IWUSR)
+
+
+def test_contacts_check_requires_readability_not_existence(doctor):
+    """Regression: an unreadable Contacts db used to pass because the path existed."""
+    book = Path(os.environ["MEMGRAPH_ADDRESSBOOK_DIR"])
+    assert not doctor.check_contacts_access().ok  # none present yet
+
+    db = make_db(book / "AddressBook-v22.abcddb", "ZABCDRECORD")
+    db.chmod(0)
+    try:
+        check = doctor.check_contacts_access()
+        assert not check.ok, "an unreadable database must not count as readable"
+        assert "none readable" in check.detail
+    finally:
+        db.chmod(stat.S_IRUSR | stat.S_IWUSR)
+    assert doctor.check_contacts_access().ok
+
+
+def test_contacts_check_finds_per_account_databases(doctor):
+    book = Path(os.environ["MEMGRAPH_ADDRESSBOOK_DIR"])
+    make_db(book / "Sources" / "UUID-1" / "AddressBook-v22.abcddb", "ZABCDRECORD")
+    make_db(book / "Sources" / "UUID-2" / "AddressBook-v22.abcddb", "ZABCDRECORD")
+    check = doctor.check_contacts_access()
+    assert check.ok and "2 of 2" in check.detail
+
+
+def test_snapshot_checks_before_and_after_running_snapshot(doctor, tmp_path):
+    messages = Path(os.environ["MEMGRAPH_MESSAGES_DIR"])
+    make_db(messages / "chat.db")
+    assert not doctor.check_snapshot().ok
+    assert not doctor.check_snapshot_readonly().ok
+
+    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
+
+    assert doctor.check_snapshot().ok
+    assert doctor.check_snapshot_readonly().ok
+    assert doctor.check_snapshot_fresh().ok
+
+
+def test_snapshot_flagged_stale_when_live_data_is_newer(doctor):
+    messages = Path(os.environ["MEMGRAPH_MESSAGES_DIR"])
+    make_db(messages / "chat.db")
+    manifest = doctor.SNAPSHOT_DIR / "manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text(json.dumps({
+        "created_at": "2000-01-01T00:00:00Z",
+        "chat_db": {"message_rows": 1},
+    }))
+    check = doctor.check_snapshot_fresh()
+    assert not check.ok and "newer" in check.detail
+
+
+def test_corrupt_manifest_is_reported(doctor):
+    manifest = doctor.SNAPSHOT_DIR / "manifest.json"
+    manifest.parent.mkdir(parents=True)
+    manifest.write_text("{not json")
+    check = doctor.check_snapshot()
+    assert not check.ok and "unreadable" in check.detail
+
+
+def test_netguard_check_passes_under_the_guard(doctor):
+    assert doctor.check_netguard().ok  # conftest installs the guard
+
+
+def test_netguard_check_fails_when_not_installed(doctor):
+    from memgraph import netguard
+    netguard.uninstall()
+    try:
+        assert not doctor.check_netguard().ok
+    finally:
+        netguard.install()
+
+
+def test_responsible_app_walks_to_an_app_bundle(doctor):
+    assert isinstance(doctor.responsible_app(), str)
+    assert doctor.responsible_app(pid=1) in ("your terminal app", "Visual Studio Code")
+
+
+def test_report_exit_status_and_output(doctor, capsys):
+    ok = doctor.report([doctor.Check("a", True, "fine"), doctor.Check("b", False, "bad", "do x")])
+    out = capsys.readouterr().out
+    assert ok is False
+    assert "FAIL  b: bad" in out and "do x" in out
+    assert doctor.report([doctor.Check("a", True, "fine")]) is True
+
+
+def test_main_runs_doctor_under_the_guard():
+    result = subprocess.run(
+        [sys.executable, "-m", "memgraph", "doctor"],
+        capture_output=True, text=True,
+        cwd=Path(__file__).resolve().parent.parent,
+    )
+    assert "Network guard active" in result.stdout
+    assert "outside blocked" in result.stdout
+
+
+def test_fresh_snapshot_is_not_reported_stale_immediately(doctor, tmp_path):
+    """Regression: second-truncated timestamps made a new snapshot look stale."""
+    make_db(Path(os.environ["MEMGRAPH_MESSAGES_DIR"]) / "chat.db")
+    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
+    check = doctor.check_snapshot_fresh()
+    assert check.ok, check.detail
+
+
+def test_new_messages_make_snapshot_stale(doctor, tmp_path):
+    live = make_db(Path(os.environ["MEMGRAPH_MESSAGES_DIR"]) / "chat.db")
+    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
+    os.utime(live, (live.stat().st_atime + 120, live.stat().st_mtime + 120))
+    assert not doctor.check_snapshot_fresh().ok
+
+
+def test_schema_check_detects_missing_tables(doctor, tmp_path):
+    messages = Path(os.environ["MEMGRAPH_MESSAGES_DIR"])
+    make_db(messages / "chat.db")  # has a `message` table, but not M1's columns
+    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
+    check = doctor.check_snapshot_schema()
+    assert not check.ok
+    assert "table handle" in check.detail and "message.attributedBody" in check.detail
+
+
+def test_schema_check_passes_on_a_realistic_chat_db(doctor, tmp_path):
+    messages = Path(os.environ["MEMGRAPH_MESSAGES_DIR"])
+    conn = sqlite3.connect(messages / "chat.db")
+    conn.executescript("""
+        CREATE TABLE message (ROWID INTEGER PRIMARY KEY, text TEXT, attributedBody BLOB,
+            date INTEGER, is_from_me INTEGER, handle_id INTEGER, associated_message_type INTEGER);
+        CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT);
+        CREATE TABLE chat (ROWID INTEGER PRIMARY KEY);
+        CREATE TABLE chat_message_join (chat_id INT, message_id INT);
+        CREATE TABLE chat_handle_join (chat_id INT, handle_id INT);
+    """)
+    conn.commit()
+    conn.close()
+    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
+    assert doctor.check_snapshot_schema().ok

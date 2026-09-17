@@ -68,13 +68,14 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 
 ## M0 — Foundation ✅
 
-> **Status (2026-09-17):** code complete and reviewed, 40 tests passing. Not yet run on real data — needs Full Disk Access granted first.
+> **Status (2026-09-17):** code complete and reviewed, 55 tests passing. Not yet run on real data — blocked on Full Disk Access. Run `uv run python -m memgraph doctor` to see what is still missing.
 
 **Goal:** a repo that can touch the data safely and prove it never phones home.
 
 **Build**
 - `scripts/snapshot.sh` — copies `chat.db` (+ `-wal`, `-shm`) and every AddressBook source, folds each into one self-contained file via SQLite's backup API, writes them to `data/snapshots/`, then `chmod a-w` them.
 - `memgraph/db.py` — opens snapshots read-only (`file:...?mode=ro`), opens `memory.db` read-write.
+- `memgraph/doctor.py` + `memgraph/__main__.py` — `python -m memgraph doctor` checks prerequisites, permissions, snapshot state, and that the snapshot's schema is what M1 expects; the entry point installs the network guard for every run, not just tests.
 - Pinned deps, no cloud SDKs in the lockfile.
 - `memgraph/netguard.py` — blocks non-loopback connections, datagrams, and DNS (loopback stays open for Ollama in M6); `tests/conftest.py` installs it for every test.
 - `tests/test_no_network.py` — proves the guard blocks TCP/UDP/DNS/HTTP and leaves Unix sockets working.
@@ -84,9 +85,13 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 - [x] Snapshot script is idempotent and records source mtime + row count in a manifest.
 - [x] Any accidental write to a snapshot raises, not corrupts.
 - [x] The network-blocking test exists and passes (it's cheap now, and it's the test that keeps M5/M6 honest once you start pulling models).
+- [x] The guard is installed by the pipeline entry point, not only by tests.
+- [ ] **Snapshot taken from real data** — blocked on Full Disk Access; `doctor` must pass before M1 starts.
 
 **Gotchas**
-- Reading `~/Library/Messages` requires Full Disk Access for your terminal/IDE. Grant it once, note it in the README.
+- Reading `~/Library/Messages` requires Full Disk Access for your terminal/IDE. Grant it once, note it in the README. The Contacts databases are covered by the same grant — the separate Contacts permission governs the Contacts API, not raw file reads.
+- A TCC grant does not reach already-running processes: the granted app must be quit and reopened.
+- A path can be discoverable while unreadable, so any access check must open the file, not stat it.
 - Copy the `-wal` file too, or you'll silently lose the most recent messages.
 - The db and `-wal` are copied separately, so Messages can write between the two copies. The script retries until both are unchanged across the copy, and refuses to snapshot otherwise.
 
