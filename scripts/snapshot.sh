@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
-# Snapshot iMessage + Contacts databases into data/snapshots/ (read-only copies).
+# Snapshot iMessage + Contacts databases into <data dir>/snapshots/ (read-only
+# copies). The data dir defaults to ~/Library/Application Support/memgraph and
+# must not be inside a cloud-synced folder.
 #
 # Every later stage reads these copies, never the live files. The live DBs run
 # in WAL mode, so recent messages may sit in chat.db-wal rather than chat.db;
@@ -15,7 +17,8 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MESSAGES_DIR="${MEMGRAPH_MESSAGES_DIR:-$HOME/Library/Messages}"
 ADDRESSBOOK_DIR="${MEMGRAPH_ADDRESSBOOK_DIR:-$HOME/Library/Application Support/AddressBook}"
-DATA_DIR="${MEMGRAPH_DATA_DIR:-$ROOT/data}"
+DATA_DIR="${MEMGRAPH_DATA_DIR:-$HOME/Library/Application Support/memgraph}"
+[[ "$DATA_DIR" == /* ]] || DATA_DIR="$PWD/$DATA_DIR"
 DEST="$DATA_DIR/snapshots"
 
 die() { echo "snapshot: $*" >&2; exit 1; }
@@ -24,6 +27,30 @@ command -v sqlite3 >/dev/null || die "sqlite3 not found"
 [[ -r "$MESSAGES_DIR/chat.db" ]] || die "cannot read $MESSAGES_DIR/chat.db
   Grant Full Disk Access to your terminal/IDE:
   System Settings > Privacy & Security > Full Disk Access"
+
+# Refuse cloud-synced destinations (iCloud Desktop & Documents, Dropbox, Google
+# Drive, OneDrive): a snapshot there would upload the whole message history.
+# Mirrors memgraph.db.synced_location; symlinks are resolved first.
+synced_ancestor() {
+  local p="$1"
+  while [[ ! -e "$p" ]]; do p="$(dirname "$p")"; done
+  p="$(cd "$p" && pwd -P)"
+  case "$p/" in
+    *"/Library/Mobile Documents/"*|*"/Library/CloudStorage/"*) echo "$p"; return 0 ;;
+  esac
+  while :; do
+    if xattr -p com.apple.file-provider-domain-id "$p" >/dev/null 2>&1; then
+      echo "$p"; return 0
+    fi
+    [[ "$p" == "/" ]] && return 1
+    p="$(dirname "$p")"
+  done
+}
+if synced="$(synced_ancestor "$DATA_DIR")"; then
+  die "refusing to write personal data into a cloud-synced folder: $synced
+  Data dir: $DATA_DIR
+  Set MEMGRAPH_DATA_DIR to a local path, e.g. ~/Library/Application Support/memgraph"
+fi
 
 mkdir -p "$DATA_DIR"
 STAGE="$(mktemp -d "$DATA_DIR/.snapshot.XXXXXX")"

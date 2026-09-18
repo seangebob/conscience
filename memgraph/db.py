@@ -7,14 +7,60 @@ source data. Everything derived goes into memory.db, the only writable store.
 
 import os
 import sqlite3
+import subprocess
 from pathlib import Path
 
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
-DATA_DIR = Path(os.environ.get("MEMGRAPH_DATA_DIR", PROJECT_ROOT / "data"))
+# Personal data lives outside the repo by default: the repo may sit in a
+# cloud-synced folder (~/Documents is iCloud-synced on many Macs), and a
+# snapshot there would upload the whole message history.
+DEFAULT_DATA_DIR = Path.home() / "Library" / "Application Support" / "memgraph"
+DATA_DIR = Path(os.environ.get("MEMGRAPH_DATA_DIR", DEFAULT_DATA_DIR))
 SNAPSHOT_DIR = DATA_DIR / "snapshots"
 CHAT_DB = SNAPSHOT_DIR / "chat.db"
 CONTACTS_DIR = SNAPSHOT_DIR / "contacts"
 MEMORY_DB = DATA_DIR / "memory.db"
+
+
+# Set on folders managed by a File Provider: iCloud Drive (incl. Desktop &
+# Documents sync), Dropbox, Google Drive, OneDrive.
+SYNC_MARKER = "com.apple.file-provider-domain-id"
+_SYNCED_DIRS = ("/Library/Mobile Documents/", "/Library/CloudStorage/")
+
+
+class SyncedLocationError(RuntimeError):
+    pass
+
+
+def synced_location(path: Path) -> str | None:
+    """Describe why `path` is cloud-synced, or return None if it is local.
+
+    Symlinks are resolved first, so a local-looking link into a synced folder
+    is still caught.
+    """
+    resolved = Path(path).expanduser().resolve()
+    as_dir = f"{resolved}/"
+    for synced in _SYNCED_DIRS:
+        if synced in as_dir:
+            return f"{resolved} is inside ~{synced.rstrip('/')}"
+    for ancestor in (resolved, *resolved.parents):
+        if not ancestor.exists():
+            continue
+        result = subprocess.run(
+            ["xattr", "-p", SYNC_MARKER, str(ancestor)], capture_output=True, text=True
+        )
+        if result.returncode == 0 and result.stdout.strip():
+            provider = result.stdout.strip().split("/")[0]
+            return f"{ancestor} is synced by {provider}"
+    return None
+
+
+def ensure_local(path: Path) -> None:
+    where = synced_location(path)
+    if where:
+        raise SyncedLocationError(
+            f"refusing to store personal data in a cloud-synced folder: {where}. "
+            "Set MEMGRAPH_DATA_DIR to a local path."
+        )
 
 
 def open_snapshot(path: Path = CHAT_DB) -> sqlite3.Connection:
@@ -30,8 +76,13 @@ def open_snapshot(path: Path = CHAT_DB) -> sqlite3.Connection:
 
 
 def open_memory(path: Path = MEMORY_DB) -> sqlite3.Connection:
-    """Open (creating if needed) the derived database."""
+    """Open (creating if needed) the derived database.
+
+    memory.db holds message text from M1 onward, so it gets the same
+    never-in-a-synced-folder rule as the snapshots.
+    """
     path = Path(path)
+    ensure_local(path.parent)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row

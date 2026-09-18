@@ -16,7 +16,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from memgraph import netguard
-from memgraph.db import CHAT_DB, CONTACTS_DIR, SNAPSHOT_DIR
+from memgraph.db import CHAT_DB, CONTACTS_DIR, DATA_DIR, SNAPSHOT_DIR, synced_location
 
 MESSAGES_DIR = Path(os.environ.get("MEMGRAPH_MESSAGES_DIR", Path.home() / "Library/Messages"))
 ADDRESSBOOK_DIR = Path(
@@ -67,6 +67,16 @@ def responsible_app(pid: int | None = None) -> str:
     if not app and os.environ.get("TERM_PROGRAM") == "vscode":
         app = "Visual Studio Code"
     return app or "your terminal app"
+
+
+def check_data_dir_local() -> Check:
+    where = synced_location(DATA_DIR)
+    return Check(
+        "Data dir is not cloud-synced",
+        where is None,
+        str(DATA_DIR) if where is None else where,
+        "Set MEMGRAPH_DATA_DIR to a local path, e.g. ~/Library/Application Support/memgraph",
+    )
 
 
 def check_sqlite() -> Check:
@@ -275,6 +285,7 @@ def run_checks() -> list[Check]:
     return [
         check_sqlite(),
         check_netguard(),
+        check_data_dir_local(),
         check_messages_access(app),
         check_contacts_access(),
         check_snapshot(),

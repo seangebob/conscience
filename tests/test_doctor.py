@@ -1,6 +1,5 @@
 """Doctor checks must be honest: a discoverable file is not a readable one."""
 
-import importlib
 import json
 import os
 import sqlite3
@@ -16,21 +15,29 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "snapshot.sh"
 
 @pytest.fixture
 def doctor(tmp_path, monkeypatch):
-    """A doctor module pointed at a throwaway home directory."""
+    """The doctor module pointed at a throwaway home directory.
+
+    Paths are patched on the module rather than reloading it: a reload
+    re-creates exception classes and breaks identity checks in other tests.
+    """
+    import memgraph.doctor as mod
+
     messages = tmp_path / "Messages"
     book = tmp_path / "AddressBook"
+    data = tmp_path / "data"
     messages.mkdir()
     book.mkdir()
+    # Env vars for snapshot.sh, which the tests run as a subprocess.
     monkeypatch.setenv("MEMGRAPH_MESSAGES_DIR", str(messages))
     monkeypatch.setenv("MEMGRAPH_ADDRESSBOOK_DIR", str(book))
-    monkeypatch.setenv("MEMGRAPH_DATA_DIR", str(tmp_path / "data"))
-    import memgraph.db
-    import memgraph.doctor
-    importlib.reload(memgraph.db)
-    mod = importlib.reload(memgraph.doctor)
-    yield mod
-    importlib.reload(memgraph.db)
-    importlib.reload(memgraph.doctor)
+    monkeypatch.setenv("MEMGRAPH_DATA_DIR", str(data))
+    monkeypatch.setattr(mod, "MESSAGES_DIR", messages)
+    monkeypatch.setattr(mod, "ADDRESSBOOK_DIR", book)
+    monkeypatch.setattr(mod, "DATA_DIR", data)
+    monkeypatch.setattr(mod, "SNAPSHOT_DIR", data / "snapshots")
+    monkeypatch.setattr(mod, "CHAT_DB", data / "snapshots" / "chat.db")
+    monkeypatch.setattr(mod, "CONTACTS_DIR", data / "snapshots" / "contacts")
+    return mod
 
 
 def make_db(path: Path, table: str = "message"):

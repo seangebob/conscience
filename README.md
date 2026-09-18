@@ -19,13 +19,14 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```sh
    ./scripts/snapshot.sh
    ```
-   This copies `chat.db` and your Contacts databases into `data/snapshots/` as read-only, self-contained files, with a `manifest.json` recording row counts and source timestamps. The pipeline only ever reads these copies. Re-run it whenever you want fresh data — `doctor` tells you when the live data has moved on.
+   This copies `chat.db` and your Contacts databases into `~/Library/Application Support/memgraph/snapshots/` as read-only, self-contained files, with a `manifest.json` recording row counts and source timestamps. The pipeline only ever reads these copies. Re-run it whenever you want fresh data — `doctor` tells you when the live data has moved on.
 4. Run the tests: `uv run pytest`
 
-`data/` is gitignored. Nothing in it should ever be committed.
+Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 
 ## Privacy guarantees
 
 - `memgraph.netguard.install()` makes any connection, datagram, or DNS lookup to a non-loopback address raise. Loopback stays open for the local model server. Every test runs under it. It covers Python sockets only, so the full pipeline is also verified with wifi off.
 - `tests/test_dependencies.py` fails if a cloud or telemetry SDK enters `uv.lock`.
 - Snapshots are opened with SQLite's read-only mode, and the files themselves are write-protected.
+- The snapshot script and `memory.db` refuse to write into cloud-synced folders — iCloud Drive (including Desktop & Documents sync), Dropbox, Google Drive, OneDrive — so message history can't be uploaded by a sync client. Symlinks are resolved before checking.
