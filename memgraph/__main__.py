@@ -1,13 +1,44 @@
 """Entry point. Everything the pipeline does runs under the network guard.
 
-Usage: uv run python -m memgraph doctor [--open-settings]
+Usage:
+  uv run python -m memgraph doctor [--open-settings]
+  uv run python -m memgraph ingest                 # M1: snapshot -> memory.db (prints counts only)
+  uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
 """
 
 import argparse
+import json
 import subprocess
 import sys
+from datetime import datetime
 
 from memgraph import doctor, netguard
+
+
+def cmd_ingest() -> int:
+    from memgraph.db import CHAT_DB, MEMORY_DB, SNAPSHOT_DIR, open_memory, open_snapshot
+    from memgraph.ingest.chat_db import format_report, ingest
+
+    manifest = SNAPSHOT_DIR / "manifest.json"
+    sha = json.loads(manifest.read_text())["chat_db"]["sha256"] if manifest.exists() else None
+    report = ingest(open_snapshot(CHAT_DB), open_memory(MEMORY_DB), snapshot_sha256=sha)
+    print(format_report(report))
+    print(f"\nwrote {MEMORY_DB}")
+    return 0 if (report.get("text_coverage") or 0) >= 0.98 else 1
+
+
+def cmd_spot_check(n: int, seed: int | None) -> int:
+    from memgraph.db import MEMORY_DB, open_memory
+    from memgraph.ingest.chat_db import spot_check
+
+    print("Compare each line against the Messages app: same day, time, and text.\n")
+    for r in spot_check(open_memory(MEMORY_DB), n, seed):
+        local = datetime.fromtimestamp(r["ts_unix"]).astimezone().strftime("%Y-%m-%d %H:%M %Z")
+        who = "me" if r["is_from_me"] else r["sender"]
+        where = r["chat_name"] or (f"direct with {r['counterpart']}" if r["chat_kind"] == "direct" else "group")
+        text = r["text"].replace("\n", " ")
+        print(f"#{r['id']:<6} {local}  [{where}]  {who}: {text[:70]}{'…' if len(text) > 70 else ''}")
+    return 0
 
 
 def main(argv=None) -> int:
@@ -16,6 +47,10 @@ def main(argv=None) -> int:
     d = sub.add_parser("doctor", help="check prerequisites and snapshot state")
     d.add_argument("--open-settings", action="store_true",
                    help="open the Full Disk Access settings pane")
+    sub.add_parser("ingest", help="M1: build memory.db messages from the snapshot")
+    s = sub.add_parser("spot-check", help="print sample messages to verify against the Messages app")
+    s.add_argument("-n", type=int, default=10)
+    s.add_argument("--seed", type=int, default=None)
     args = parser.parse_args(argv)
 
     netguard.install()  # every code path in this process is offline from here on
@@ -24,6 +59,10 @@ def main(argv=None) -> int:
         if args.open_settings:
             subprocess.run(["open", doctor.FDA_PANE], check=False)
         return 0 if doctor.report(doctor.run_checks()) else 1
+    if args.command == "ingest":
+        return cmd_ingest()
+    if args.command == "spot-check":
+        return cmd_spot_check(args.n, args.seed)
     return 2
 
 

@@ -121,23 +121,30 @@ Measured before M1, as aggregates only. These correct the original plan:
 
 ## M1 — Ingestion
 
+> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 121 tests passing. One box left: the timestamp spot-check, which shows message text and so is yours to run: `uv run python -m memgraph spot-check`.
+
 **Goal:** every message in `chat.db` becomes a row with real text and a real timestamp.
 
 **Build**
-- `ingest/chat_db.py` — joins `message`, `handle`, `chat`, `chat_message_join`; emits `messages(id, chat_id, handle, is_from_me, ts_utc, text, source)`.
-- `ingest/attributed_body.py` — typedstream (NSArchiver) decoder for the binary blob, via `pytypedstream`; keep a byte-marker fallback for blobs it chokes on.
+- `ingest/chat_db.py` — builds `chats`, `chat_members`, `messages(id, guid, chat_id, chat_kind, chat_source, is_from_me, sender, counterpart, ts_unix, ts_utc, service, text, text_source, has_attachment)`, `ingest_misses`, and an `ingest_runs` log keyed to the snapshot's sha256. Full rebuild in one transaction per run.
+- `ingest/attributed_body.py` — typedstream (NSArchiver) decoder for the binary blob, via `pytypedstream`, with a byte-marker fallback for blobs it chokes on.
+- `python -m memgraph ingest` (prints counts only) and `python -m memgraph spot-check` (prints text — run it yourself).
 
 **Done when**
-- [ ] **≥98% of non-attachment, non-tapback rows have non-empty text.** Track the miss list — don't let it hide.
-- [ ] Timestamps spot-check correctly against the Messages app for 10 random messages across different years.
-- [ ] Group chats resolve to all participants, not just the last sender.
-- [ ] Every message row is tagged `direct` or `group`, so M4 can separate the two.
-- [ ] `source` column records whether text came from `text` or `attributedBody`, so you can measure the parser's contribution.
+- [x] **≥98% of non-attachment, non-tapback rows have non-empty text.** 99.78% of 17,186. Misses tracked in `ingest_misses`: 37 `no_text` (26 empty rows with nothing to decode, 4 Digital Touch sketches, 7 others), 142 `unknown_recipient`.
+- [ ] Timestamps spot-check correctly against the Messages app for 10 random messages across different years. *(Owner-run: `uv run python -m memgraph spot-check`.)*
+- [x] Group chats resolve to all participants, not just the last sender — including 5 people who posted and later left (`chat_members.is_current = 0`).
+- [x] Every message row is tagged `direct` or `group`, so M4 can separate the two. 6,439 direct / 11,932 group.
+- [x] `text_source` records whether text came from `text` or `attributedBody`: 17,103 column, 245 blob.
+- [x] Decoder validated against ground truth: on the 21,659 rows carrying both `text` and a blob, both decoders reproduce `text` exactly (100%).
 
 **Gotchas**
 - **Two epochs, not one.** Newer rows are nanoseconds since 2001-01-01; older rows are *seconds* since 2001-01-01. Branch on magnitude (`date > 1e11`) or every pre-2013 message lands in 1970.
 - Tapbacks (`associated_message_type != 0`) are not messages — exclude them or they inflate every count in M4. Same for system items (`item_type != 0`).
-- Edited messages keep the original in `text` and the edit in `message_summary_info`. Decide once, document it.
+- Edited messages keep the original in `text` and the edit in `message_summary_info`. Decide once, document it. *(None in this data; the original text is ingested.)*
+- **Messages can lose their chat.** 1,263 rows (5.7%) had no `chat_message_join` row and appear in no deletion table — dropping them would carve a fake gap into Nov 2024–Apr 2026. `cache_roomnames` is set on every group message and on no direct one (validated on 17,152 linked rows), so an orphan without it was direct. Result: 785 re-linked to the sender's only direct chat (`chat_source = 'inferred'`), 292 kept with a known `counterpart` but no chat, 142 sent by you with no recorded recipient (logged, excluded from per-person counts).
+- **`chat_handle_join` lists current members only.** People who left a group vanish from it while their messages stay; M1 adds them back as former members.
+- The decoder can be validated without reading anything: most rows carry both `text` and a blob, so compare decoded blobs to `text` and print only the agreement count.
 - This is the milestone that eats the most time. It is also the one that makes the project not look like a tutorial. Budget accordingly.
 
 ---

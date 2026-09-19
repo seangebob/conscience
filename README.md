@@ -20,7 +20,17 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ./scripts/snapshot.sh
    ```
    This copies `chat.db` and your Contacts databases into `~/Library/Application Support/memgraph/snapshots/` as read-only, self-contained files, with a `manifest.json` recording row counts and source timestamps. The pipeline only ever reads these copies. Re-run it whenever you want fresh data — `doctor` tells you when the live data has moved on.
-4. Run the tests: `uv run pytest`
+4. Build the message table (M1):
+   ```sh
+   uv run python -m memgraph ingest
+   ```
+   Reads the snapshot into `memory.db`: text recovered (including from `attributedBody`), timestamps converted, every message tagged direct or group. Prints counts only, never message text.
+5. Verify timestamps against the Messages app:
+   ```sh
+   uv run python -m memgraph spot-check
+   ```
+   Prints 10 messages spread across years, **including their text** — run it in your own terminal.
+6. Run the tests: `uv run pytest`
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 

@@ -1,0 +1,323 @@
+"""M1 ingestion against synthetic chat.db files."""
+
+import json
+import os
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+from memgraph.db import open_memory, open_snapshot
+from memgraph.ingest.chat_db import (
+    APPLE_EPOCH, STYLE_DIRECT, STYLE_GROUP, apple_time_to_unix, format_report, ingest, spot_check,
+)
+from tests.fixtures.chatdb import ChatDB, ns
+
+T0 = 1_700_000_000  # 2023-11-14T22:13:20Z
+ALICE, BOB, CAROL, DAVE = 1, 2, 3, 4
+
+
+@pytest.fixture
+def build(tmp_path):
+    """Returns (ChatDB builder, run) where run() ingests and returns (report, memory conn)."""
+    db = ChatDB(tmp_path / "chat.db")
+    for rowid, ident in [(ALICE, "+15550000001"), (BOB, "+15550000002"),
+                         (CAROL, "carol@example.com"), (DAVE, "+15550000004")]:
+        db.handle(rowid, ident)
+
+    def run():
+        src = open_snapshot(db.done())
+        mem = open_memory(tmp_path / "memory.db")
+        return ingest(src, mem), mem
+
+    return db, run
+
+
+def row(mem, mid):
+    mem.row_factory = sqlite3.Row
+    return mem.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
+
+
+def misses(mem, mid):
+    return {r[0] for r in mem.execute("SELECT reason FROM ingest_misses WHERE message_id = ?", (mid,))}
+
+
+# --- timestamps -------------------------------------------------------------
+
+@pytest.mark.parametrize("raw, unix", [
+    (ns(T0), T0),                           # modern: nanoseconds since 2001
+    (T0 - APPLE_EPOCH, T0),                 # legacy: seconds since 2001
+    (0, APPLE_EPOCH),
+    (100_000_000_001, APPLE_EPOCH + 100),   # just past the boundary: read as ns
+])
+def test_apple_time(raw, unix):
+    assert apple_time_to_unix(raw) == unix
+
+
+def test_both_epochs_ingest_to_the_same_instant(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    a = db.message(chat=10, date=ns(T0), handle=ALICE, text="new")
+    b = db.message(chat=10, date=T0 - APPLE_EPOCH, handle=ALICE, text="old")
+    _, mem = run()
+    assert row(mem, a)["ts_unix"] == row(mem, b)["ts_unix"] == T0
+    assert row(mem, a)["ts_utc"] == "2023-11-14T22:13:20Z"
+
+
+# --- what counts as a message ------------------------------------------------
+
+def test_tapbacks_and_system_items_are_skipped(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    keep = db.message(chat=10, date=ns(T0), handle=ALICE, text="hi")
+    tap = db.message(chat=10, date=ns(T0 + 1), handle=ALICE, text="Loved “hi”", assoc=2000)
+    sysitem = db.message(chat=10, date=ns(T0 + 2), handle=ALICE, item_type=1)
+    report, mem = run()
+    assert row(mem, keep) and not row(mem, tap) and not row(mem, sysitem)
+    assert report["skipped_tapbacks"] == 1 and report["skipped_system_items"] == 1
+
+
+# --- text ----------------------------------------------------------------------
+
+def test_text_column_preferred(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=10, date=ns(T0), handle=ALICE, text="column", blob_text="blob")
+    _, mem = run()
+    assert (row(mem, m)["text"], row(mem, m)["text_source"]) == ("column", "text")
+
+
+@pytest.mark.parametrize("empty", [None, ""])
+def test_blob_used_when_column_empty(build, empty):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=10, date=ns(T0), handle=ALICE, text=empty, blob_text="only in blob 🎉")
+    _, mem = run()
+    assert (row(mem, m)["text"], row(mem, m)["text_source"]) == ("only in blob 🎉", "attributedBody")
+    assert not misses(mem, m)
+
+
+def test_attachment_placeholder_is_not_text_and_not_a_miss(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=10, date=ns(T0), handle=ALICE, text="￼", blob_text="￼", attachment=True)
+    _, mem = run()
+    assert row(mem, m)["text"] is None and row(mem, m)["text_source"] == "none"
+    assert not misses(mem, m)
+
+
+def test_attachment_with_caption_keeps_caption(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=10, date=ns(T0), handle=ALICE, text="￼look at this", attachment=True)
+    _, mem = run()
+    assert row(mem, m)["text"] == "look at this"
+
+
+def test_undecodable_blob_is_logged(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=10, date=ns(T0), handle=ALICE, blob=b"\x04\x0bstreamtypedgarbage")
+    _, mem = run()
+    assert misses(mem, m) == {"decode_failed", "no_text"}
+
+
+def test_textless_message_without_attachment_is_a_miss(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=10, date=ns(T0), handle=ALICE)
+    _, mem = run()
+    assert misses(mem, m) == {"no_text"}
+
+
+# --- chats: kind, counterpart, members --------------------------------------------
+
+def test_direct_and_group_from_style(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.chat(20, STYLE_GROUP, [ALICE, BOB, CAROL], name="trip")
+    d = db.message(chat=10, date=ns(T0), handle=ALICE, text="a")
+    g = db.message(chat=20, date=ns(T0), handle=BOB, text="b", roomname="chat20")
+    _, mem = run()
+    assert (row(mem, d)["chat_kind"], row(mem, d)["counterpart"]) == ("direct", "+15550000001")
+    assert (row(mem, g)["chat_kind"], row(mem, g)["counterpart"]) == ("group", None)
+
+
+def test_unknown_style_falls_back_to_member_count(build):
+    db, run = build
+    db.chat(10, 0, [ALICE])
+    db.chat(20, 0, [ALICE, BOB])
+    d = db.message(chat=10, date=ns(T0), handle=ALICE, text="a")
+    g = db.message(chat=20, date=ns(T0), handle=BOB, text="b")
+    _, mem = run()
+    assert row(mem, d)["chat_kind"] == "direct" and row(mem, g)["chat_kind"] == "group"
+
+
+def test_sent_direct_message_counterpart_is_the_chat_member(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=10, date=ns(T0), from_me=True, text="yo")
+    _, mem = run()
+    r = row(mem, m)
+    assert (r["sender"], r["counterpart"], r["is_from_me"]) == (None, "+15550000001", 1)
+
+
+def test_all_group_participants_including_those_who_left(build):
+    """chat_handle_join lists current members only; past posters must not vanish."""
+    db, run = build
+    db.chat(20, STYLE_GROUP, [ALICE, BOB])  # DAVE left
+    db.message(chat=20, date=ns(T0), handle=DAVE, text="bye all", roomname="chat20")
+    report, mem = run()
+    members = dict(mem.execute("SELECT handle, is_current FROM chat_members WHERE chat_id = 20"))
+    assert members == {"+15550000001": 1, "+15550000002": 1, "+15550000004": 0}
+    assert report["former_members_added"] == 1
+
+
+# --- messages that lost their chat link --------------------------------------------
+
+def test_orphan_received_direct_is_inferred_from_sender(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=None, date=ns(T0), handle=ALICE, text="lost link")
+    _, mem = run()
+    r = row(mem, m)
+    assert (r["chat_id"], r["chat_source"], r["chat_kind"], r["counterpart"]) == (10, "inferred", "direct", "+15550000001")
+
+
+def test_orphan_inference_prefers_matching_service(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE], service="iMessage")
+    db.chat(11, STYLE_DIRECT, [ALICE], service="SMS")
+    m = db.message(chat=None, date=ns(T0), handle=ALICE, text="sms", service="SMS")
+    _, mem = run()
+    assert row(mem, m)["chat_id"] == 11
+
+
+def test_orphan_with_ambiguous_chat_stays_unlinked_but_keeps_counterpart(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.chat(11, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=None, date=ns(T0), handle=ALICE, text="which one")
+    _, mem = run()
+    r = row(mem, m)
+    assert (r["chat_id"], r["chat_source"], r["counterpart"]) == (None, "unlinked", "+15550000001")
+    assert not misses(mem, m)
+
+
+def test_orphan_sender_without_direct_chat_keeps_counterpart(build):
+    db, run = build
+    m = db.message(chat=None, date=ns(T0), handle=CAROL, text="no chat on record")
+    _, mem = run()
+    r = row(mem, m)
+    assert (r["chat_kind"], r["chat_source"], r["counterpart"]) == ("direct", "unlinked", "carol@example.com")
+
+
+def test_orphan_group_message_resolved_by_room_name(build):
+    db, run = build
+    db.chat(20, STYLE_GROUP, [ALICE, BOB], identifier="chat777")
+    m = db.message(chat=None, date=ns(T0), handle=BOB, text="group orphan", roomname="chat777")
+    _, mem = run()
+    r = row(mem, m)
+    assert (r["chat_id"], r["chat_source"], r["chat_kind"]) == (20, "inferred", "group")
+
+
+def test_orphan_sent_message_has_unknown_recipient(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=None, date=ns(T0), from_me=True, text="to whom?")
+    _, mem = run()
+    r = row(mem, m)
+    assert (r["chat_kind"], r["counterpart"]) == ("direct", None)
+    assert misses(mem, m) == {"unknown_recipient"}
+
+
+def test_message_in_two_chats_is_flagged(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.chat(11, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=10, extra_chats=(11,), date=ns(T0), handle=ALICE, text="dup")
+    _, mem = run()
+    assert row(mem, m)["chat_id"] == 10 and "multi_chat" in misses(mem, m)
+
+
+def test_received_message_without_sender_is_skipped_and_logged(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    m = db.message(chat=10, date=ns(T0), handle=0, text="who?")
+    report, mem = run()
+    assert row(mem, m) is None and misses(mem, m) == {"unknown_sender"}
+
+
+# --- report, idempotency, atomicity ---------------------------------------------
+
+def test_report_counts_and_coverage(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    for i in range(9):
+        db.message(chat=10, date=ns(T0 + i), handle=ALICE, text=f"m{i}")
+    db.message(chat=10, date=ns(T0 + 9), handle=ALICE)  # no text
+    db.message(chat=10, date=ns(T0 + 10), handle=ALICE, attachment=True)  # excluded from coverage
+    report, mem = run()
+    assert report["messages"] == 11 and report["textable_messages"] == 10
+    assert report["text_coverage"] == 0.9
+    assert "FAIL" in format_report(report)
+    stored = json.loads(mem.execute("SELECT report FROM ingest_runs").fetchone()[0])
+    assert stored["messages"] == 11
+
+
+def test_rerun_rebuilds_without_duplicates(build, tmp_path):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.message(chat=10, date=ns(T0), handle=ALICE, text="once")
+    first, _ = run()
+    second = ingest(open_snapshot(tmp_path / "chat.db"), open_memory(tmp_path / "memory.db"))
+    mem = open_memory(tmp_path / "memory.db")
+    assert first["messages"] == second["messages"] == 1
+    assert mem.execute("SELECT count(*) FROM messages").fetchone()[0] == 1
+    assert mem.execute("SELECT count(*) FROM ingest_runs").fetchone()[0] == 2
+
+
+def test_failed_run_leaves_previous_tables_intact(build, tmp_path):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.message(chat=10, date=ns(T0), handle=ALICE, text="keep me")
+    run()
+    broken = tmp_path / "broken.db"
+    sqlite3.connect(broken).execute("CREATE TABLE chat (x)").connection.close()
+    with pytest.raises(sqlite3.OperationalError):
+        ingest(open_snapshot(broken), open_memory(tmp_path / "memory.db"))
+    mem = open_memory(tmp_path / "memory.db")
+    assert mem.execute("SELECT text FROM messages").fetchone()[0] == "keep me"
+
+
+def test_spot_check_spans_years(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    for year_offset in range(3):
+        for i in range(5):
+            db.message(chat=10, date=ns(T0 + year_offset * 366 * 86400 + i), handle=ALICE, text=f"y{year_offset}-{i}")
+    _, mem = run()
+    picked = spot_check(mem, n=6, seed=1)
+    assert len(picked) == 6
+    assert len({r["ts_utc"][:4] for r in picked}) == 3
+    assert [r["ts_unix"] for r in picked] == sorted(r["ts_unix"] for r in picked)
+
+
+# --- end to end through the CLI ------------------------------------------------------
+
+def test_cli_ingest_end_to_end(build, tmp_path):
+    db, _ = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.message(chat=10, date=ns(T0), handle=ALICE, text="hello")
+    snap = tmp_path / "data" / "snapshots"
+    snap.mkdir(parents=True)
+    db.done().rename(snap / "chat.db")
+    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path / "data")}
+    result = subprocess.run([sys.executable, "-m", "memgraph", "ingest"], env=env,
+                            capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent)
+    assert result.returncode == 0, result.stderr
+    assert "messages ingested" in result.stdout and "PASS" in result.stdout
+    assert "hello" not in result.stdout, "ingest output must never contain message text"
+    assert (tmp_path / "data" / "memory.db").exists()
