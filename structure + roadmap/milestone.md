@@ -70,7 +70,7 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 
 ## M0 — Foundation ✅
 
-> **Status (2026-09-18):** code complete and reviewed, 66 tests passing. Full Disk Access granted; real snapshot not yet taken. Run `uv run python -m memgraph doctor` to see what is still missing.
+> **Status (2026-09-18): done.** 66 tests passing; real snapshot taken (22,089 rows, 2 Contacts DBs), matches the live DB row-for-row including WAL-only rows; `doctor` passes all checks.
 
 **Goal:** a repo that can touch the data safely and prove it never phones home.
 
@@ -88,7 +88,7 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 - [x] Any accidental write to a snapshot raises, not corrupts.
 - [x] The network-blocking test exists and passes (it's cheap now, and it's the test that keeps M5/M6 honest once you start pulling models).
 - [x] The guard is installed by the pipeline entry point, not only by tests.
-- [ ] **Snapshot taken from real data** — `doctor` must pass before M1 starts.
+- [x] **Snapshot taken from real data** — `doctor` passes all checks.
 
 **Gotchas**
 - Reading `~/Library/Messages` requires Full Disk Access for your terminal/IDE. Grant it once, note it in the README. The Contacts databases are covered by the same grant — the separate Contacts permission governs the Contacts API, not raw file reads.
@@ -100,23 +100,43 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 
 ---
 
+## Real-data profile (snapshot of 2026-09-18)
+
+Measured before M1, as aggregates only. These correct the original plan:
+
+| Finding | Number | Consequence |
+|---|---|---|
+| History starts **2023-10-23**, at full volume | 554 msgs in the first 9 days | This Mac's history begins when it started syncing, not when the relationships began. Data is **left-censored**: M2's `first_contact_date` means "first seen since 2023-10-23"; M4 must not read that start as relationships beginning. ~3 years is thin for detecting `seasonal`. |
+| `attributedBody` is **typedstream** (`\x04\x0bstreamtyped…`), not NSKeyedArchiver | 21,999 of 22,089 rows carry one | Use `pytypedstream`; an NSKeyedArchiver/plist decoder won't parse these. |
+| Messages needing the `attributedBody` parser | **336 (1.8%)** of real messages | Much smaller than feared. The `text` column already covers 97.7%. |
+| Tapbacks/reactions | 3,658 (16.6% of rows) | Must be excluded, or every count in M4 is inflated by a sixth. |
+| System items (`item_type != 0`: joins, renames) | 60 | Exclude alongside tapbacks. |
+| Date encoding | 100% nanoseconds | The seconds branch is untested on this data; keep it for older exports. |
+| Edited / unsent messages | 0 / 0 | Edge-case handling stays but can't be validated here. |
+| Services | iMessage 17,718 · SMS 3,531 · RCS 840 | Three services mean differently formatted handles for one person — M2 normalization matters. |
+| Group-chat share of 2023 received messages | **95%**; one sender alone is 30% | Group traffic dominates volume. M4 must separate **direct** from **group** frequency, or a chatty group member reads as a close friend. |
+| Chats / handles | 185 direct, 17 group / 293 handles | Small enough to hand-verify M2's top 20. |
+
+---
+
 ## M1 — Ingestion
 
 **Goal:** every message in `chat.db` becomes a row with real text and a real timestamp.
 
 **Build**
 - `ingest/chat_db.py` — joins `message`, `handle`, `chat`, `chat_message_join`; emits `messages(id, chat_id, handle, is_from_me, ts_utc, text, source)`.
-- `ingest/attributed_body.py` — NSKeyedArchiver decoder for the binary blob. Try `pytypedstream` first; keep a byte-marker fallback for blobs it chokes on.
+- `ingest/attributed_body.py` — typedstream (NSArchiver) decoder for the binary blob, via `pytypedstream`; keep a byte-marker fallback for blobs it chokes on.
 
 **Done when**
 - [ ] **≥98% of non-attachment, non-tapback rows have non-empty text.** Track the miss list — don't let it hide.
 - [ ] Timestamps spot-check correctly against the Messages app for 10 random messages across different years.
 - [ ] Group chats resolve to all participants, not just the last sender.
+- [ ] Every message row is tagged `direct` or `group`, so M4 can separate the two.
 - [ ] `source` column records whether text came from `text` or `attributedBody`, so you can measure the parser's contribution.
 
 **Gotchas**
 - **Two epochs, not one.** Newer rows are nanoseconds since 2001-01-01; older rows are *seconds* since 2001-01-01. Branch on magnitude (`date > 1e11`) or every pre-2013 message lands in 1970.
-- Tapbacks (`associated_message_type != 0`) are not messages — exclude them or they inflate every count in M4.
+- Tapbacks (`associated_message_type != 0`) are not messages — exclude them or they inflate every count in M4. Same for system items (`item_type != 0`).
 - Edited messages keep the original in `text` and the edit in `message_summary_info`. Decide once, document it.
 - This is the milestone that eats the most time. It is also the one that makes the project not look like a tutorial. Budget accordingly.
 
