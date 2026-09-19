@@ -316,7 +316,9 @@ def format_report(report: dict) -> str:
         f"former chat members    {report.get('former_members_added', 0):>7,}   (posted, then left; kept for M3)",
         f"text coverage (non-attachment): "
         + (f"{cov:.2%} of {report['textable_messages']:,}" if cov is not None else "n/a")
-        + ("   [target >= 98%: PASS]" if cov is not None and cov >= 0.98 else "   [target >= 98%: FAIL]"),
+        + ("   [target >= 98%: N/A]" if cov is None else
+           "   [target >= 98%: PASS]" if cov >= 0.98 else
+           "   [target >= 98%: FAIL]"),
         f"misses: {report['misses'] or 'none'}",
         f"span: {report['first_message']} .. {report['last_message']}",
     ]

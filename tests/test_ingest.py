@@ -388,3 +388,24 @@ def test_cli_spot_check_before_ingest_has_friendly_error(tmp_path):
     assert result.returncode == 1
     assert "python -m memgraph ingest" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+@pytest.mark.parametrize("attachment_only", [False, True], ids=["empty", "attachment-only"])
+def test_cli_ingest_without_textable_messages_is_success(tmp_path, attachment_only):
+    data = tmp_path / "data"
+    snap = data / "snapshots"
+    snap.mkdir(parents=True)
+    db = ChatDB(snap / "chat.db")
+    if attachment_only:
+        db.handle(ALICE, "+15550000001")
+        db.chat(10, STYLE_DIRECT, [ALICE])
+        db.message(chat=10, date=ns(T0), handle=ALICE, attachment=True)
+    db.done()
+    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(data)}
+    result = subprocess.run(
+        [sys.executable, "-m", "memgraph", "ingest"], env=env,
+        capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent,
+    )
+    assert result.returncode == 0, result.stderr
+    assert "text coverage (non-attachment): n/a" in result.stdout
+    assert "target >= 98%: N/A" in result.stdout

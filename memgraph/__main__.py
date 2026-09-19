@@ -26,7 +26,8 @@ def cmd_ingest() -> int:
     report = ingest(open_snapshot(CHAT_DB), open_memory(MEMORY_DB), snapshot_sha256=sha)
     print(format_report(report))
     print(f"\nwrote {MEMORY_DB}")
-    return 0 if (report.get("text_coverage") or 0) >= 0.98 else 1
+    coverage = report.get("text_coverage")
+    return 0 if coverage is None or coverage >= 0.98 else 1
 
 
 def cmd_spot_check(n: int, seed: int | None) -> int:
