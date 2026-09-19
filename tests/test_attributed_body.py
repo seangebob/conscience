@@ -46,6 +46,17 @@ def test_markers_reject_invalid_utf8():
     assert decode_by_markers(blob[:i] + b"\xff\xfe" + blob[i + 2:]) is None
 
 
+def test_markers_require_typedstream_header():
+    assert decode_by_markers(b"NSString\x00\x00\x00\x00+\x04junk") is None
+
+
+def test_markers_reject_stray_plus_before_payload_marker():
+    blob = make_blob("actual")
+    gap = blob.index(b"NSString") + len(b"NSString")
+    corrupted = blob[:gap] + b"+\x04junk" + blob[gap + 5:]
+    assert decode(corrupted) is None
+
+
 @pytest.mark.parametrize("raw, expected", [
     (None, None),
     ("", None),

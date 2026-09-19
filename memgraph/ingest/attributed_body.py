@@ -49,14 +49,19 @@ def _first_string(obj, depth: int = 0) -> str | None:
 def decode_by_markers(blob: bytes) -> str | None:
     """Fallback for blobs the library rejects: find the NSString payload directly.
 
-    Layout after the class name: ... "NSString" <5 bytes> "+" <length> <utf-8>,
+    Layout after the class name: ... "NSString" <4 bytes> "+" <length> <utf-8>,
     where <length> is one byte, or 0x81 + uint16 LE, or 0x82 + uint32 LE.
     """
+    if not blob.startswith(HEADER):
+        return None
     start = blob.find(b"NSString")
     if start < 0:
         return None
-    plus = blob.find(b"+", start + len(b"NSString"))
-    if plus < 0 or plus + 1 >= len(blob):
+    # The four bytes between the class name and payload marker are fixed
+    # typedstream metadata. Searching for any later '+' can mistake corrupt
+    # metadata or payload bytes for the NSString marker and return wrong text.
+    plus = start + len(b"NSString") + 4
+    if plus >= len(blob) or blob[plus] != ord("+") or plus + 1 >= len(blob):
         return None
     i = plus + 1
     marker = blob[i]
