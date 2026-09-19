@@ -10,8 +10,9 @@ from pathlib import Path
 import pytest
 
 from memgraph.db import open_memory, open_snapshot
-from memgraph.ingest.chat_db import (
-    APPLE_EPOCH, STYLE_DIRECT, STYLE_GROUP, apple_time_to_unix, format_report, ingest, spot_check,
+from memgraph.ingest.pipeline import format_report, ingest, spot_check
+from memgraph.sources.imessage import (
+    APPLE_EPOCH, STYLE_DIRECT, STYLE_GROUP, IMessageSource, apple_time_to_unix,
 )
 from tests.fixtures.chatdb import ChatDB, ns
 
@@ -28,20 +29,33 @@ def build(tmp_path):
         db.handle(rowid, ident)
 
     def run():
-        src = open_snapshot(db.done())
+        source = IMessageSource(open_snapshot(db.done()))
         mem = open_memory(tmp_path / "memory.db")
-        return ingest(src, mem), mem
+        return ingest(source, mem), mem
 
     return db, run
 
 
 def row(mem, mid):
+    """A message by its id in the *source* (chat.db ROWID), with chat_id
+    translated back to the source's chat id so tests read naturally."""
     mem.row_factory = sqlite3.Row
-    return mem.execute("SELECT * FROM messages WHERE id = ?", (mid,)).fetchone()
+    found = mem.execute(
+        "SELECT m.*, CAST((SELECT c.source_id FROM chats c WHERE c.id = m.chat_id) AS INTEGER)"
+        " AS source_chat_id FROM messages m WHERE m.source_id = ?", (str(mid),)).fetchone()
+    if found is None:
+        return None
+    # chat_id reads as the source's chat id, so tests can name the chats they built.
+    return {**dict(found), "chat_id": found["source_chat_id"]}
 
 
 def misses(mem, mid):
-    return {r[0] for r in mem.execute("SELECT reason FROM ingest_misses WHERE message_id = ?", (mid,))}
+    return {r[0] for r in mem.execute(
+        "SELECT reason FROM ingest_misses WHERE source_id = ?", (str(mid),))}
+
+
+def chat_pk(mem, source_chat_id):
+    return mem.execute("SELECT id FROM chats WHERE source_id = ?", (str(source_chat_id),)).fetchone()[0]
 
 
 # --- timestamps -------------------------------------------------------------
@@ -180,7 +194,8 @@ def test_all_group_participants_including_those_who_left(build):
     db.chat(20, STYLE_GROUP, [ALICE, BOB])  # DAVE left
     db.message(chat=20, date=ns(T0), handle=DAVE, text="bye all", roomname="chat20")
     report, mem = run()
-    members = dict(mem.execute("SELECT handle, is_current FROM chat_members WHERE chat_id = 20"))
+    members = dict(mem.execute("SELECT handle, is_current FROM chat_members WHERE chat_id = ?",
+                               (chat_pk(mem, 20),)))
     assert members == {"+15550000001": 1, "+15550000002": 1, "+15550000004": 0}
     assert report["former_members_added"] == 1
 
@@ -193,7 +208,7 @@ def test_orphan_received_direct_is_inferred_from_sender(build):
     m = db.message(chat=None, date=ns(T0), handle=ALICE, text="lost link")
     _, mem = run()
     r = row(mem, m)
-    assert (r["chat_id"], r["chat_source"], r["chat_kind"], r["counterpart"]) == (10, "inferred", "direct", "+15550000001")
+    assert (r["chat_id"], r["chat_link"], r["chat_kind"], r["counterpart"]) == (10, "inferred", "direct", "+15550000001")
 
 
 def test_orphan_inference_prefers_matching_service(build):
@@ -212,7 +227,7 @@ def test_orphan_with_ambiguous_chat_stays_unlinked_but_keeps_counterpart(build):
     m = db.message(chat=None, date=ns(T0), handle=ALICE, text="which one")
     _, mem = run()
     r = row(mem, m)
-    assert (r["chat_id"], r["chat_source"], r["counterpart"]) == (None, "unlinked", "+15550000001")
+    assert (r["chat_id"], r["chat_link"], r["counterpart"]) == (None, "unlinked", "+15550000001")
     assert not misses(mem, m)
 
 
@@ -221,7 +236,7 @@ def test_orphan_sender_without_direct_chat_keeps_counterpart(build):
     m = db.message(chat=None, date=ns(T0), handle=CAROL, text="no chat on record")
     _, mem = run()
     r = row(mem, m)
-    assert (r["chat_kind"], r["chat_source"], r["counterpart"]) == ("direct", "unlinked", "carol@example.com")
+    assert (r["chat_kind"], r["chat_link"], r["counterpart"]) == ("direct", "unlinked", "carol@example.com")
 
 
 def test_orphan_group_message_resolved_by_room_name(build):
@@ -230,7 +245,7 @@ def test_orphan_group_message_resolved_by_room_name(build):
     m = db.message(chat=None, date=ns(T0), handle=BOB, text="group orphan", roomname="chat777")
     _, mem = run()
     r = row(mem, m)
-    assert (r["chat_id"], r["chat_source"], r["chat_kind"]) == (20, "inferred", "group")
+    assert (r["chat_id"], r["chat_link"], r["chat_kind"]) == (20, "inferred", "group")
 
 
 def test_orphan_sent_message_has_unknown_recipient(build):
@@ -250,7 +265,7 @@ def test_message_in_two_chats_is_flagged_and_not_linked_arbitrarily(build):
     m = db.message(chat=10, extra_chats=(11,), date=ns(T0), handle=ALICE, text="dup")
     _, mem = run()
     r = row(mem, m)
-    assert (r["chat_id"], r["chat_source"], r["chat_kind"], r["counterpart"]) == (
+    assert (r["chat_id"], r["chat_link"], r["chat_kind"], r["counterpart"]) == (
         None, "unlinked", "direct", "+15550000001"
     )
     assert "multi_chat" in misses(mem, m)
@@ -266,7 +281,7 @@ def test_message_in_direct_and_group_chat_uses_room_name(build):
     )
     _, mem = run()
     r = row(mem, m)
-    assert (r["chat_id"], r["chat_source"], r["chat_kind"], r["counterpart"]) == (
+    assert (r["chat_id"], r["chat_link"], r["chat_kind"], r["counterpart"]) == (
         20, "inferred", "group", None
     )
     assert "multi_chat" in misses(mem, m)
@@ -302,7 +317,8 @@ def test_rerun_rebuilds_without_duplicates(build, tmp_path):
     db.chat(10, STYLE_DIRECT, [ALICE])
     db.message(chat=10, date=ns(T0), handle=ALICE, text="once")
     first, _ = run()
-    second = ingest(open_snapshot(tmp_path / "chat.db"), open_memory(tmp_path / "memory.db"))
+    second = ingest(IMessageSource(open_snapshot(tmp_path / "chat.db")),
+                    open_memory(tmp_path / "memory.db"))
     mem = open_memory(tmp_path / "memory.db")
     assert first["messages"] == second["messages"] == 1
     assert mem.execute("SELECT count(*) FROM messages").fetchone()[0] == 1
@@ -317,7 +333,7 @@ def test_failed_run_leaves_previous_tables_intact(build, tmp_path):
     broken = tmp_path / "broken.db"
     sqlite3.connect(broken).execute("CREATE TABLE chat (x)").connection.close()
     with pytest.raises(sqlite3.OperationalError):
-        ingest(open_snapshot(broken), open_memory(tmp_path / "memory.db"))
+        ingest(IMessageSource(open_snapshot(broken)), open_memory(tmp_path / "memory.db"))
     mem = open_memory(tmp_path / "memory.db")
     assert mem.execute("SELECT text FROM messages").fetchone()[0] == "keep me"
 

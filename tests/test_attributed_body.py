@@ -1,6 +1,6 @@
 import pytest
 
-from memgraph.ingest.attributed_body import HEADER, clean, decode, decode_by_markers
+from memgraph.sources.attributed_body import HEADER, clean, decode, decode_by_markers
 from tests.fixtures.blobs import make_blob
 
 TEXTS = [

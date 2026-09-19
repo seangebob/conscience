@@ -139,6 +139,26 @@ def test_responsible_app_walks_to_an_app_bundle(doctor):
     assert doctor.responsible_app(pid=1) in ("your terminal app", "Visual Studio Code")
 
 
+def test_advisory_failure_does_not_fail_the_report(doctor, capsys):
+    """A stale snapshot is a warning: Messages touches chat.db constantly."""
+    checks = [doctor.Check("fresh", False, "live data is newer", "re-snapshot", advisory=True)]
+    assert doctor.report(checks) is True
+    out = capsys.readouterr().out
+    assert "warn  fresh" in out and "re-snapshot" in out
+    assert "All required checks passed" in out
+
+
+def test_stale_snapshot_check_is_advisory(doctor, tmp_path):
+    live = make_db(Path(os.environ["MEMGRAPH_MESSAGES_DIR"]) / "chat.db")
+    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
+    os.utime(live, (live.stat().st_atime + 120, live.stat().st_mtime + 120))
+    stale = doctor.check_snapshot_fresh()
+    assert not stale.ok and stale.advisory
+    # A missing snapshot is a real blocker, not a warning.
+    assert not doctor.check_snapshot().advisory
+
+
 def test_report_exit_status_and_output(doctor, capsys):
     ok = doctor.report([doctor.Check("a", True, "fine"), doctor.Check("b", False, "bad", "do x")])
     out = capsys.readouterr().out

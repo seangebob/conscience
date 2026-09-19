@@ -19,11 +19,13 @@ from memgraph.db import SyncedLocationError
 
 def cmd_ingest() -> int:
     from memgraph.db import CHAT_DB, MEMORY_DB, SNAPSHOT_DIR, open_memory, open_snapshot
-    from memgraph.ingest.chat_db import format_report, ingest
+    from memgraph.ingest.pipeline import format_report, ingest
+    from memgraph.sources.imessage import IMessageSource
 
     manifest = SNAPSHOT_DIR / "manifest.json"
     sha = json.loads(manifest.read_text())["chat_db"]["sha256"] if manifest.exists() else None
-    report = ingest(open_snapshot(CHAT_DB), open_memory(MEMORY_DB), snapshot_sha256=sha)
+    source = IMessageSource(open_snapshot(CHAT_DB))
+    report = ingest(source, open_memory(MEMORY_DB), snapshot_sha256=sha)
     print(format_report(report))
     print(f"\nwrote {MEMORY_DB}")
     coverage = report.get("text_coverage")
@@ -32,7 +34,7 @@ def cmd_ingest() -> int:
 
 def cmd_spot_check(n: int, seed: int | None) -> int:
     from memgraph.db import MEMORY_DB, open_memory
-    from memgraph.ingest.chat_db import spot_check
+    from memgraph.ingest.pipeline import spot_check
 
     print("Compare each line against the Messages app: same day, time, and text.\n")
     for r in spot_check(open_memory(MEMORY_DB), n, seed):

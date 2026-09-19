@@ -179,29 +179,28 @@ fi
     assert manifest["chat_db"]["source_mtime"] == expected
 
 
-def test_source_that_keeps_changing_is_refused(sources):
-    """If the app writes during every copy attempt, fail instead of snapshotting a torn pair."""
-    import threading
-    import time
+def test_source_that_keeps_changing_is_refused(sources, tmp_path):
+    """If the app writes during every copy attempt, fail instead of snapshotting a torn pair.
 
+    A cp wrapper touches the source right after each copy, so every attempt is
+    guaranteed to see a changed file — timing-independent, unlike a background
+    writer thread, which races the copy and passes on fast machines.
+    """
     messages, book, data = sources
-    stop = threading.Event()
-
-    def writer():
-        conn = sqlite3.connect(messages / "chat.db", check_same_thread=False)
-        while not stop.is_set():
-            conn.execute("INSERT INTO message (text) VALUES ('busy')")
-            conn.commit()
-            time.sleep(0.005)
-        conn.close()
-
-    t = threading.Thread(target=writer)
-    t.start()
-    try:
-        result = run(messages, book, data)
-    finally:
-        stop.set()
-        t.join()
+    wrapper_dir = tmp_path / "bin"
+    wrapper_dir.mkdir()
+    wrapper = wrapper_dir / "cp"
+    wrapper.write_text(
+        "#!/usr/bin/env bash\n"
+        '/bin/cp "$@"\n'
+        'if [[ "$1" == "$AUDIT_TOUCH_TARGET" ]]; then /usr/bin/touch "$AUDIT_TOUCH_TARGET"; fi\n'
+    )
+    wrapper.chmod(0o755)
+    result = run(
+        messages, book, data,
+        PATH=f"{wrapper_dir}:{os.environ['PATH']}",
+        AUDIT_TOUCH_TARGET=str(messages / "chat.db"),
+    )
     assert result.returncode != 0
     assert "kept changing" in result.stderr
     assert not (data / "snapshots").exists()

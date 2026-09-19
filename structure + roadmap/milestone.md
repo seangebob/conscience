@@ -70,7 +70,7 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 
 ## M0 — Foundation ✅
 
-> **Status (2026-09-18): done.** 66 tests passing; real snapshot taken (22,089 rows, 2 Contacts DBs), matches the live DB row-for-row including WAL-only rows; `doctor` passes all checks.
+> **Status (2026-09-19): done.** Real snapshot taken (22,089 rows, 2 Contacts DBs), matches the live DB row-for-row including WAL-only rows; `doctor` passes every required check. Snapshot freshness is advisory, not a failure — Messages writes to `chat.db` constantly, so a working setup reads as "stale" most of the time.
 
 **Goal:** a repo that can touch the data safely and prove it never phones home.
 
@@ -121,7 +121,7 @@ Measured before M1, as aggregates only. These correct the original plan:
 
 ## M1 — Ingestion
 
-> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 121 tests passing. One box left: the timestamp spot-check, which shows message text and so is yours to run: `uv run python -m memgraph spot-check`.
+> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 133 tests passing. Seven follow-up commits hardened edge cases (multi-chat attribution, marker-decoder strictness, retry-consistent manifest timestamps, spot-check sampling, CLI errors); none changed the real-data numbers. One box left: the timestamp spot-check, which shows message text and so is yours to run: `uv run python -m memgraph spot-check`.
 
 **Goal:** every message in `chat.db` becomes a row with real text and a real timestamp.
 
@@ -153,21 +153,46 @@ Measured before M1, as aggregates only. These correct the original plan:
 
 **Goal:** one human = one node, regardless of how many handles they have.
 
-**Build**
-- `resolve/phone.py` — normalize every handle to E.164 (or lowercase email). All matching happens post-normalization.
-- `resolve/contacts.py` — read `ZABCDRECORD` / `ZABCDPHONENUMBER` / `ZABCDEMAILADDRESS` from the AddressBook source.
-- `resolve/identity.py` — `handle → person_id`; unmatched handles become anonymous nodes keyed by normalized handle.
-- `data/overrides.yaml` — hand-written merges for what Contacts gets wrong. Expect to need this.
+### What the data says (measured 2026-09-19, aggregates only)
+
+| | |
+|---|---|
+| Handles in use | **250** — 188 US E.164 phones, 33 short codes, 20 emails, 5 international (+63/+44/+35x), 3 non-person (2 alphabetic SMS senders, 1 `urn:biz:` Business Chat), 1 phone without `+` |
+| Contacts available | **49 records, 44 phone numbers, 1 email address**, across 2 AddressBook DBs with no overlapping record UIDs (the local one holds 2 records, 0 numbers) |
+| Phone formats in Contacts | 5 distinct: `+99999999999`, `(999) 999-9999`, `+9 (999) 999-9999`, `9999999999`, `9 (999) 999-9999` |
+| Apple's own merge hint | **Unavailable** — `handle.person_centric_id` is empty for all 293 handles |
+
+Two consequences the original plan didn't account for:
+1. **Contacts can name at most ~44 of 188 phone handles.** Most people will stay anonymous, named by number. That is acceptable, but the graph must be designed for it rather than assuming names exist.
+2. **The 20 email handles cannot be merged by any automatic signal in the data.** They are Apple IDs; Contacts holds exactly one email, and `person_centric_id` is empty. Merging them needs evidence-ranked *suggestions* a human confirms — never an automatic merge, which would silently fuse two people and corrupt every downstream number.
+
+### Tasks
+
+| # | Task | Deliverable | Done when |
+|---|---|---|---|
+| **M2.1** | Normalize + classify handles | `resolve/handles.py`; every raw handle → `(normalized_key, kind)` where kind ∈ person_phone, person_email, short_code, business, unknown | All 5 Contacts formats and all 250 handle shapes normalize correctly; `+1` assumed only where `handle.country` agrees; tests cover every shape |
+| **M2.2** | Read Contacts | `resolve/contacts.py`; records with names, phones, emails from **both** AddressBook DBs, deduped by `ZUNIQUEID` | Record/phone/email counts match the source DBs; the empty local DB contributes nothing; names assembled from first/last/org/nickname |
+| **M2.3** | Build people | `persons`, `person_handles` in memory.db; matched handles get a name, unmatched become anonymous persons keyed by normalized handle | Every handle maps to exactly one person; report prints matched / anonymous / multi-handle counts |
+| **M2.4** | Identify *me* | self handles from `destination_caller_id` and sent messages, flagged `is_self` | Own handles never appear as a counterpart or graph node |
+| **M2.5** | Separate non-people | short codes, alphabetic senders, `urn:biz:` marked as organizations | The 33 short codes and 3 business handles are excluded from relationship stats |
+| **M2.6** | Merge suggestions (the hard part) | `resolve/suggest.py` → ranked candidate merges with evidence (shared group chats, non-overlapping activity windows, direct-chat adjacency) written to a review file | Suggestions are **only** proposals; nothing merges without confirmation; each carries its evidence |
+| **M2.7** | Overrides | `overrides.yaml` (merge / split / rename), applied after automatic resolution | Editing it rebuilds identities without re-ingesting; a merge and a split both verified |
+| **M2.8** | Verify | owner-run `python -m memgraph people --verify` (prints names) + counts-only report | Top 20 by volume hand-checked: one person each, nobody wrongly merged |
+
+Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for M2.1.
 
 **Done when**
 - [ ] Hand-verify your **top 20 contacts by volume**: each has exactly one `person_id`, and no two people are merged.
 - [ ] A report prints: handles matched, handles anonymous, people with ≥2 handles.
 - [ ] Re-running with a changed `overrides.yaml` rebuilds identities without re-ingesting.
+- [ ] No email handle is merged onto a phone handle without recorded evidence and confirmation.
 
 **Gotchas**
 - Multiple AddressBook `Sources/<UUID>/` directories exist (iCloud + local). Read all of them and dedupe by record UID.
 - Phone formats vary within one contact card: `+1 (555) 123-4567`, `5551234567`, `+15551234567`. Normalization *is* the milestone.
 - Unglamorous, but every downstream number — frequency, ranking, graph weight — is wrong if this is wrong. Verify by hand before moving on.
+- `handle.person_centric_id` looks like the answer to handle merging, but it is empty on this machine. Check before relying on it.
+- A wrong merge is worse than a missed one: two people fused into one node corrupts every later statistic and is invisible in aggregate reports.
 
 ---
 

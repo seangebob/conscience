@@ -35,6 +35,7 @@ class Check:
     ok: bool
     detail: str
     fix: str = ""
+    advisory: bool = False  # reported, but does not hold the pipeline back
 
 
 def responsible_app(pid: int | None = None) -> str:
@@ -210,10 +211,14 @@ def check_snapshot_fresh() -> Check:
     baseline = max(recorded) if recorded else created
     stale = max(live_mtimes) > baseline
     age = datetime.now(timezone.utc) - created
+    # Advisory: Messages writes to chat.db constantly (new messages, read
+    # receipts, sync bookkeeping), so a working setup is "stale" most of the
+    # time. An old snapshot is still a valid one to build on.
     return Check("Snapshot up to date", not stale,
                  f"snapshot is {age.days}d old; live data is "
                  + ("newer" if stale else "not newer"),
-                 "Re-run ./scripts/snapshot.sh to pick up newer messages")
+                 "Re-run ./scripts/snapshot.sh to pick up newer messages",
+                 advisory=True)
 
 
 def check_snapshot_readonly() -> Check:
@@ -299,13 +304,16 @@ def report(checks: list[Check], stream=None) -> bool:
     # Resolved at call time: a module-level default would bind a stale stdout.
     stream = stream if stream is not None else sys.stdout
     for c in checks:
-        print(f"{'ok  ' if c.ok else 'FAIL'}  {c.name}: {c.detail}", file=stream)
-    failures = [c for c in checks if not c.ok]
-    if failures:
+        status = "ok  " if c.ok else ("warn" if c.advisory else "FAIL")
+        print(f"{status}  {c.name}: {c.detail}", file=stream)
+    failures = [c for c in checks if not c.ok and not c.advisory]
+    warnings = [c for c in checks if not c.ok and c.advisory]
+    if failures or warnings:
         print("\nNext steps:", file=stream)
-        for c in failures:
+        for c in failures + warnings:
             if c.fix:
                 print(f"  - {c.name}\n       {c.fix}", file=stream)
-    else:
-        print("\nAll checks passed. Ready for M1 (ingestion).", file=stream)
+    if not failures:
+        print("\nAll required checks passed."
+              + (" Warnings above are advisory." if warnings else ""), file=stream)
     return not failures
