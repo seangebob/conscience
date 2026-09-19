@@ -25,12 +25,19 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python -m memgraph ingest
    ```
    Reads the snapshot into `memory.db`: text recovered (including from `attributedBody`), timestamps converted, every message tagged direct or group. Prints counts only, never message text.
-5. Verify timestamps against the Messages app:
+
+   Message sources sit behind one interface (`memgraph/sources/base.py`), and identity is `(source, source_id)`. iMessage on macOS is the only reader today; an iPhone backup, WhatsApp export or Signal database would be another file in `memgraph/sources/`, with nothing downstream changing.
+5. Normalize handles (M2.1):
+   ```sh
+   uv run python -m memgraph resolve
+   ```
+   Reduces every handle to a canonical key (`tel:+1...`, `mailto:...`, `shortcode:...`, `biz:...`) and classifies people apart from services. Counts only.
+6. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
    ```
    Prints 10 messages spread across years, **including their text** — run it in your own terminal.
-6. Run the tests: `uv run pytest`
+7. Run the tests: `uv run pytest`
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 

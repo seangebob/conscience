@@ -17,7 +17,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 
 from memgraph.sources import attributed_body
-from memgraph.sources.base import ChatRecord, MessageRecord, SourceData
+from memgraph.sources.base import ChatRecord, HandleRecord, MessageRecord, SourceData
 
 APPLE_EPOCH = 978_307_200  # 2001-01-01T00:00:00Z as a unix timestamp
 STYLE_GROUP, STYLE_DIRECT = 43, 45
@@ -79,9 +79,32 @@ class IMessageSource:
                               guid=g, identifier=c.identifier, name=n, transport=c.service)
                    for c, g, n in self._chat_meta(chats)],
             messages=records,
+            handles=self._handles(),
             counts=dict(counts),
             skipped=skipped,
         )
+
+    def _handles(self) -> list[HandleRecord]:
+        """One record per handle string. A handle can appear once per service;
+        keep the first non-empty country as the region hint."""
+        # `country` arrived in a later macOS; without it, local-form numbers
+        # fall back to the region most other handles carry.
+        columns = {r[1] for r in self.conn.execute("PRAGMA table_info(handle)")}
+        country_col = "country" if "country" in columns else "NULL"
+        service_col = "service" if "service" in columns else "NULL"
+
+        seen: dict[str, HandleRecord] = {}
+        for raw, country, service in self.conn.execute(
+            f"SELECT id, {country_col}, {service_col} FROM handle ORDER BY ROWID"
+        ):
+            if not raw:
+                continue
+            existing = seen.get(raw)
+            if existing is None:
+                seen[raw] = HandleRecord(raw, (country or "").upper() or None, service)
+            elif existing.region is None and country:
+                seen[raw] = HandleRecord(raw, country.upper(), existing.transport)
+        return list(seen.values())
 
     # --- chats ---------------------------------------------------------------
 

@@ -8,7 +8,8 @@ from tests.fixtures.blobs import make_blob
 APPLE_EPOCH = 978_307_200
 
 SCHEMA = """
-CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT NOT NULL, service TEXT);
+CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT NOT NULL, service TEXT,
+                     country TEXT, uncanonicalized_id TEXT, person_centric_id TEXT);
 CREATE TABLE chat (ROWID INTEGER PRIMARY KEY, guid TEXT, chat_identifier TEXT, style INTEGER,
                    display_name TEXT, service_name TEXT);
 CREATE TABLE chat_handle_join (chat_id INTEGER, handle_id INTEGER);
@@ -33,8 +34,10 @@ class ChatDB:
         self.conn.executescript(SCHEMA)
         self._next = 1
 
-    def handle(self, rowid: int, ident: str, service: str = "iMessage"):
-        self.conn.execute("INSERT INTO handle VALUES (?, ?, ?)", (rowid, ident, service))
+    def handle(self, rowid: int, ident: str, service: str = "iMessage", country: str = "ca"):
+        self.conn.execute(
+            "INSERT INTO handle (ROWID, id, service, country) VALUES (?, ?, ?, ?)",
+            (rowid, ident, service, country))
 
     def chat(self, rowid: int, style: int, members: list[int], identifier: str | None = None,
              name: str | None = None, service: str = "iMessage"):

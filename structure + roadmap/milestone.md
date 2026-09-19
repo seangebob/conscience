@@ -21,7 +21,8 @@ Source architecture: [roadmap.md](roadmap.md) — this file sequences it into sh
 
 memory-graph/                  # code only — may live in a synced folder
 ├── memgraph/
-│   ├── ingest/                # M1: chat_db.py, attributed_body.py
+│   ├── sources/               # M1: base.py (contract), imessage.py, attributed_body.py
+│   ├── ingest/                # M1: pipeline.py — source-neutral writer
 │   ├── resolve/               # M2: contacts.py, identity.py, phone.py
 │   ├── graph/                 # M3: schema.sql, build.py, ner.py
 │   ├── signal/                # M4: frequency.py, changepoints.py
@@ -121,13 +122,15 @@ Measured before M1, as aggregates only. These correct the original plan:
 
 ## M1 — Ingestion
 
-> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 133 tests passing. Seven follow-up commits hardened edge cases (multi-chat attribution, marker-decoder strictness, retry-consistent manifest timestamps, spot-check sampling, CLI errors); none changed the real-data numbers. One box left: the timestamp spot-check, which shows message text and so is yours to run: `uv run python -m memgraph spot-check`.
+> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 139 tests passing. Refactored behind a source interface (schema v2): only `sources/imessage.py` knows about Apple; the numbers are unchanged. Seven follow-up commits hardened edge cases (multi-chat attribution, marker-decoder strictness, retry-consistent manifest timestamps, spot-check sampling, CLI errors); none changed the real-data numbers. One box left: the timestamp spot-check, which shows message text and so is yours to run: `uv run python -m memgraph spot-check`.
 
 **Goal:** every message in `chat.db` becomes a row with real text and a real timestamp.
 
 **Build**
-- `ingest/chat_db.py` — builds `chats`, `chat_members`, `messages(id, guid, chat_id, chat_kind, chat_source, is_from_me, sender, counterpart, ts_unix, ts_utc, service, text, text_source, has_attachment)`, `ingest_misses`, and an `ingest_runs` log keyed to the snapshot's sha256. Full rebuild in one transaction per run.
-- `ingest/attributed_body.py` — typedstream (NSArchiver) decoder for the binary blob, via `pytypedstream`, with a byte-marker fallback for blobs it chokes on.
+- `sources/base.py` — the contract every source implements: `ChatRecord`, `MessageRecord`, `SourceData`, `Source`. Handles must be globally meaningful (E.164 phone, email, or `<scheme>:<id>`) so M2 can merge people across sources.
+- `sources/imessage.py` — everything Apple-specific: the chat.db queries, the dual epoch, chat inference, tapback/system filtering. Emits canonical records, writes nothing.
+- `sources/attributed_body.py` — typedstream (NSArchiver) decoder for the binary blob, via `pytypedstream`, with a byte-marker fallback for blobs it chokes on.
+- `ingest/pipeline.py` — source-neutral writer: builds `chats`, `chat_members`, `messages`, `ingest_misses`, `ingest_runs`. Identity is `(source, source_id)`, so a second source never renumbers anything. `PRAGMA user_version` guards the layout: memory.db is fully derived, so an old one is dropped and rebuilt. Full rebuild in one transaction per run.
 - `python -m memgraph ingest` (prints counts only) and `python -m memgraph spot-check` (prints text — run it yourself).
 
 **Done when**
@@ -137,6 +140,7 @@ Measured before M1, as aggregates only. These correct the original plan:
 - [x] Every message row is tagged `direct` or `group`, so M4 can separate the two. 6,439 direct / 11,932 group.
 - [x] `text_source` records whether text came from `text` or `attributedBody`: 17,103 column, 245 blob.
 - [x] Decoder validated against ground truth: on the 21,659 rows carrying both `text` and a blob, both decoders reproduce `text` exactly (100%).
+- [x] The pipeline is source-neutral: a second source ingests alongside iMessage with colliding source ids, its own chats, members and misses (`tests/test_sources.py`).
 
 **Gotchas**
 - **Two epochs, not one.** Newer rows are nanoseconds since 2001-01-01; older rows are *seconds* since 2001-01-01. Branch on magnitude (`date > 1e11`) or every pre-2013 message lands in 1970.
@@ -161,6 +165,8 @@ Measured before M1, as aggregates only. These correct the original plan:
 | Contacts available | **49 records, 44 phone numbers, 1 email address**, across 2 AddressBook DBs with no overlapping record UIDs (the local one holds 2 records, 0 numbers) |
 | Phone formats in Contacts | 5 distinct: `+99999999999`, `(999) 999-9999`, `+9 (999) 999-9999`, `9999999999`, `9 (999) 999-9999` |
 | Apple's own merge hint | **Unavailable** — `handle.person_centric_id` is empty for all 293 handles |
+| Region for local-form numbers | `handle.country` is **CA** for every handle (not US). `+1` is shared, so E.164 output is identical either way |
+| Handles after normalization (M2.1) | 263 handles → 263 distinct keys: 206 phone (190 `+1`, 14 `+63`, 2 other), 20 email, 33 short_code, 3 business, 1 unknown |
 
 Two consequences the original plan didn't account for:
 1. **Contacts can name at most ~44 of 188 phone handles.** Most people will stay anonymous, named by number. That is acceptable, but the graph must be designed for it rather than assuming names exist.
@@ -170,7 +176,7 @@ Two consequences the original plan didn't account for:
 
 | # | Task | Deliverable | Done when |
 |---|---|---|---|
-| **M2.1** | Normalize + classify handles | `resolve/handles.py`; every raw handle → `(normalized_key, kind)` where kind ∈ person_phone, person_email, short_code, business, unknown | All 5 Contacts formats and all 250 handle shapes normalize correctly; `+1` assumed only where `handle.country` agrees; tests cover every shape |
+| **M2.1** ✅ | Normalize + classify handles | `resolve/handles.py`; every raw handle → `(key, kind)`, kind ∈ phone, email, short_code, business, unknown. Keys are scheme-prefixed (`tel:`, `mailto:`, `shortcode:`, `biz:`, `raw:`) so kinds can never collide | **Done 2026-09-19.** 263/263 classified: 206 phone, 20 email, 33 short_code, 3 business, 1 unknown. Region comes from `handle.country` (**CA**, not US) with the dominant region as fallback; all 5 Contacts formats covered by tests |
 | **M2.2** | Read Contacts | `resolve/contacts.py`; records with names, phones, emails from **both** AddressBook DBs, deduped by `ZUNIQUEID` | Record/phone/email counts match the source DBs; the empty local DB contributes nothing; names assembled from first/last/org/nickname |
 | **M2.3** | Build people | `persons`, `person_handles` in memory.db; matched handles get a name, unmatched become anonymous persons keyed by normalized handle | Every handle maps to exactly one person; report prints matched / anonymous / multi-handle counts |
 | **M2.4** | Identify *me* | self handles from `destination_caller_id` and sent messages, flagged `is_self` | Own handles never appear as a counterpart or graph node |
@@ -179,7 +185,12 @@ Two consequences the original plan didn't account for:
 | **M2.7** | Overrides | `overrides.yaml` (merge / split / rename), applied after automatic resolution | Editing it rebuilds identities without re-ingesting; a merge and a split both verified |
 | **M2.8** | Verify | owner-run `python -m memgraph people --verify` (prints names) + counts-only report | Top 20 by volume hand-checked: one person each, nobody wrongly merged |
 
-Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for M2.1.
+Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for M2.1. Note that libphonenumber rejects `555` numbers, so test fixtures need real-format numbers.
+
+**M2.1 notes (built):**
+- `handles(id, source, raw, region, transport)` is written by M1's pipeline (schema v3) because only the source knows a handle's region; `handle_keys(handle_id, key, kind, value)` is M2's derivation, dropped whenever a re-ingest rebuilds `handles`.
+- One 8-digit numeric handle stays `unknown`: it behaves exactly like a service sender (4 messages, all received, 7 minutes apart, 135-char average), but 8 digits is neither a short code nor a dialable number. Classifying it by guess would silently drop a person from the graph, so it is flagged for `overrides.yaml` (M2.7) instead.
+- Nothing merged automatically: all 263 raw handles produced distinct keys, confirming Apple had already canonicalized them.
 
 **Done when**
 - [ ] Hand-verify your **top 20 contacts by volume**: each has exactly one `person_id`, and no two people are merged.

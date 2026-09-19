@@ -53,10 +53,24 @@ class MessageRecord:
     misses: tuple[str, ...] = ()               # data problems worth recording
 
 
+@dataclass(frozen=True)
+class HandleRecord:
+    """A handle as the source knows it, with what the source knows about it.
+
+    `region` is an ISO country code used to parse phone numbers written in
+    local form ("(555) 123-4567"); without it such a number is ambiguous.
+    """
+
+    raw: str
+    region: str | None = None
+    transport: str | None = None
+
+
 @dataclass
 class SourceData:
     chats: list[ChatRecord]
     messages: Iterable[MessageRecord]
+    handles: list[HandleRecord] = field(default_factory=list)
     counts: dict[str, int] = field(default_factory=dict)      # for the ingest report
     skipped: list[tuple[str, str]] = field(default_factory=list)  # (source_id, reason)
 

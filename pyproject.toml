@@ -5,6 +5,7 @@ description = "Fully local personal memory graph with citation-grounded narratio
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "phonenumbers>=9.0.39",
     "pytypedstream>=0.1.0",
 ]
 

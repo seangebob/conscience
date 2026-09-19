@@ -3,6 +3,7 @@
 Usage:
   uv run python -m memgraph doctor [--open-settings]
   uv run python -m memgraph ingest                 # M1: snapshot -> memory.db (prints counts only)
+  uv run python -m memgraph resolve                # M2: handles -> people (counts only)
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
 """
 
@@ -32,6 +33,15 @@ def cmd_ingest() -> int:
     return 0 if coverage is None or coverage >= 0.98 else 1
 
 
+def cmd_resolve(region: str | None) -> int:
+    from memgraph.db import MEMORY_DB, open_memory
+    from memgraph.resolve.handles import format_report, resolve_handles
+
+    report = resolve_handles(open_memory(MEMORY_DB), default_region=region)
+    print(format_report(report))
+    return 0 if report["classified"] == report["handles"] else 1
+
+
 def cmd_spot_check(n: int, seed: int | None) -> int:
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.ingest.pipeline import spot_check
@@ -53,6 +63,10 @@ def main(argv=None) -> int:
     d.add_argument("--open-settings", action="store_true",
                    help="open the Full Disk Access settings pane")
     sub.add_parser("ingest", help="M1: build memory.db messages from the snapshot")
+    r = sub.add_parser("resolve", help="M2: normalize and classify handles")
+    r.add_argument("--region", default=None,
+                   help="ISO country for phone numbers written in local form "
+                        "(default: the region most handles carry)")
     s = sub.add_parser("spot-check", help="print sample messages to verify against the Messages app")
     s.add_argument("-n", type=int, default=10)
     s.add_argument("--seed", type=int, default=None)
@@ -67,11 +81,13 @@ def main(argv=None) -> int:
     try:
         if args.command == "ingest":
             return cmd_ingest()
+        if args.command == "resolve":
+            return cmd_resolve(args.region)
         if args.command == "spot-check":
             return cmd_spot_check(args.n, args.seed)
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError) as error:
-        if (args.command == "spot-check" and isinstance(error, sqlite3.OperationalError)
-                and "no such table: messages" in str(error)):
+        if (args.command in ("spot-check", "resolve") and isinstance(error, sqlite3.OperationalError)
+                and "no such table" in str(error)):
             detail = "No ingested messages found. Run `uv run python -m memgraph ingest` first."
         else:
             detail = str(error)

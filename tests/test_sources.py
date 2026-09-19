@@ -127,3 +127,40 @@ def test_old_schema_is_rebuilt_not_migrated(tmp_path):
     columns = {r[1] for r in mem.execute("PRAGMA table_info(ingest_runs)")}
     assert "sources" in columns and "old_column" not in columns
     assert mem.execute("SELECT count(*) FROM ingest_runs").fetchone()[0] == 1
+
+
+def test_handles_are_captured_with_their_region(imessage, tmp_path):
+    mem = open_memory(tmp_path / "memory.db")
+    ingest(imessage, mem)
+    rows = [tuple(r) for r in mem.execute("SELECT raw, region FROM handles ORDER BY raw")]
+    assert rows == [("+15550000001", "CA")]
+
+
+def test_handle_table_without_country_column_still_ingests(tmp_path):
+    """`country` arrived in a later macOS; an older chat.db must not break ingestion."""
+    path = tmp_path / "old.db"
+    db = ChatDB(path)
+    db.conn.executescript("DROP TABLE handle; CREATE TABLE handle (ROWID INTEGER PRIMARY KEY,"
+                          " id TEXT NOT NULL);")
+    db.conn.execute("INSERT INTO handle (ROWID, id) VALUES (1, '+15550000001')")
+    db.chat(1, STYLE_DIRECT, [1])
+    db.message(chat=1, date=ns(T0), handle=1, text="hi")
+    mem = open_memory(tmp_path / "memory.db")
+    report = ingest(IMessageSource(open_snapshot(db.done())), mem)
+    assert report["messages"] == 1
+    assert [tuple(r) for r in mem.execute("SELECT raw, region FROM handles")] == [("+15550000001", None)]
+
+
+def test_reingest_invalidates_resolved_handles(imessage, tmp_path):
+    """handle_keys is derived from handles; a rebuild must not leave stale keys."""
+    from memgraph.resolve.handles import resolve_handles
+
+    mem = open_memory(tmp_path / "memory.db")
+    ingest(imessage, mem)
+    resolve_handles(mem)
+    assert mem.execute("SELECT count(*) FROM handle_keys").fetchone()[0] == 1
+
+    ingest(FakeSource(), mem)
+    assert mem.execute(
+        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='handle_keys'"
+    ).fetchone()[0] == 0, "stale keys must be dropped, not left pointing at old handle ids"

@@ -19,11 +19,15 @@ from memgraph.sources.base import Source
 
 # Bump whenever the tables below change shape. memory.db is entirely derived,
 # so an older layout is dropped and rebuilt rather than migrated.
-SCHEMA_VERSION = 2
-DERIVED_TABLES = ("ingest_misses", "messages", "chat_members", "chats", "ingest_runs")
+SCHEMA_VERSION = 3
+DERIVED_TABLES = ("handle_keys", "ingest_misses", "messages", "chat_members", "chats",
+                  "handles", "ingest_runs")
 
 SCHEMA = [
+    # handle_keys (M2.1) is derived from handles, so it cannot outlive a re-ingest.
+    "DROP TABLE IF EXISTS handle_keys",
     "DROP TABLE IF EXISTS ingest_misses",
+    "DROP TABLE IF EXISTS handles",
     "DROP TABLE IF EXISTS messages",
     "DROP TABLE IF EXISTS chat_members",
     "DROP TABLE IF EXISTS chats",
@@ -43,6 +47,14 @@ SCHEMA = [
         handle     TEXT NOT NULL,          -- globally meaningful; M2 normalizes
         is_current INTEGER NOT NULL CHECK (is_current IN (0, 1)),  -- 0: posted, since left
         PRIMARY KEY (chat_id, handle)
+    )""",
+    """CREATE TABLE handles (
+        id        INTEGER PRIMARY KEY,
+        source    TEXT NOT NULL,
+        raw       TEXT NOT NULL,          -- exactly as the source stores it
+        region    TEXT,                   -- ISO country hint for parsing local numbers
+        transport TEXT,
+        UNIQUE (source, raw)
     )""",
     """CREATE TABLE messages (
         id            INTEGER PRIMARY KEY,
@@ -134,6 +146,11 @@ def _write_source(source: Source, dst: sqlite3.Connection, counts: Counter) -> N
             "INSERT OR IGNORE INTO chat_members (chat_id, handle, is_current) VALUES (?, ?, 1)",
             [(cur.lastrowid, h) for h in chat.members])
 
+    for handle in data.handles:
+        dst.execute(
+            "INSERT OR IGNORE INTO handles (source, raw, region, transport) VALUES (?, ?, ?, ?)",
+            (source.name, handle.raw, handle.region, handle.transport))
+
     for message in data.messages:
         chat_id = chat_ids.get(message.chat_source_id) if message.chat_source_id else None
         cur = dst.execute(
@@ -162,6 +179,18 @@ def _write_source(source: Source, dst: sqlite3.Connection, counts: Counter) -> N
         " AND NOT EXISTS (SELECT 1 FROM chat_members cm"
         "                 WHERE cm.chat_id = messages.chat_id AND cm.handle = messages.sender)",
         (source.name,))
+    # Handles seen only in messages or membership (e.g. a chat identifier used
+    # as a fallback recipient) still need a row, with no region hint.
+    dst.execute(
+        "INSERT OR IGNORE INTO handles (source, raw) "
+        " SELECT ?, h FROM ("
+        "   SELECT sender AS h FROM messages WHERE source = ? AND sender IS NOT NULL"
+        "   UNION SELECT counterpart FROM messages WHERE source = ? AND counterpart IS NOT NULL"
+        "   UNION SELECT cm.handle FROM chat_members cm JOIN chats c ON c.id = cm.chat_id"
+        "          WHERE c.source = ?)",
+        (source.name, source.name, source.name, source.name))
+    counts["handles"] = dst.execute(
+        "SELECT count(*) FROM handles WHERE source = ?", (source.name,)).fetchone()[0]
     counts["former_members_added"] = dst.execute(
         "SELECT count(*) FROM chat_members WHERE is_current = 0").fetchone()[0]
 
@@ -201,6 +230,7 @@ def format_report(report: dict) -> str:
         f"  text from column     {report.get('text_from_text', 0):>7,}",
         f"  text from blob       {report.get('text_from_attributedBody', 0):>7,}",
         f"  no text              {report.get('text_from_none', 0):>7,}",
+        f"handles                {report.get('handles', 0):>7,}",
         f"former chat members    {report.get('former_members_added', 0):>7,}   (posted, then left; kept for M3)",
         f"text coverage (non-attachment): "
         + (f"{cov:.2%} of {report['textable_messages']:,}" if cov is not None else "n/a")
