@@ -207,7 +207,10 @@ def ingest(src: sqlite3.Connection, dst: sqlite3.Connection, snapshot_sha256: st
                 misses.append((mid, "multi_chat"))
 
             # Which chat, and is it direct or group?
-            chat = chats.get(chat_id) if chat_id is not None else None
+            # Multiple links are ambiguous: SOURCE_QUERY exposes the minimum ID
+            # only for the single-link fast path. Re-resolve ambiguous rows from
+            # room name or sender instead of attributing them by ROWID order.
+            chat = chats.get(chat_id) if chat_id is not None and chat_links == 1 else None
             if chat is not None:
                 source = "linked"
             elif roomname:

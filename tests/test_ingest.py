@@ -233,13 +233,33 @@ def test_orphan_sent_message_has_unknown_recipient(build):
     assert misses(mem, m) == {"unknown_recipient"}
 
 
-def test_message_in_two_chats_is_flagged(build):
+def test_message_in_two_chats_is_flagged_and_not_linked_arbitrarily(build):
     db, run = build
     db.chat(10, STYLE_DIRECT, [ALICE])
     db.chat(11, STYLE_DIRECT, [ALICE])
     m = db.message(chat=10, extra_chats=(11,), date=ns(T0), handle=ALICE, text="dup")
     _, mem = run()
-    assert row(mem, m)["chat_id"] == 10 and "multi_chat" in misses(mem, m)
+    r = row(mem, m)
+    assert (r["chat_id"], r["chat_source"], r["chat_kind"], r["counterpart"]) == (
+        None, "unlinked", "direct", "+15550000001"
+    )
+    assert "multi_chat" in misses(mem, m)
+
+
+def test_message_in_direct_and_group_chat_uses_room_name(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.chat(20, STYLE_GROUP, [ALICE, BOB], identifier="group20")
+    m = db.message(
+        chat=20, extra_chats=(10,), date=ns(T0), handle=ALICE,
+        text="dup", roomname="group20",
+    )
+    _, mem = run()
+    r = row(mem, m)
+    assert (r["chat_id"], r["chat_source"], r["chat_kind"], r["counterpart"]) == (
+        20, "inferred", "group", None
+    )
+    assert "multi_chat" in misses(mem, m)
 
 
 def test_received_message_without_sender_is_skipped_and_logged(build):
