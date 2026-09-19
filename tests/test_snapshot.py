@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import subprocess
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
@@ -146,6 +147,36 @@ def test_awkward_paths(sources, tmp_path):
     assert result.returncode == 0, result.stderr
     manifest = json.loads((data / "snapshots" / "manifest.json").read_text())
     assert manifest["chat_db"]["source"] == str(moved / "chat.db")
+
+
+def test_manifest_uses_timestamp_from_successful_retry(sources, tmp_path):
+    """A changed first attempt must not leave a fresh snapshot looking stale."""
+    messages, book, data = sources
+    wrapper_dir = tmp_path / "bin"
+    wrapper_dir.mkdir()
+    wrapper = wrapper_dir / "cp"
+    wrapper.write_text("""#!/usr/bin/env bash
+/bin/cp "$@"
+if [[ "$1" == "$AUDIT_TOUCH_TARGET" && ! -e "$AUDIT_TOUCH_FLAG" ]]; then
+  /usr/bin/touch "$AUDIT_TOUCH_FLAG"
+  /usr/bin/touch -t 203001010101 "$AUDIT_TOUCH_TARGET"
+fi
+""")
+    wrapper.chmod(0o755)
+    result = run(
+        messages,
+        book,
+        data,
+        PATH=f"{wrapper_dir}:{os.environ['PATH']}",
+        AUDIT_TOUCH_TARGET=str(messages / "chat.db"),
+        AUDIT_TOUCH_FLAG=str(tmp_path / "touched"),
+    )
+    assert result.returncode == 0, result.stderr
+    manifest = json.loads((data / "snapshots" / "manifest.json").read_text())
+    expected = datetime.fromtimestamp(
+        int((messages / "chat.db").stat().st_mtime), timezone.utc
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    assert manifest["chat_db"]["source_mtime"] == expected
 
 
 def test_source_that_keeps_changing_is_refused(sources):

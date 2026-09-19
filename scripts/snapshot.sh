@@ -68,15 +68,22 @@ fingerprint() {
 # between them, producing a pair whose WAL SQLite silently ignores. Retry
 # until both files are unchanged across the copy.
 consolidate() {
-  local src="$1" out="$2" raw before after attempt
+  local src="$1" out="$2" raw before after attempt attempt_mtime attempt_wal_mtime
   raw="$STAGE/raw/$(basename "$out")"
   for attempt in 1 2 3 4 5; do
     rm -f "$raw" "$raw-wal"
     before="$(fingerprint "$src")"
+    attempt_mtime="$(mtime_utc "$src")"
+    attempt_wal_mtime=""
+    if [[ -e "$src-wal" ]]; then attempt_wal_mtime="$(mtime_utc "$src-wal")"; fi
     cp "$src" "$raw"
     if [[ -e "$src-wal" ]]; then cp "$src-wal" "$raw-wal"; fi
     after="$(fingerprint "$src")"
-    [[ "$before" == "$after" ]] && break
+    if [[ "$before" == "$after" ]]; then
+      CONSOLIDATED_SOURCE_MTIME="$attempt_mtime"
+      CONSOLIDATED_WAL_MTIME="$attempt_wal_mtime"
+      break
+    fi
     [[ $attempt -lt 5 ]] || die "$src kept changing during copy; quit the app and retry"
     sleep 1
   done
@@ -93,13 +100,13 @@ consolidate() {
     || die "integrity check failed for $src"
 }
 
-# Record source mtimes before copying, so the manifest describes what was copied.
+# Capture the source mtimes from the same stable attempt that produced the copy.
 mtime_utc() { date -u -r "$(stat -f %m "$1")" +%Y-%m-%dT%H:%M:%SZ; }
-source_mtime="$(mtime_utc "$MESSAGES_DIR/chat.db")"
-wal_mtime=""
-if [[ -e "$MESSAGES_DIR/chat.db-wal" ]]; then wal_mtime="$(mtime_utc "$MESSAGES_DIR/chat.db-wal")"; fi
-
+CONSOLIDATED_SOURCE_MTIME=""
+CONSOLIDATED_WAL_MTIME=""
 consolidate "$MESSAGES_DIR/chat.db" "$STAGE/out/chat.db"
+source_mtime="$CONSOLIDATED_SOURCE_MTIME"
+wal_mtime="$CONSOLIDATED_WAL_MTIME"
 
 # Contacts: one DB per account under Sources/<UUID>/, plus a top-level one.
 contacts=0
