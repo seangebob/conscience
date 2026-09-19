@@ -164,6 +164,16 @@ def test_sent_direct_message_counterpart_is_the_chat_member(build):
     assert (r["sender"], r["counterpart"], r["is_from_me"]) == (None, "+15550000001", 1)
 
 
+def test_sent_direct_message_with_multiple_members_uses_chat_identifier(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE, BOB], identifier="+15550000001")
+    m = db.message(chat=10, date=ns(T0), from_me=True, text="yo")
+    _, mem = run()
+    r = row(mem, m)
+    assert (r["chat_kind"], r["counterpart"]) == ("direct", "+15550000001")
+    assert "unknown_recipient" not in misses(mem, m)
+
+
 def test_all_group_participants_including_those_who_left(build):
     """chat_handle_join lists current members only; past posters must not vanish."""
     db, run = build

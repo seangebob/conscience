@@ -113,11 +113,14 @@ class Chat:
     id: int
     kind: str
     service: str | None
+    identifier: str | None
     members: list[str] = field(default_factory=list)
 
     @property
     def counterpart(self) -> str | None:
-        return self.members[0] if self.kind == "direct" and len(self.members) == 1 else None
+        if self.kind != "direct":
+            return None
+        return self.members[0] if len(self.members) == 1 else self.identifier
 
 
 def _load_chats(src: sqlite3.Connection, dst: sqlite3.Connection) -> tuple[dict[int, Chat], dict[str, int]]:
@@ -140,7 +143,7 @@ def _load_chats(src: sqlite3.Connection, dst: sqlite3.Connection) -> tuple[dict[
             kind = "direct"
         else:
             kind = "group" if len(mem) > 1 else "direct"
-        chats[chat_id] = Chat(chat_id, kind, service, mem)
+        chats[chat_id] = Chat(chat_id, kind, service, identifier, mem)
         if identifier:
             by_identifier[identifier] = chat_id
         dst.execute(
