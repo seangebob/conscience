@@ -8,11 +8,13 @@ Usage:
 
 import argparse
 import json
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime
 
 from memgraph import doctor, netguard
+from memgraph.db import SyncedLocationError
 
 
 def cmd_ingest() -> int:
@@ -59,10 +61,19 @@ def main(argv=None) -> int:
         if args.open_settings:
             subprocess.run(["open", doctor.FDA_PANE], check=False)
         return 0 if doctor.report(doctor.run_checks()) else 1
-    if args.command == "ingest":
-        return cmd_ingest()
-    if args.command == "spot-check":
-        return cmd_spot_check(args.n, args.seed)
+    try:
+        if args.command == "ingest":
+            return cmd_ingest()
+        if args.command == "spot-check":
+            return cmd_spot_check(args.n, args.seed)
+    except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError) as error:
+        if (args.command == "spot-check" and isinstance(error, sqlite3.OperationalError)
+                and "no such table: messages" in str(error)):
+            detail = "No ingested messages found. Run `uv run python -m memgraph ingest` first."
+        else:
+            detail = str(error)
+        print(f"memgraph: {detail}", file=sys.stderr)
+        return 1
     return 2
 
 

@@ -366,3 +366,25 @@ def test_cli_ingest_end_to_end(build, tmp_path):
     assert "messages ingested" in result.stdout and "PASS" in result.stdout
     assert "hello" not in result.stdout, "ingest output must never contain message text"
     assert (tmp_path / "data" / "memory.db").exists()
+
+
+def test_cli_missing_snapshot_has_friendly_error(tmp_path):
+    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path / "missing")}
+    result = subprocess.run(
+        [sys.executable, "-m", "memgraph", "ingest"], env=env,
+        capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent,
+    )
+    assert result.returncode == 1
+    assert "Run scripts/snapshot.sh first" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_cli_spot_check_before_ingest_has_friendly_error(tmp_path):
+    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path / "empty")}
+    result = subprocess.run(
+        [sys.executable, "-m", "memgraph", "spot-check"], env=env,
+        capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent,
+    )
+    assert result.returncode == 1
+    assert "python -m memgraph ingest" in result.stderr
+    assert "Traceback" not in result.stderr
