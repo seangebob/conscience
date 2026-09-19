@@ -1,0 +1,191 @@
+"""M2.6: merge candidates are proposals with evidence, never automatic merges."""
+
+import pytest
+
+from memgraph.db import open_memory, open_snapshot
+from memgraph.ingest.pipeline import ingest
+from memgraph.resolve.contacts import load_contacts
+from memgraph.resolve.handles import resolve_handles
+from memgraph.resolve.people import build_people
+from memgraph.resolve.suggest import report, suggest_merges
+from memgraph.sources.imessage import IMessageSource, STYLE_DIRECT, STYLE_GROUP
+from tests.fixtures.chatdb import ChatDB, ns
+
+YEAR = 365 * 86_400
+T2023 = 1_700_000_000                 # Nov 2023
+T2024 = T2023 + YEAR                  # Nov 2024
+
+EMAIL = "someone@icloud.com"
+PHONE = "+16135550123"
+FRIEND_A, FRIEND_B, FRIEND_C = "+16135550201", "+16135550202", "+16135550203"
+
+
+class World:
+    """A synthetic history, resolved end to end."""
+
+    def __init__(self, tmp_path):
+        self.db = ChatDB(tmp_path / "chat.db")
+        self.tmp = tmp_path
+        self.ids = {}
+        self.next_chat = 1
+
+    def person(self, raw):
+        if raw not in self.ids:
+            self.ids[raw] = len(self.ids) + 1
+            self.db.handle(self.ids[raw], raw)
+        return self.ids[raw]
+
+    def group(self, members, name="group"):
+        chat = self.next_chat
+        self.next_chat += 1
+        self.db.chat(chat, STYLE_GROUP, [self.person(m) for m in members],
+                     identifier=f"chat{chat}", name=name)
+        return chat
+
+    def direct(self, member):
+        chat = self.next_chat
+        self.next_chat += 1
+        self.db.chat(chat, STYLE_DIRECT, [self.person(member)], identifier=member)
+        return chat
+
+    def talk(self, chat, sender, start, count, group=False):
+        for i in range(count):
+            self.db.message(chat=chat, date=ns(start + i * 3600), handle=self.person(sender),
+                            text=f"m{i}", roomname=f"chat{chat}" if group else None)
+
+    def resolve(self):
+        mem = open_memory(self.tmp / "memory.db")
+        ingest(IMessageSource(open_snapshot(self.db.done())), mem)
+        resolve_handles(mem, default_region="CA")
+        load_contacts(mem, [], region="CA")
+        build_people(mem)
+        self.mem = mem
+        return suggest_merges(mem)
+
+
+@pytest.fixture
+def world(tmp_path):
+    return World(tmp_path)
+
+
+def test_shared_social_circle_and_handoff_make_a_candidate(world):
+    """The email handle goes quiet in one circle; a phone handle appears in it."""
+    old = world.group([EMAIL, FRIEND_A, FRIEND_B], "old crew")
+    new = world.group([PHONE, FRIEND_A, FRIEND_B], "same crew, new number")
+    world.talk(old, EMAIL, T2023, 60, group=True)
+    world.talk(new, PHONE, T2023 + 100 * 86_400, 60, group=True)   # switched ~3 months later
+
+    suggestions = world.resolve()
+    assert len(suggestions) == 1
+    top = suggestions[0]
+    assert (top.email_key, top.candidate_key) == (f"mailto:{EMAIL}", f"tel:{PHONE}")
+    assert any("social circle" in e for e in top.evidence)
+    assert any("does not overlap" in e for e in top.evidence)
+    assert top.score >= 3
+
+
+def test_people_active_in_the_same_group_are_never_proposed(world):
+    """Two handles posting in one chat in the same period are two people.
+
+    Everything else here points the other way — shared circle, heavy traffic —
+    so only the disqualifier can keep them apart.
+    """
+    shared = world.group([EMAIL, PHONE, FRIEND_A, FRIEND_B])
+    world.talk(shared, EMAIL, T2023, 60, group=True)
+    world.talk(shared, PHONE, T2023 + 86_400, 60, group=True)   # same period
+    assert world.resolve() == []
+
+
+def test_handle_switch_inside_one_group_is_evidence(world):
+    """Same chat, but one stops exactly when the other starts."""
+    chat = world.group([EMAIL, PHONE, FRIEND_A])
+    world.talk(chat, EMAIL, T2023, 30, group=True)
+    world.talk(chat, PHONE, T2023 + 200 * 86_400, 30, group=True)
+
+    suggestions = world.resolve()
+    assert len(suggestions) == 1
+    assert any("stopped posting" in e for e in suggestions[0].evidence)
+
+
+def test_a_gap_too_long_to_be_a_switch_is_not_counted(world):
+    """A year apart is a coincidence, not a handle switch — the circle still counts."""
+    old = world.group([EMAIL, FRIEND_A, FRIEND_B])
+    new = world.group([PHONE, FRIEND_A, FRIEND_B])
+    world.talk(old, EMAIL, T2023, 60, group=True)
+    world.talk(new, PHONE, T2024, 60, group=True)
+    suggestions = world.resolve()
+    assert len(suggestions) == 1
+    assert not any("does not overlap" in e for e in suggestions[0].evidence)
+
+
+def test_timing_alone_is_not_enough(world):
+    """Unrelated people also stop and start; timing without a shared circle proves nothing.
+
+    The gap here is well inside the handoff window and both handles are busy,
+    which would score 2 if timing counted on its own.
+    """
+    a = world.direct(EMAIL)
+    b = world.direct(PHONE)
+    world.talk(a, EMAIL, T2023, 60)
+    world.talk(b, PHONE, T2023 + 30 * 86_400, 60)
+    assert world.resolve() == [], "no shared circle, no candidate"
+
+
+def test_quiet_handles_are_left_alone(world):
+    """Below a handful of messages any pattern is noise."""
+    old = world.group([EMAIL, FRIEND_A, FRIEND_B])
+    new = world.group([PHONE, FRIEND_A, FRIEND_B])
+    world.talk(old, EMAIL, T2023, 3, group=True)
+    world.talk(new, PHONE, T2024, 3, group=True)
+    assert world.resolve() == []
+
+
+def test_named_contacts_are_not_candidates(world, tmp_path):
+    """An email Contacts already resolved needs no suggestion."""
+    from tests.fixtures.contactsdb import ContactsDB
+
+    old = world.group([EMAIL, FRIEND_A, FRIEND_B])
+    new = world.group([PHONE, FRIEND_A, FRIEND_B])
+    world.talk(old, EMAIL, T2023, 60, group=True)
+    world.talk(new, PHONE, T2024, 60, group=True)
+
+    book = ContactsDB(tmp_path / "book.abcddb")
+    pk = book.contact("uid-1", first="Known", last="Person")
+    book.email(pk, EMAIL)
+
+    mem = open_memory(tmp_path / "memory.db")
+    ingest(IMessageSource(open_snapshot(world.db.done())), mem)
+    resolve_handles(mem, default_region="CA")
+    load_contacts(mem, [book.done()], region="CA")
+    build_people(mem)
+    assert suggest_merges(mem) == []
+
+
+def test_suggestions_are_stored_and_nothing_is_merged(world):
+    old = world.group([EMAIL, FRIEND_A, FRIEND_B])
+    new = world.group([PHONE, FRIEND_A, FRIEND_B])
+    world.talk(old, EMAIL, T2023, 60, group=True)
+    world.talk(new, PHONE, T2024, 60, group=True)
+    suggestions = world.resolve()
+
+    stored = world.mem.execute("SELECT email_key, candidate_key FROM merge_suggestions").fetchall()
+    assert [tuple(r) for r in stored] == [(s.email_key, s.candidate_key) for s in suggestions]
+
+    email_person = world.mem.execute(
+        "SELECT person_id FROM person_handles WHERE key = ?", (f"mailto:{EMAIL}",)).fetchone()[0]
+    phone_person = world.mem.execute(
+        "SELECT person_id FROM person_handles WHERE key = ?", (f"tel:{PHONE}",)).fetchone()[0]
+    assert email_person != phone_person, "a suggestion must never merge anything by itself"
+
+    summary = report(world.mem, suggestions)
+    assert summary["with_candidates"] == 1 and summary["suggestions"] == 1
+
+
+def test_rerun_replaces_previous_suggestions(world):
+    old = world.group([EMAIL, FRIEND_A, FRIEND_B])
+    new = world.group([PHONE, FRIEND_A, FRIEND_B])
+    world.talk(old, EMAIL, T2023, 60, group=True)
+    world.talk(new, PHONE, T2024, 60, group=True)
+    world.resolve()
+    suggest_merges(world.mem)
+    assert world.mem.execute("SELECT count(*) FROM merge_suggestions").fetchone()[0] == 1

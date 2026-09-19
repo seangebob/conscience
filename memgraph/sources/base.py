@@ -71,6 +71,7 @@ class SourceData:
     chats: list[ChatRecord]
     messages: Iterable[MessageRecord]
     handles: list[HandleRecord] = field(default_factory=list)
+    self_handles: list[str] = field(default_factory=list)     # the account owner's own
     counts: dict[str, int] = field(default_factory=dict)      # for the ingest report
     skipped: list[tuple[str, str]] = field(default_factory=list)  # (source_id, reason)
 

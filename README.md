@@ -31,7 +31,14 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```sh
    uv run python -m memgraph resolve
    ```
-   Reduces every handle to a canonical key (`tel:+1...`, `mailto:...`, `shortcode:...`, `biz:...`) and classifies people apart from services. Counts only.
+   Runs all of M2: normalizes handles, reads Contacts, builds people, and proposes merges for handles Contacts cannot link. Counts only, no names.
+
+   Then review what it could not decide — these show your handles and contact names, so run them yourself:
+   ```sh
+   uv run python -m memgraph suggestions   # merge candidates, with the evidence for each
+   uv run python -m memgraph people        # who you talk to, most messages first
+   ```
+   Confirm a merge (or name someone, or mark a handle as a service) in `~/Library/Application Support/memgraph/overrides.toml`, then re-run `resolve`. Nothing is ever merged on a guess.
 6. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check

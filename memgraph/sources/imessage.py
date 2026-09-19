@@ -80,6 +80,7 @@ class IMessageSource:
                    for c, g, n in self._chat_meta(chats)],
             messages=records,
             handles=self._handles(),
+            self_handles=self._self_handles(),
             counts=dict(counts),
             skipped=skipped,
         )
@@ -105,6 +106,30 @@ class IMessageSource:
             elif existing.region is None and country:
                 seen[raw] = HandleRecord(raw, country.upper(), existing.transport)
         return list(seen.values())
+
+    @staticmethod
+    def _strip_prefix(value: str) -> str:
+        """Apple stores the sending account as `tel:+1…`, `E:a@b.com`, `P:+1…`."""
+        for prefix in ("tel:", "mailto:", "E:", "P:", "e:", "p:"):
+            if value.startswith(prefix):
+                return value[len(prefix):]
+        return value
+
+    def _self_handles(self) -> list[str]:
+        """Which addresses this account sent from — i.e. the owner's own handles."""
+        found: list[str] = []
+        columns = {r[1] for r in self.conn.execute("PRAGMA table_info(message)")}
+        for column in ("destination_caller_id", "account"):
+            if column not in columns:
+                continue
+            for (value,) in self.conn.execute(
+                f"SELECT DISTINCT {column} FROM message"
+                f" WHERE is_from_me = 1 AND {column} IS NOT NULL AND {column} != ''"
+            ):
+                cleaned = self._strip_prefix(value.strip())
+                if cleaned and cleaned not in found:
+                    found.append(cleaned)
+        return found
 
     # --- chats ---------------------------------------------------------------
 

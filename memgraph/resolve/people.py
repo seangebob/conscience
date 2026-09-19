@@ -1,0 +1,236 @@
+"""M2.3 + M2.4 + M2.5: handles become people.
+
+Every key from M2.1 belongs to exactly one person. A key that Contacts knows
+joins that contact's person (so a phone and an Apple ID on one card are one
+human); every other key becomes an anonymous person named by its own handle.
+Nothing is merged on a guess — merging two people is invisible in aggregate
+reports and corrupts every number downstream, so cross-handle merging without
+Contacts evidence is left to M2.6's suggestions and M2.7's overrides.
+
+Three kinds come out of it:
+  person        a human (phone / email keys)
+  organization  short codes, alphabetic SMS senders, Business Chat (M2.5)
+  unknown       unclassifiable handles, excluded from relationship stats
+
+The account owner is one person flagged `is_self`, built from every handle the
+source saw messages sent from (M2.4).
+"""
+
+import sqlite3
+from collections import Counter
+
+from memgraph.resolve import drop_downstream
+from memgraph.resolve.handles import BUSINESS, EMAIL, PHONE, SHORT_CODE, UNKNOWN
+from memgraph.resolve.overrides import Overrides
+
+PERSON, ORGANIZATION = "person", "organization"
+
+SCHEMA = [
+    """CREATE TABLE persons (
+        id         INTEGER PRIMARY KEY,
+        name       TEXT,                  -- from Contacts; NULL when anonymous
+        kind       TEXT NOT NULL CHECK (kind IN ('person', 'organization', 'unknown')),
+        contact_id INTEGER REFERENCES contacts(id),
+        is_self    INTEGER NOT NULL DEFAULT 0 CHECK (is_self IN (0, 1))
+    )""",
+    """CREATE TABLE person_handles (
+        key       TEXT PRIMARY KEY,       -- a key belongs to exactly one person
+        person_id INTEGER NOT NULL REFERENCES persons(id),
+        kind      TEXT NOT NULL
+    )""",
+    "CREATE INDEX person_handles_person ON person_handles (person_id)",
+    # Which person each message is with: the counterpart in a direct chat, the
+    # sender in a group. Messages you sent to a group have neither, by design.
+    """CREATE VIEW person_messages AS
+       SELECT ph.person_id, m.id AS message_id, m.chat_kind, m.is_from_me, m.ts_unix
+       FROM messages m
+       JOIN handles h ON h.source = m.source AND h.raw = coalesce(m.counterpart, m.sender)
+       JOIN handle_keys k ON k.handle_id = h.id
+       JOIN person_handles ph ON ph.key = k.key""",
+]
+
+_KIND_OF_KEY = {PHONE: PERSON, EMAIL: PERSON, SHORT_CODE: ORGANIZATION,
+                BUSINESS: ORGANIZATION, UNKNOWN: UNKNOWN}
+
+
+def _kind_for(key_kinds: set[str]) -> str:
+    """A person is a person if any of their handles could belong to a human."""
+    kinds = {_KIND_OF_KEY.get(k, UNKNOWN) for k in key_kinds}
+    if PERSON in kinds:
+        return PERSON
+    if ORGANIZATION in kinds:
+        return ORGANIZATION
+    return UNKNOWN
+
+
+def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
+                     known: set[str]) -> tuple[dict[object, set[str]], dict]:
+    """Merge, separate and rename according to the owner's corrections.
+
+    Keys the data does not contain are reported rather than ignored: a typo in
+    an overrides file would otherwise silently do nothing.
+    """
+    group_of = {key: group for group, keys in groups.items() for key in keys}
+    applied = {"merges": 0, "separated": 0, "unknown_keys": sorted(overrides.keys_mentioned() - known)}
+
+    for merge in overrides.merges:
+        present = [k for k in merge if k in group_of]
+        if len(present) < 2:
+            continue
+        target = group_of[present[0]]
+        for key in present[1:]:
+            source_group = group_of[key]
+            if source_group == target:
+                continue
+            for moved in groups.pop(source_group, set()):
+                groups[target].add(moved)
+                group_of[moved] = target
+        applied["merges"] += 1
+
+    for key in overrides.separate:
+        group = group_of.get(key)
+        if group is None or len(groups.get(group, ())) <= 1:
+            continue
+        groups[group].discard(key)
+        groups[("separated", key)] = {key}
+        group_of[key] = ("separated", key)
+        applied["separated"] += 1
+
+    return groups, applied
+
+
+def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None) -> dict:
+    """Rebuild persons / person_handles from handle_keys, contacts and overrides."""
+    overrides = overrides or Overrides()
+    conn.row_factory = sqlite3.Row
+    key_kinds: dict[str, str] = {}
+    self_keys: set[str] = set()
+    for row in conn.execute(
+        "SELECT k.key, k.kind, max(h.is_self) AS is_self FROM handle_keys k"
+        " JOIN handles h ON h.id = k.handle_id GROUP BY k.key, k.kind"
+    ):
+        key_kinds[row["key"]] = row["kind"]
+        if row["is_self"]:
+            self_keys.add(row["key"])
+
+    contact_of_key: dict[str, int] = {}
+    contact_names: dict[int, str | None] = {}
+    if _has_table(conn, "contact_handles"):
+        for row in conn.execute(
+            "SELECT ch.key, ch.kind, ch.contact_id, c.name FROM contact_handles ch"
+            " JOIN contacts c ON c.id = ch.contact_id"
+        ):
+            contact_of_key[row["key"]] = row["contact_id"]
+            contact_names[row["contact_id"]] = row["name"]
+            key_kinds.setdefault(row["key"], row["kind"])
+
+    # Group keys: one group per contact, one per unmatched key, one for the owner.
+    groups: dict[object, set[str]] = {}
+    for key in key_kinds:
+        if key in self_keys:
+            groups.setdefault("self", set()).add(key)
+        elif key in contact_of_key:
+            groups.setdefault(("contact", contact_of_key[key]), set()).add(key)
+        else:
+            groups.setdefault(("key", key), set()).add(key)
+
+    groups, applied = _apply_overrides(groups, overrides, set(key_kinds))
+
+    counts: Counter = Counter()
+    conn.isolation_level = None
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        drop_downstream(conn, "people")
+        for stmt in SCHEMA:
+            conn.execute(stmt)
+        for group, keys in groups.items():
+            is_self = group == "self"
+            contact_id = group[1] if isinstance(group, tuple) and group[0] == "contact" else None
+            # The owner's own card, if Contacts has one, still names the owner.
+            if is_self:
+                contact_id = next((contact_of_key[k] for k in keys if k in contact_of_key), None)
+            name = contact_names.get(contact_id) if contact_id is not None else None
+            kind = _kind_for({key_kinds[k] for k in keys})
+            for key in sorted(keys):          # explicit corrections win
+                name = overrides.names.get(key, name)
+                kind = overrides.kinds.get(key, kind)
+            cur = conn.execute(
+                "INSERT INTO persons (name, kind, contact_id, is_self) VALUES (?, ?, ?, ?)",
+                (name, kind, contact_id, int(is_self)))
+            conn.executemany(
+                "INSERT INTO person_handles (key, person_id, kind) VALUES (?, ?, ?)",
+                [(k, cur.lastrowid, key_kinds[k]) for k in sorted(keys)])
+            counts[kind] += 1
+            if name:
+                counts["named"] += 1
+            if len(keys) > 1:
+                counts["multi_handle"] += 1
+        report = _report(conn, counts)
+        report["overrides_applied"] = applied
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return report
+
+
+def _has_table(conn: sqlite3.Connection, name: str) -> bool:
+    return bool(conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (name,)).fetchone())
+
+
+def _report(conn: sqlite3.Connection, counts: Counter) -> dict:
+    q = lambda sql: conn.execute(sql).fetchone()[0]  # noqa: E731
+    people = q(f"SELECT count(*) FROM persons WHERE kind = '{PERSON}' AND is_self = 0")
+    named = q(f"SELECT count(*) FROM persons WHERE kind = '{PERSON}' AND name IS NOT NULL"
+              " AND is_self = 0")
+    attributable = q("SELECT count(*) FROM messages WHERE coalesce(counterpart, sender) IS NOT NULL")
+    resolved = q("SELECT count(*) FROM person_messages")
+    return {
+        "persons": q("SELECT count(*) FROM persons"),
+        "people": people,
+        "named": named,
+        "anonymous": people - named,
+        "organizations": q(f"SELECT count(*) FROM persons WHERE kind = '{ORGANIZATION}'"),
+        "unknown": q(f"SELECT count(*) FROM persons WHERE kind = '{UNKNOWN}'"),
+        "self_handles": q("SELECT count(*) FROM person_handles ph JOIN persons p"
+                          " ON p.id = ph.person_id WHERE p.is_self = 1"),
+        "multi_handle_people": counts.get("multi_handle", 0),
+        "messages_attributable": attributable,
+        "messages_resolved": resolved,
+        "messages_with_people": q(
+            f"SELECT count(*) FROM person_messages pm JOIN persons p ON p.id = pm.person_id"
+            f" WHERE p.kind = '{PERSON}'"),
+    }
+
+
+def format_report(report: dict) -> str:
+    coverage = (report["messages_resolved"] / report["messages_attributable"]
+                if report["messages_attributable"] else None)
+    return (
+        f"people                     {report['people']:>6,}"
+        f"   ({report['named']:,} named, {report['anonymous']:,} anonymous)\n"
+        f"organizations              {report['organizations']:>6,}"
+        f"   (short codes, business senders — excluded from relationships)\n"
+        f"unclassified               {report['unknown']:>6,}\n"
+        f"people with >1 handle      {report['multi_handle_people']:>6,}\n"
+        f"your own handles           {report['self_handles']:>6,}\n"
+        f"messages attributed        {report['messages_resolved']:>6,} of "
+        f"{report['messages_attributable']:,}"
+        + (f" ({coverage:.1%})" if coverage is not None else "")
+        + f"\n  ...to real people        {report['messages_with_people']:>6,}"
+        + _overrides_line(report.get("overrides_applied"))
+    )
+
+
+def _overrides_line(applied: dict | None) -> str:
+    if not applied:
+        return ""
+    line = ""
+    if applied["merges"] or applied["separated"]:
+        line += (f"\noverrides applied          {applied['merges']} merge(s),"
+                 f" {applied['separated']} separation(s)")
+    if applied["unknown_keys"]:
+        line += (f"\n  !! {len(applied['unknown_keys'])} key(s) in overrides match no handle"
+                 " — check for typos")
+    return line

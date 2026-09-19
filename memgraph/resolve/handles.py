@@ -22,6 +22,7 @@ import sqlite3
 from collections import Counter
 from dataclasses import dataclass
 
+from memgraph.resolve import drop_downstream
 import phonenumbers
 
 PHONE, EMAIL, SHORT_CODE, BUSINESS, UNKNOWN = "phone", "email", "short_code", "business", "unknown"
@@ -33,7 +34,6 @@ _SHORT_CODE = re.compile(r"^[0-9]{1,6}$")
 _ALPHA_SENDER = re.compile(r"^[A-Za-z][A-Za-z0-9 ._-]{0,31}$")
 
 SCHEMA = [
-    "DROP TABLE IF EXISTS handle_keys",
     """CREATE TABLE handle_keys (
         handle_id INTEGER PRIMARY KEY REFERENCES handles(id),
         key       TEXT NOT NULL,
@@ -105,6 +105,7 @@ def resolve_handles(conn: sqlite3.Connection, default_region: str | None = None)
     conn.isolation_level = None
     conn.execute("BEGIN IMMEDIATE")
     try:
+        drop_downstream(conn, "handles")
         for stmt in SCHEMA:
             conn.execute(stmt)
         counts: Counter = Counter()

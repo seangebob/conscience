@@ -4,6 +4,8 @@ Usage:
   uv run python -m memgraph doctor [--open-settings]
   uv run python -m memgraph ingest                 # M1: snapshot -> memory.db (prints counts only)
   uv run python -m memgraph resolve                # M2: handles -> people (counts only)
+  uv run python -m memgraph suggestions            # merge candidates: shows handles
+  uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
 """
 
@@ -34,12 +36,89 @@ def cmd_ingest() -> int:
 
 
 def cmd_resolve(region: str | None) -> int:
-    from memgraph.db import MEMORY_DB, open_memory
-    from memgraph.resolve.handles import format_report, resolve_handles
+    from memgraph.db import CONTACTS_DIR, MEMORY_DB, OVERRIDES, open_memory
+    from memgraph.resolve import contacts as contacts_step
+    from memgraph.resolve import handles as handles_step
+    from memgraph.resolve import people as people_step
+    from memgraph.resolve import overrides as overrides_step
+    from memgraph.resolve import suggest as suggest_step
 
-    report = resolve_handles(open_memory(MEMORY_DB), default_region=region)
-    print(format_report(report))
-    return 0 if report["classified"] == report["handles"] else 1
+    mem = open_memory(MEMORY_DB)
+    handle_report = handles_step.resolve_handles(mem, default_region=region)
+    print(handles_step.format_report(handle_report))
+
+    region_used = region or handle_report["region_used"]
+    contact_report = contacts_step.load_contacts(
+        mem, contacts_step.contact_db_paths(CONTACTS_DIR), region_used)
+    print()
+    print(contacts_step.format_report(contact_report))
+
+    corrections = overrides_step.load(OVERRIDES)
+    people_report = people_step.build_people(mem, corrections)
+    print()
+    print(people_step.format_report(people_report))
+
+    suggestions = suggest_step.suggest_merges(mem)
+    print()
+    print(suggest_step.format_report(suggest_step.report(mem, suggestions)))
+    return 0 if handle_report["classified"] == handle_report["handles"] else 1
+
+
+def cmd_suggestions(write: bool) -> int:
+    """Shows handles, so it is for the owner's own terminal."""
+    import json
+
+    from memgraph.db import MEMORY_DB, OVERRIDES, open_memory
+    from memgraph.resolve.overrides import TEMPLATE
+
+    mem = open_memory(MEMORY_DB)
+    rows = mem.execute(
+        "SELECT s.email_key, s.candidate_key, s.score, s.evidence, p.name"
+        " FROM merge_suggestions s"
+        " LEFT JOIN person_handles ph ON ph.key = s.candidate_key"
+        " LEFT JOIN persons p ON p.id = ph.person_id"
+        " ORDER BY s.score DESC, s.email_key").fetchall()
+    if not rows:
+        print("No merge candidates. Every handle stands on its own.")
+    for email_key, candidate_key, score, evidence, name in rows:
+        print(f"\n  {email_key}\n    might be  {candidate_key}"
+              + (f"  ({name})" if name else "  (no name in Contacts)")
+              + f"   [score {score}]")
+        for line in json.loads(evidence):
+            print(f"      - {line}")
+    print("\nThese are candidates, not conclusions. Confirm one by adding it to")
+    print(f"  {OVERRIDES}")
+    if write:
+        if OVERRIDES.exists():
+            print(f"\nNot overwriting the existing {OVERRIDES}")
+        else:
+            OVERRIDES.parent.mkdir(parents=True, exist_ok=True)
+            OVERRIDES.write_text(TEMPLATE)
+            print(f"\nWrote a starting template to {OVERRIDES}")
+    return 0
+
+
+def cmd_people(n: int) -> int:
+    """Shows names and handles, so it is for the owner's own terminal."""
+    from memgraph.db import MEMORY_DB, open_memory
+
+    mem = open_memory(MEMORY_DB)
+    rows = mem.execute(
+        "SELECT p.id, p.name, p.kind, p.is_self,"
+        "       (SELECT group_concat(key, ', ') FROM person_handles WHERE person_id = p.id) keys,"
+        "       count(pm.message_id) msgs,"
+        "       sum(pm.chat_kind = 'direct') direct,"
+        "       min(date(pm.ts_unix, 'unixepoch')) first, max(date(pm.ts_unix, 'unixepoch')) last"
+        " FROM persons p LEFT JOIN person_messages pm ON pm.person_id = p.id"
+        " WHERE p.kind = 'person' AND p.is_self = 0"
+        " GROUP BY p.id ORDER BY msgs DESC LIMIT ?", (n,)).fetchall()
+    print(f"Top {len(rows)} people by message volume. Check: one row per human, nobody merged wrongly.\n")
+    print(f"{'#':>3}  {'messages':>8} {'direct':>7}  {'first':10} {'last':10}  who")
+    for i, (pid, name, kind, is_self, keys, msgs, direct, first, last) in enumerate(rows, 1):
+        who = name or "(not in Contacts)"
+        print(f"{i:>3}  {msgs:>8,} {direct or 0:>7}  {first or '-':10} {last or '-':10}  {who}")
+        print(f"{'':>3}  {'':>8} {'':>7}  {'':10} {'':10}  {keys}")
+    return 0
 
 
 def cmd_spot_check(n: int, seed: int | None) -> int:
@@ -67,6 +146,10 @@ def main(argv=None) -> int:
     r.add_argument("--region", default=None,
                    help="ISO country for phone numbers written in local form "
                         "(default: the region most handles carry)")
+    g = sub.add_parser("suggestions", help="merge candidates for handles Contacts cannot link")
+    g.add_argument("--write", action="store_true", help="write an overrides template if none exists")
+    ppl = sub.add_parser("people", help="who you talk to, most messages first")
+    ppl.add_argument("-n", type=int, default=20)
     s = sub.add_parser("spot-check", help="print sample messages to verify against the Messages app")
     s.add_argument("-n", type=int, default=10)
     s.add_argument("--seed", type=int, default=None)
@@ -83,10 +166,15 @@ def main(argv=None) -> int:
             return cmd_ingest()
         if args.command == "resolve":
             return cmd_resolve(args.region)
+        if args.command == "suggestions":
+            return cmd_suggestions(args.write)
+        if args.command == "people":
+            return cmd_people(args.n)
         if args.command == "spot-check":
             return cmd_spot_check(args.n, args.seed)
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError) as error:
-        if (args.command in ("spot-check", "resolve") and isinstance(error, sqlite3.OperationalError)
+        if (args.command in ("spot-check", "resolve", "people", "suggestions")
+                and isinstance(error, sqlite3.OperationalError)
                 and "no such table" in str(error)):
             detail = "No ingested messages found. Run `uv run python -m memgraph ingest` first."
         else:

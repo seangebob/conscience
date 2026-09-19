@@ -1,0 +1,228 @@
+"""M2.6: propose merges for handles Contacts cannot link — evidence only, never automatic.
+
+The 20 email handles here are Apple IDs belonging to people who also text from
+a phone. Nothing in the data links them: `person_centric_id` is empty, Contacts
+holds one email, and no email local-part resembles any contact name. So the
+only evidence left is behavioural, and behavioural evidence is weak.
+
+A wrong merge fuses two people into one node and is invisible afterwards: every
+frequency, ranking and edge weight is quietly wrong. So this module only ranks
+candidates and shows its working. Confirming one is a human act (M2.7).
+
+Signals, in order of how much they are worth:
+  disqualifier  both appear in the same group chat -> different people, dropped
+  same_group    one stopped posting in a group when the other started there
+  circle        they share the people they are in group chats with (Jaccard)
+  handoff       their activity windows do not overlap, and are close together
+"""
+
+import json
+import sqlite3
+from collections import defaultdict
+from dataclasses import dataclass, field
+
+DAY = 86_400
+HANDOFF_MAX_GAP_DAYS = 180
+MIN_MESSAGES = 10          # below this, any pattern is noise
+MIN_SCORE = 2
+
+
+@dataclass
+class Profile:
+    person_id: int
+    key: str
+    kind: str
+    name: str | None
+    messages: int = 0
+    first_ts: int | None = None
+    last_ts: int | None = None
+    group_chats: set[int] = field(default_factory=set)
+    circle: set[int] = field(default_factory=set)      # people met in those chats
+
+
+@dataclass
+class Suggestion:
+    email_key: str
+    candidate_key: str
+    candidate_name: str | None
+    score: int
+    evidence: list[str]
+
+
+from memgraph.resolve import drop_downstream
+SCHEMA = [
+    """CREATE TABLE merge_suggestions (
+        email_key     TEXT NOT NULL,
+        candidate_key TEXT NOT NULL,
+        score         INTEGER NOT NULL,
+        evidence      TEXT NOT NULL,     -- JSON list, human-readable
+        PRIMARY KEY (email_key, candidate_key)
+    )""",
+]
+
+
+def _profiles(conn: sqlite3.Connection) -> dict[int, Profile]:
+    conn.row_factory = sqlite3.Row
+    profiles: dict[int, Profile] = {}
+    for row in conn.execute(
+        "SELECT ph.key, ph.kind, p.id, p.name FROM person_handles ph"
+        " JOIN persons p ON p.id = ph.person_id"
+        " WHERE p.kind = 'person' AND p.is_self = 0"
+    ):
+        profiles[row["id"]] = Profile(row["id"], row["key"], row["kind"], row["name"])
+
+    for row in conn.execute(
+        "SELECT person_id, count(*) n, min(ts_unix) first, max(ts_unix) last"
+        " FROM person_messages GROUP BY person_id"
+    ):
+        if row["person_id"] in profiles:
+            p = profiles[row["person_id"]]
+            p.messages, p.first_ts, p.last_ts = row["n"], row["first"], row["last"]
+
+    members: dict[int, set[int]] = defaultdict(set)
+    for row in conn.execute(
+        "SELECT c.id AS chat_id, ph.person_id FROM chat_members cm"
+        " JOIN chats c ON c.id = cm.chat_id"
+        " JOIN handles h ON h.source = c.source AND h.raw = cm.handle"
+        " JOIN handle_keys k ON k.handle_id = h.id"
+        " JOIN person_handles ph ON ph.key = k.key"
+        " WHERE c.kind = 'group'"
+    ):
+        members[row["chat_id"]].add(row["person_id"])
+        if row["person_id"] in profiles:
+            profiles[row["person_id"]].group_chats.add(row["chat_id"])
+
+    for chat_id, people in members.items():
+        for person_id in people:
+            if person_id in profiles:
+                profiles[person_id].circle |= people - {person_id}
+    return profiles
+
+
+def _group_posting_windows(conn: sqlite3.Connection) -> dict[tuple[int, int], tuple[int, int]]:
+    """(person, group chat) -> first and last time they posted there."""
+    windows = {}
+    for row in conn.execute(
+        "SELECT pm.person_id, m.chat_id, min(pm.ts_unix) first, max(pm.ts_unix) last"
+        " FROM person_messages pm JOIN messages m ON m.id = pm.message_id"
+        " WHERE pm.chat_kind = 'group' AND m.chat_id IS NOT NULL"
+        " GROUP BY pm.person_id, m.chat_id"
+    ):
+        windows[(row[0], row[1])] = (row[2], row[3])
+    return windows
+
+
+def score_pair(email: Profile, phone: Profile, windows) -> tuple[int, list[str]]:
+    """Score one candidate pairing. Returns (score, evidence); score 0 means no.
+
+    A shared social circle is the only signal strong enough to open a case.
+    Non-overlapping activity is true of most unrelated pairs — as a lone signal
+    it pairs a busy handle with half the address book — so it can only add to a
+    circle match, never stand in for one. The exception is a handle switch
+    visible inside one group chat, which is specific enough to count on its own.
+    """
+    if email.messages < MIN_MESSAGES or phone.messages < MIN_MESSAGES:
+        return 0, []
+
+    score = 0
+    evidence: list[str] = []
+
+    shared = email.group_chats & phone.group_chats
+    for chat_id in shared:
+        a = windows.get((email.person_id, chat_id))
+        b = windows.get((phone.person_id, chat_id))
+        if a and b and (a[1] < b[0] or b[1] < a[0]):
+            # Both belonged to this chat, but never posted in the same period:
+            # what a handle switch looks like from inside one group.
+            gap = abs(b[0] - a[1] if a[1] < b[0] else a[0] - b[1]) / DAY
+            score += 2
+            evidence.append(
+                f"in one shared group chat, one stopped posting {gap:.0f} days "
+                "before the other started")
+        else:
+            # Active in the same chat at the same time: two different people.
+            return 0, ["both active in the same group chat: different people"]
+
+    union = email.circle | phone.circle
+    overlap = len(email.circle & phone.circle) / len(union) if union else 0.0
+    if overlap >= 0.5:
+        score += 2
+        evidence.append(f"same social circle: {overlap:.0%} of group contacts shared")
+    elif overlap >= 0.25:
+        score += 1
+        evidence.append(f"overlapping social circle: {overlap:.0%} shared")
+
+    if not score:
+        # No structural link. Timing alone proves nothing.
+        return 0, []
+
+    if None not in (email.first_ts, email.last_ts, phone.first_ts, phone.last_ts):
+        if email.last_ts <= phone.first_ts:
+            gap, order = (phone.first_ts - email.last_ts) / DAY, "email first"
+        elif phone.last_ts <= email.first_ts:
+            gap, order = (email.first_ts - phone.last_ts) / DAY, "phone first"
+        else:
+            gap = order = None
+        if gap is not None and gap <= HANDOFF_MAX_GAP_DAYS:
+            score += 1
+            evidence.append(f"activity does not overlap, {order}, {gap:.0f} days apart")
+
+    if min(email.messages, phone.messages) >= 50:
+        score += 1
+        evidence.append(f"both are substantial: {email.messages} and {phone.messages} messages")
+
+    return score, evidence
+
+
+def suggest_merges(conn: sqlite3.Connection, min_score: int = MIN_SCORE) -> list[Suggestion]:
+    profiles = _profiles(conn)
+    windows = _group_posting_windows(conn)
+    emails = [p for p in profiles.values() if p.kind == "email" and p.name is None]
+    phones = [p for p in profiles.values() if p.kind == "phone"]
+
+    suggestions: list[Suggestion] = []
+    for email in emails:
+        for phone in phones:
+            score, evidence = score_pair(email, phone, windows)
+            if score >= min_score:
+                suggestions.append(
+                    Suggestion(email.key, phone.key, phone.name, score, evidence))
+    suggestions.sort(key=lambda s: (-s.score, s.email_key, s.candidate_key))
+
+    conn.isolation_level = None
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        drop_downstream(conn, "suggest")
+        for stmt in SCHEMA:
+            conn.execute(stmt)
+        conn.executemany(
+            "INSERT INTO merge_suggestions (email_key, candidate_key, score, evidence)"
+            " VALUES (?, ?, ?, ?)",
+            [(s.email_key, s.candidate_key, s.score, json.dumps(s.evidence)) for s in suggestions])
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return suggestions
+
+
+def report(conn: sqlite3.Connection, suggestions: list[Suggestion]) -> dict:
+    unmatched = conn.execute(
+        "SELECT count(*) FROM person_handles ph JOIN persons p ON p.id = ph.person_id"
+        " WHERE ph.kind = 'email' AND p.name IS NULL AND p.is_self = 0").fetchone()[0]
+    return {
+        "unnamed_email_handles": unmatched,
+        "with_candidates": len({s.email_key for s in suggestions}),
+        "suggestions": len(suggestions),
+        "strongest_score": max((s.score for s in suggestions), default=0),
+    }
+
+
+def format_report(report: dict) -> str:
+    return (
+        f"unnamed email handles      {report['unnamed_email_handles']:>6,}\n"
+        f"  with merge candidates    {report['with_candidates']:>6,}"
+        f"   ({report['suggestions']:,} suggestions,"
+        f" best score {report['strongest_score']})\n"
+        "  -> nothing is merged automatically; review with `memgraph suggestions`"
+    )

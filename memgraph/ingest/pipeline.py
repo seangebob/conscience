@@ -19,12 +19,17 @@ from memgraph.sources.base import Source
 
 # Bump whenever the tables below change shape. memory.db is entirely derived,
 # so an older layout is dropped and rebuilt rather than migrated.
-SCHEMA_VERSION = 3
-DERIVED_TABLES = ("handle_keys", "ingest_misses", "messages", "chat_members", "chats",
-                  "handles", "ingest_runs")
+SCHEMA_VERSION = 4
+DERIVED_TABLES = ("merge_suggestions", "person_handles", "persons", "contact_handles",
+                  "contacts", "handle_keys",
+                  "ingest_misses", "messages", "chat_members", "chats", "handles", "ingest_runs")
 
 SCHEMA = [
-    # handle_keys (M2.1) is derived from handles, so it cannot outlive a re-ingest.
+    # M2's tables are derived from handles, so they cannot outlive a re-ingest.
+    "DROP TABLE IF EXISTS merge_suggestions",
+    "DROP VIEW IF EXISTS person_messages",
+    "DROP TABLE IF EXISTS person_handles",
+    "DROP TABLE IF EXISTS persons",
     "DROP TABLE IF EXISTS handle_keys",
     "DROP TABLE IF EXISTS ingest_misses",
     "DROP TABLE IF EXISTS handles",
@@ -54,6 +59,7 @@ SCHEMA = [
         raw       TEXT NOT NULL,          -- exactly as the source stores it
         region    TEXT,                   -- ISO country hint for parsing local numbers
         transport TEXT,
+        is_self   INTEGER NOT NULL DEFAULT 0 CHECK (is_self IN (0, 1)),  -- the owner's own
         UNIQUE (source, raw)
     )""",
     """CREATE TABLE messages (
@@ -151,6 +157,11 @@ def _write_source(source: Source, dst: sqlite3.Connection, counts: Counter) -> N
             "INSERT OR IGNORE INTO handles (source, raw, region, transport) VALUES (?, ?, ?, ?)",
             (source.name, handle.raw, handle.region, handle.transport))
 
+    for raw in data.self_handles:
+        dst.execute(
+            "INSERT INTO handles (source, raw, is_self) VALUES (?, ?, 1)"
+            " ON CONFLICT (source, raw) DO UPDATE SET is_self = 1", (source.name, raw))
+
     for message in data.messages:
         chat_id = chat_ids.get(message.chat_source_id) if message.chat_source_id else None
         cur = dst.execute(
@@ -191,6 +202,8 @@ def _write_source(source: Source, dst: sqlite3.Connection, counts: Counter) -> N
         (source.name, source.name, source.name, source.name))
     counts["handles"] = dst.execute(
         "SELECT count(*) FROM handles WHERE source = ?", (source.name,)).fetchone()[0]
+    counts["self_handles"] = dst.execute(
+        "SELECT count(*) FROM handles WHERE source = ? AND is_self = 1", (source.name,)).fetchone()[0]
     counts["former_members_added"] = dst.execute(
         "SELECT count(*) FROM chat_members WHERE is_current = 0").fetchone()[0]
 
@@ -230,7 +243,8 @@ def format_report(report: dict) -> str:
         f"  text from column     {report.get('text_from_text', 0):>7,}",
         f"  text from blob       {report.get('text_from_attributedBody', 0):>7,}",
         f"  no text              {report.get('text_from_none', 0):>7,}",
-        f"handles                {report.get('handles', 0):>7,}",
+        f"handles                {report.get('handles', 0):>7,}"
+        f"   ({report.get('self_handles', 0)} your own)",
         f"former chat members    {report.get('former_members_added', 0):>7,}   (posted, then left; kept for M3)",
         f"text coverage (non-attachment): "
         + (f"{cov:.2%} of {report['textable_messages']:,}" if cov is not None else "n/a")

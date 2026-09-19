@@ -19,6 +19,7 @@ SNAPSHOT_DIR = DATA_DIR / "snapshots"
 CHAT_DB = SNAPSHOT_DIR / "chat.db"
 CONTACTS_DIR = SNAPSHOT_DIR / "contacts"
 MEMORY_DB = DATA_DIR / "memory.db"
+OVERRIDES = DATA_DIR / "overrides.toml"   # your corrections (M2.7); holds handles, so it lives with the data
 
 
 # Set on folders managed by a File Provider: iCloud Drive (incl. Desktop &
