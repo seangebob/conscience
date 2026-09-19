@@ -332,14 +332,22 @@ def spot_check(dst: sqlite3.Connection, n: int = 10, seed: int | None = None) ->
     years = [r[0] for r in dst.execute(
         "SELECT DISTINCT substr(ts_utc, 1, 4) FROM messages WHERE text IS NOT NULL ORDER BY 1")]
     rng = random.Random(seed)
-    picked: list[sqlite3.Row] = []
-    for i in range(n):
-        year = years[i % len(years)] if years else None
+    pools: dict[str, list[sqlite3.Row]] = {}
+    for year in years:
         rows = dst.execute(
             "SELECT m.id, m.ts_unix, m.ts_utc, m.chat_kind, m.is_from_me, m.sender, m.counterpart,"
             " c.name AS chat_name, m.text FROM messages m LEFT JOIN chats c ON c.id = m.chat_id"
             " WHERE m.text IS NOT NULL AND substr(m.ts_utc, 1, 4) = ?", (year,)).fetchall()
-        rows = [r for r in rows if r["id"] not in {p["id"] for p in picked}]
-        if rows:
-            picked.append(rng.choice(rows))
+        rng.shuffle(rows)
+        pools[year] = rows
+
+    picked: list[sqlite3.Row] = []
+    while len(picked) < n:
+        added = False
+        for year in years:
+            if pools[year] and len(picked) < n:
+                picked.append(pools[year].pop())
+                added = True
+        if not added:
+            break
     return sorted(picked, key=lambda r: r["ts_unix"])

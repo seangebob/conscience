@@ -335,6 +335,21 @@ def test_spot_check_spans_years(build):
     assert [r["ts_unix"] for r in picked] == sorted(r["ts_unix"] for r in picked)
 
 
+def test_spot_check_fills_sample_when_years_are_uneven(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.message(chat=10, date=ns(T0), handle=ALICE, text="sparse year")
+    for i in range(9):
+        db.message(
+            chat=10, date=ns(T0 + 366 * 86400 + i),
+            handle=ALICE, text=f"dense year {i}",
+        )
+    _, mem = run()
+    picked = spot_check(mem, n=10, seed=1)
+    assert len(picked) == 10
+    assert len({r["ts_utc"][:4] for r in picked}) == 2
+
+
 # --- end to end through the CLI ------------------------------------------------------
 
 def test_cli_ingest_end_to_end(build, tmp_path):
