@@ -116,6 +116,7 @@ def test_owner_handles_collapse_into_one_self_person(mem):
     selves = [p for p in people(mem).values() if p["is_self"]]
     assert len(selves) == 1, "every handle you send from is one person: you"
     assert report["self_handles"] == 3
+    assert report["multi_handle_people"] == 0
     assert report["people"] == 1, "you are not counted among the people you talk to"
 
 
@@ -274,3 +275,14 @@ def test_organization_contact_with_phone_stays_out_of_people(mem, tmp_path):
     assert tuple(row) == ("Example Company", "organization")
     assert report["people"] == 0
     assert report["organizations"] == 1
+
+
+def test_messages_with_self_are_not_reported_as_messages_with_people(mem):
+    add_handle(mem, ADA, is_self=1)
+    add_message(mem, counterpart=ADA, from_me=1)
+
+    report = resolve_all(mem)
+
+    assert report["people"] == 0
+    assert report["messages_resolved"] == 1
+    assert report["messages_with_people"] == 0

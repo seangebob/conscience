@@ -1,5 +1,7 @@
 """M2.6: merge candidates are proposals with evidence, never automatic merges."""
 
+import json
+
 import pytest
 
 from memgraph.db import open_memory, open_snapshot
@@ -169,8 +171,17 @@ def test_suggestions_are_stored_and_nothing_is_merged(world):
     world.talk(new, PHONE, T2024, 60, group=True)
     suggestions = world.resolve()
 
-    stored = world.mem.execute("SELECT email_key, candidate_key FROM merge_suggestions").fetchall()
-    assert [tuple(r) for r in stored] == [(s.email_key, s.candidate_key) for s in suggestions]
+    stored = world.mem.execute(
+        "SELECT email_key, candidate_key, evidence_message_ids FROM merge_suggestions"
+    ).fetchall()
+    assert [(r[0], r[1]) for r in stored] == [
+        (s.email_key, s.candidate_key) for s in suggestions
+    ]
+    valid_ids = {r[0] for r in world.mem.execute("SELECT id FROM messages")}
+    for row, suggestion in zip(stored, suggestions):
+        persisted_ids = json.loads(row[2])
+        assert persisted_ids == suggestion.evidence_message_ids
+        assert persisted_ids and set(persisted_ids) <= valid_ids
 
     email_person = world.mem.execute(
         "SELECT person_id FROM person_handles WHERE key = ?", (f"mailto:{EMAIL}",)).fetchone()[0]

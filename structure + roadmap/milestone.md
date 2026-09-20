@@ -122,7 +122,7 @@ Measured before M1, as aggregates only. These correct the original plan:
 
 ## M1 — Ingestion
 
-> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 139 tests passing. Refactored behind a source interface (schema v2): only `sources/imessage.py` knows about Apple; the numbers are unchanged. Seven follow-up commits hardened edge cases (multi-chat attribution, marker-decoder strictness, retry-consistent manifest timestamps, spot-check sampling, CLI errors); none changed the real-data numbers. One box left: the timestamp spot-check, which shows message text and so is yours to run: `uv run python -m memgraph spot-check`.
+> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 280 repository tests passing. Refactored behind a source interface (schema v4): only `sources/imessage.py` knows about Apple; the measured real-data numbers are unchanged. Follow-up hardening covers multi-chat attribution, marker-decoder strictness, retry-consistent manifest timestamps, source-specific regions, full M2 invalidation, spot-check sampling, and CLI errors. One box left: the timestamp spot-check, which shows message text and so is yours to run: `uv run python -m memgraph spot-check`.
 
 **Goal:** every message in `chat.db` becomes a row with real text and a real timestamp.
 
@@ -176,12 +176,12 @@ Two consequences the original plan didn't account for:
 
 | # | Task | Deliverable | Done when |
 |---|---|---|---|
-| **M2.1** ✅ | Normalize + classify handles | `resolve/handles.py`; every raw handle → `(key, kind)`, kind ∈ phone, email, short_code, business, unknown. Keys are scheme-prefixed (`tel:`, `mailto:`, `shortcode:`, `biz:`, `raw:`) so kinds can never collide | **Done 2026-09-19.** 263/263 classified: 206 phone, 20 email, 33 short_code, 3 business, 1 unknown. Region comes from `handle.country` (**CA**, not US) with the dominant region as fallback; all 5 Contacts formats covered by tests |
+| **M2.1** ✅ | Normalize + classify handles | `resolve/handles.py`; every raw handle → `(key, kind)`, kind ∈ phone, email, username, short_code, business, unknown. Keys are scheme-prefixed (`tel:`, `mailto:`, `user:`, `shortcode:`, `biz:`, `raw:`) so kinds can never collide | **Done 2026-09-19.** 263/263 classified: 206 phone, 20 email, 33 short_code, 3 business, 1 unknown. Region comes from each source's own country hints (`handle.country` is **CA** here), with deterministic per-source fallback; all 5 Contacts formats covered by tests |
 | **M2.2** ✅ | Read Contacts | `resolve/contacts.py` → `contacts`, `contact_handles` | **Done.** 47 contacts (46 + 1), all named, 45 with a handle; 44 phone + 1 email, all normalized. Only `ABCDContact` rows count — the raw table also holds a group, a container and a metadata row. Numbers go through M2.1, so `(613) 555-0123` in Contacts meets `+16135550123` in messages |
 | **M2.3** ✅ | Build people | `persons`, `person_handles`, and a `person_messages` view (counterpart in a direct chat, sender in a group) | **Done.** 229 people (45 named, 184 anonymous); every key belongs to exactly one person; **100% of attributable messages** (18,020) resolve to someone |
 | **M2.4** ✅ | Identify *me* | sources report `self_handles`; M1 stores `handles.is_self` | **Done.** 3 own handles (2 numbers + an Apple ID) collapse into one self person, excluded from the people you talk to. Apple's `tel:`/`E:` prefixes are stripped by the source |
 | **M2.5** ✅ | Separate non-people | `persons.kind` ∈ person / organization / unknown | **Done.** 36 organizations (33 short codes + 3 business senders) and 1 unclassified handle excluded from relationships; 17,776 messages attributed to real people |
-| **M2.6** ✅ | Merge suggestions (the hard part) | `resolve/suggest.py` → `merge_suggestions`, shown by `memgraph suggestions` | **Done.** 19 unnamed email handles; 3 have candidates (7 suggestions, best score 5), 16 have none. Signals: a shared social circle is required to open a case; a handle switch visible inside one group chat counts on its own; being active in the same group chat at the same time disqualifies; timing alone is never enough |
+| **M2.6** ✅ | Merge suggestions (the hard part) | `resolve/suggest.py` → `merge_suggestions`, shown by `memgraph suggestions` | **Done.** Last owner-data measurement: 19 unnamed email handles; 3 had candidates (7 suggestions, best score 5), 16 had none. A shared social circle is required to open a case; same-group handoff evidence is capped and limited to 180 days; overlapping posting windows disqualify; timing alone is never enough. Every stored suggestion carries supporting boundary message IDs for review |
 | **M2.7** ✅ | Overrides | `overrides.toml` beside the data (**TOML, not YAML**: `tomllib` is stdlib, so no dependency and nothing executable). merge / separate / name / kind | **Done.** Applied after automatic resolution; re-running `resolve` rebuilds identities without re-ingesting; keys that match nothing are reported as likely typos, and a misplaced field inside `[[merge]]` is refused rather than silently swallowed (a real TOML trap) |
 | **M2.8** | Verify | owner-run `python -m memgraph people -n 20` (prints names and handles) | **Yours to run.** Check the top 20: one row per human, nobody wrongly merged |
 
@@ -194,13 +194,13 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 
 **M2.1 notes (built):**
 - `handles(id, source, raw, region, transport)` is written by M1's pipeline (schema v3) because only the source knows a handle's region; `handle_keys(handle_id, key, kind, value)` is M2's derivation, dropped whenever a re-ingest rebuilds `handles`.
-- One 8-digit numeric handle stays `unknown`: it behaves exactly like a service sender (4 messages, all received, 7 minutes apart, 135-char average), but 8 digits is neither a short code nor a dialable number. Classifying it by guess would silently drop a person from the graph, so it is flagged for `overrides.yaml` (M2.7) instead.
+- One 8-digit numeric handle stays `unknown`: it behaves exactly like a service sender (4 messages, all received, 7 minutes apart, 135-char average), but 8 digits is neither a short code nor a dialable number. Classifying it by guess would silently drop a person from the graph, so it is flagged for `overrides.toml` (M2.7) instead.
 - Nothing merged automatically: all 263 raw handles produced distinct keys, confirming Apple had already canonicalized them.
 
 **Done when**
 - [ ] Hand-verify your **top 20 contacts by volume**: each has exactly one `person_id`, and no two people are merged.
 - [ ] A report prints: handles matched, handles anonymous, people with ≥2 handles.
-- [ ] Re-running with a changed `overrides.yaml` rebuilds identities without re-ingesting.
+- [ ] Re-running with a changed `overrides.toml` rebuilds identities without re-ingesting.
 - [ ] No email handle is merged onto a phone handle without recorded evidence and confirmation.
 
 **Gotchas**

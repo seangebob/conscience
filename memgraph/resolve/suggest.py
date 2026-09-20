@@ -47,6 +47,7 @@ class Suggestion:
     candidate_name: str | None
     score: int
     evidence: list[str]
+    evidence_message_ids: list[int] = field(default_factory=list)
 
 
 from memgraph.resolve import drop_downstream
@@ -56,6 +57,7 @@ SCHEMA = [
         candidate_key TEXT NOT NULL,
         score         INTEGER NOT NULL,
         evidence      TEXT NOT NULL,     -- JSON list, human-readable
+        evidence_message_ids TEXT NOT NULL,  -- JSON message ids supporting timing/group evidence
         PRIMARY KEY (email_key, candidate_key)
     )""",
 ]
@@ -179,12 +181,35 @@ def score_pair(email: Profile, phone: Profile, windows) -> tuple[int, list[str]]
         if gap is not None and gap <= HANDOFF_MAX_GAP_DAYS:
             score += 1
             evidence.append(f"activity does not overlap, {order}, {gap:.0f} days apart")
-
     if min(email.messages, phone.messages) >= 50:
         score += 1
         evidence.append(f"both are substantial: {email.messages} and {phone.messages} messages")
 
     return score, evidence
+
+
+def _evidence_message_ids(conn: sqlite3.Connection, *profiles: Profile) -> list[int]:
+    """Boundary messages supporting activity-window and group evidence."""
+    message_ids: set[int] = set()
+    for profile in profiles:
+        for direction in ("ASC", "DESC"):
+            message_ids.update(row[0] for row in conn.execute(
+                "SELECT message_id FROM person_messages WHERE person_id = ?"
+                f" ORDER BY ts_unix {direction}, message_id {direction} LIMIT 2",
+                (profile.person_id,),
+            ))
+        for chat_id in sorted(profile.group_chats):
+            for direction in ("ASC", "DESC"):
+                row = conn.execute(
+                    "SELECT pm.message_id FROM person_messages pm"
+                    " JOIN messages m ON m.id = pm.message_id"
+                    " WHERE pm.person_id = ? AND m.chat_id = ?"
+                    f" ORDER BY pm.ts_unix {direction}, pm.message_id {direction} LIMIT 1",
+                    (profile.person_id, chat_id),
+                ).fetchone()
+                if row:
+                    message_ids.add(row[0])
+    return sorted(message_ids)
 
 
 def suggest_merges(conn: sqlite3.Connection, min_score: int = MIN_SCORE, *,
@@ -209,8 +234,10 @@ def suggest_merges(conn: sqlite3.Connection, min_score: int = MIN_SCORE, *,
                 continue
             score, evidence = score_pair(email, phone, windows)
             if score >= min_score:
-                suggestions.append(
-                    Suggestion(email.key, phone.key, phone.name, score, evidence))
+                suggestions.append(Suggestion(
+                    email.key, phone.key, phone.name, score, evidence,
+                    _evidence_message_ids(conn, email, phone),
+                ))
     suggestions.sort(key=lambda s: (-s.score, s.email_key, s.candidate_key))
 
     if manage_transaction:
@@ -221,9 +248,11 @@ def suggest_merges(conn: sqlite3.Connection, min_score: int = MIN_SCORE, *,
         for stmt in SCHEMA:
             conn.execute(stmt)
         conn.executemany(
-            "INSERT INTO merge_suggestions (email_key, candidate_key, score, evidence)"
-            " VALUES (?, ?, ?, ?)",
-            [(s.email_key, s.candidate_key, s.score, json.dumps(s.evidence)) for s in suggestions])
+            "INSERT INTO merge_suggestions"
+            " (email_key, candidate_key, score, evidence, evidence_message_ids)"
+            " VALUES (?, ?, ?, ?, ?)",
+            [(s.email_key, s.candidate_key, s.score, json.dumps(s.evidence),
+              json.dumps(s.evidence_message_ids)) for s in suggestions])
         if manage_transaction:
             conn.execute("COMMIT")
     except BaseException:

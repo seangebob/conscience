@@ -9,6 +9,7 @@ is readable from the key alone:
 
     tel:+15551234567      a real phone number, E.164
     mailto:a@example.com  an email address / Apple ID
+    user:discord:12345    a service-qualified human username
     shortcode:262966      a 2FA or marketing sender, not a person
     biz:urn:biz:...       Apple Business Chat, or an alphabetic SMS sender
     raw:whatever          unclassifiable; kept verbatim so nothing is lost
@@ -208,6 +209,6 @@ def format_report(report: dict) -> str:
         + (f"unclassified               {report['unknown_handles']:>6,}"
            f"   ({report['unknown_handle_messages']:,} messages,"
            f" {report['unknown_handle_messages_sent_by_me']:,} sent by you)"
-           "\n  -> decide these in overrides.yaml (M2.7); they are excluded from people"
+           "\n  -> decide these in overrides.toml (M2.7); they are excluded from people"
            if report["unknown_handles"] else "unclassified                    0")
     )

@@ -30,6 +30,8 @@ SCHEMA = [
     "DROP VIEW IF EXISTS person_messages",
     "DROP TABLE IF EXISTS person_handles",
     "DROP TABLE IF EXISTS persons",
+    "DROP TABLE IF EXISTS contact_handles",
+    "DROP TABLE IF EXISTS contacts",
     "DROP TABLE IF EXISTS handle_keys",
     "DROP TABLE IF EXISTS ingest_misses",
     "DROP TABLE IF EXISTS handles",
@@ -219,6 +221,8 @@ def _report(dst: sqlite3.Connection, counts: Counter, sources: list[str]) -> dic
         direct=q("SELECT count(*) FROM messages WHERE chat_kind = 'direct'"),
         group=q("SELECT count(*) FROM messages WHERE chat_kind = 'group'"),
         chats=q("SELECT count(*) FROM chats"),
+        handles=q("SELECT count(*) FROM handles"),
+        self_handles=q("SELECT count(*) FROM handles WHERE is_self = 1"),
         text_coverage=round(with_text / textable, 4) if textable else None,
         textable_messages=textable,
         misses={r: n for r, n in dst.execute(

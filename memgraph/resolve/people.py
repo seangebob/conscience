@@ -8,7 +8,7 @@ reports and corrupts every number downstream, so cross-handle merging without
 Contacts evidence is left to M2.6's suggestions and M2.7's overrides.
 
 Three kinds come out of it:
-  person        a human (phone / email keys)
+  person        a human (phone / email / service-qualified username keys)
   organization  short codes, alphabetic SMS senders, Business Chat (M2.5)
   unknown       unclassifiable handles, excluded from relationship stats
 
@@ -264,12 +264,14 @@ def _report(conn: sqlite3.Connection, counts: Counter) -> dict:
         "unknown": q(f"SELECT count(*) FROM persons WHERE kind = '{UNKNOWN}'"),
         "self_handles": q("SELECT count(*) FROM person_handles ph JOIN persons p"
                           " ON p.id = ph.person_id WHERE p.is_self = 1"),
-        "multi_handle_people": counts.get("multi_handle", 0),
+        "multi_handle_people": q(
+            "SELECT count(*) FROM persons p WHERE p.kind = 'person' AND p.is_self = 0"
+            " AND (SELECT count(*) FROM person_handles ph WHERE ph.person_id = p.id) > 1"),
         "messages_attributable": attributable,
         "messages_resolved": resolved,
         "messages_with_people": q(
             f"SELECT count(*) FROM person_messages pm JOIN persons p ON p.id = pm.person_id"
-            f" WHERE p.kind = '{PERSON}'"),
+            f" WHERE p.kind = '{PERSON}' AND p.is_self = 0"),
     }
 
 

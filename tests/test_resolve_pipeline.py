@@ -4,7 +4,7 @@ import pytest
 
 import memgraph.db as db_paths
 import memgraph.resolve.suggest as suggest_step
-from memgraph.__main__ import cmd_resolve
+from memgraph.__main__ import cmd_resolve, main
 from memgraph.db import open_memory
 from memgraph.ingest.pipeline import ingest
 from memgraph.resolve.overrides import OverridesError
@@ -64,3 +64,28 @@ def test_invalid_overrides_preserve_previous_complete_state(tmp_path, monkeypatc
         cmd_resolve("CA")
 
     assert state(memory) == before
+
+
+def test_cli_reports_invalid_overrides_without_traceback(tmp_path, monkeypatch, capsys):
+    data, memory = configure(tmp_path, monkeypatch)
+    assert cmd_resolve("CA") == 0
+    before = state(memory)
+    capsys.readouterr()
+    (data / "overrides.toml").write_text("[[merge]\nkeys = [")
+
+    assert main(["resolve", "--region", "CA"]) == 1
+
+    captured = capsys.readouterr()
+    assert "overrides.toml" in captured.err
+    assert "Traceback" not in captured.err
+    assert state(memory) == before
+
+
+def test_people_before_resolve_points_to_resolve(tmp_path, monkeypatch, capsys):
+    configure(tmp_path, monkeypatch)
+
+    assert main(["people"]) == 1
+
+    captured = capsys.readouterr()
+    assert "python -m memgraph resolve" in captured.err
+    assert "python -m memgraph ingest" not in captured.err

@@ -18,6 +18,7 @@ from datetime import datetime
 
 from memgraph import doctor, netguard
 from memgraph.db import SyncedLocationError
+from memgraph.resolve.overrides import OverridesError
 
 
 def cmd_ingest() -> int:
@@ -83,19 +84,22 @@ def cmd_suggestions(write: bool) -> int:
 
     mem = open_memory(MEMORY_DB)
     rows = mem.execute(
-        "SELECT s.email_key, s.candidate_key, s.score, s.evidence, p.name"
+        "SELECT s.email_key, s.candidate_key, s.score, s.evidence,"
+        " s.evidence_message_ids, p.name"
         " FROM merge_suggestions s"
         " LEFT JOIN person_handles ph ON ph.key = s.candidate_key"
         " LEFT JOIN persons p ON p.id = ph.person_id"
         " ORDER BY s.score DESC, s.email_key").fetchall()
     if not rows:
         print("No merge candidates. Every handle stands on its own.")
-    for email_key, candidate_key, score, evidence, name in rows:
+    for email_key, candidate_key, score, evidence, evidence_message_ids, name in rows:
         print(f"\n  {email_key}\n    might be  {candidate_key}"
               + (f"  ({name})" if name else "  (no name in Contacts)")
               + f"   [score {score}]")
         for line in json.loads(evidence):
             print(f"      - {line}")
+        message_ids = json.loads(evidence_message_ids)
+        print("      - supporting messages: " + ", ".join(map(str, message_ids)))
     print("\nThese are candidates, not conclusions. Confirm one by adding it to")
     print(f"  {OVERRIDES}")
     if write:
@@ -182,11 +186,13 @@ def main(argv=None) -> int:
             return cmd_people(args.n)
         if args.command == "spot-check":
             return cmd_spot_check(args.n, args.seed)
-    except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError) as error:
-        if (args.command in ("spot-check", "resolve", "people", "suggestions")
-                and isinstance(error, sqlite3.OperationalError)
-                and "no such table" in str(error)):
-            detail = "No ingested messages found. Run `uv run python -m memgraph ingest` first."
+    except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
+            OverridesError) as error:
+        if isinstance(error, sqlite3.OperationalError) and "no such table" in str(error):
+            if args.command in ("people", "suggestions"):
+                detail = "No resolved people found. Run `uv run python -m memgraph resolve` first."
+            else:
+                detail = "No ingested messages found. Run `uv run python -m memgraph ingest` first."
         else:
             detail = str(error)
         print(f"memgraph: {detail}", file=sys.stderr)

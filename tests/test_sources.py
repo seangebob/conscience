@@ -64,6 +64,7 @@ def test_two_sources_coexist_without_id_collisions(imessage, tmp_path):
     assert report["sources"] == ["imessage_mac", "whatsapp_export"]
     assert report["messages"] == 4          # 1 iMessage + 3 fake
     assert report["chats"] == 3             # 1 + 2
+    assert report["handles"] == 4           # 1 iMessage + 3 fake/inferred
 
     # Both sources used source_id "1"; the ids we assign must stay distinct.
     ids = {(r["source"], r["source_id"]): r["id"] for r in mem.execute("SELECT * FROM messages")}
@@ -151,16 +152,29 @@ def test_handle_table_without_country_column_still_ingests(tmp_path):
     assert [tuple(r) for r in mem.execute("SELECT raw, region FROM handles")] == [("+15550000001", None)]
 
 
-def test_reingest_invalidates_resolved_handles(imessage, tmp_path):
-    """handle_keys is derived from handles; a rebuild must not leave stale keys."""
+def test_reingest_invalidates_all_m2_tables(imessage, tmp_path):
+    """A rebuild must not leave any stale M2 object pointing at old handles."""
+    from memgraph.resolve.contacts import load_contacts
     from memgraph.resolve.handles import resolve_handles
+    from memgraph.resolve.people import build_people
+    from memgraph.resolve.suggest import suggest_merges
 
     mem = open_memory(tmp_path / "memory.db")
     ingest(imessage, mem)
     resolve_handles(mem)
-    assert mem.execute("SELECT count(*) FROM handle_keys").fetchone()[0] == 1
+    load_contacts(mem, [])
+    build_people(mem)
+    suggest_merges(mem)
+    for name in ("handle_keys", "contacts", "contact_handles", "persons",
+                 "person_handles", "merge_suggestions"):
+        assert mem.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", (name,)
+        ).fetchone()[0] == 1
 
     ingest(FakeSource(), mem)
-    assert mem.execute(
-        "SELECT count(*) FROM sqlite_master WHERE type='table' AND name='handle_keys'"
-    ).fetchone()[0] == 0, "stale keys must be dropped, not left pointing at old handle ids"
+
+    for name in ("handle_keys", "contacts", "contact_handles", "persons",
+                 "person_handles", "merge_suggestions"):
+        assert mem.execute(
+            "SELECT count(*) FROM sqlite_master WHERE type='table' AND name=?", (name,)
+        ).fetchone()[0] == 0, f"stale M2 table survived re-ingest: {name}"
