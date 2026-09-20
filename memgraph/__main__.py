@@ -188,7 +188,8 @@ def main(argv=None) -> int:
             return cmd_spot_check(args.n, args.seed)
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
             OverridesError) as error:
-        if isinstance(error, sqlite3.OperationalError) and "no such table" in str(error):
+        if (isinstance(error, sqlite3.OperationalError)
+                and any(text in str(error) for text in ("no such table", "no such column"))):
             if args.command in ("people", "suggestions"):
                 detail = "No resolved people found. Run `uv run python -m memgraph resolve` first."
             else:

@@ -122,7 +122,7 @@ Measured before M1, as aggregates only. These correct the original plan:
 
 ## M1 — Ingestion
 
-> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 280 repository tests passing. Refactored behind a source interface (schema v4): only `sources/imessage.py` knows about Apple; the measured real-data numbers are unchanged. Follow-up hardening covers multi-chat attribution, marker-decoder strictness, retry-consistent manifest timestamps, source-specific regions, full M2 invalidation, spot-check sampling, and CLI errors. One box left: the timestamp spot-check, which shows message text and so is yours to run: `uv run python -m memgraph spot-check`.
+> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 281 repository tests passing. Refactored behind a source interface (schema v4): only `sources/imessage.py` knows about Apple; the measured real-data numbers are unchanged. Follow-up hardening covers multi-chat attribution, marker-decoder strictness, retry-consistent manifest timestamps, source-specific regions, full M2 invalidation, spot-check sampling, and CLI errors. One box left: the timestamp spot-check, which shows message text and so is yours to run: `uv run python -m memgraph spot-check`.
 
 **Goal:** every message in `chat.db` becomes a row with real text and a real timestamp.
 

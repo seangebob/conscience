@@ -1,5 +1,7 @@
 """The full M2 resolve command replaces all stages atomically."""
 
+import sqlite3
+
 import pytest
 
 import memgraph.db as db_paths
@@ -89,3 +91,15 @@ def test_people_before_resolve_points_to_resolve(tmp_path, monkeypatch, capsys):
     captured = capsys.readouterr()
     assert "python -m memgraph resolve" in captured.err
     assert "python -m memgraph ingest" not in captured.err
+
+
+def test_people_with_stale_m2_schema_points_to_resolve(monkeypatch, capsys):
+    import memgraph.__main__ as cli
+
+    def stale_schema(_n):
+        raise sqlite3.OperationalError("no such column: contacts.kind")
+
+    monkeypatch.setattr(cli, "cmd_people", stale_schema)
+    assert main(["people"]) == 1
+    captured = capsys.readouterr()
+    assert "python -m memgraph resolve" in captured.err
