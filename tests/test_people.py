@@ -5,6 +5,7 @@ import pytest
 from memgraph.db import open_memory
 from memgraph.resolve.contacts import load_contacts
 from memgraph.resolve.handles import resolve_handles
+from memgraph.resolve.overrides import Overrides, OverridesError
 from memgraph.resolve.people import build_people, format_report
 from tests.fixtures.contactsdb import ContactsDB
 
@@ -191,3 +192,48 @@ def test_failure_leaves_previous_people_intact(mem, monkeypatch):
     with pytest.raises(RuntimeError):
         build_people(mem)
     assert people(mem) == before
+
+
+def test_self_status_propagates_to_every_handle_on_contact(mem, tmp_path):
+    book = ContactsDB(tmp_path / "self.abcddb")
+    pk = book.contact("uid-me", first="Me")
+    book.phone(pk, ADA)
+    book.email(pk, "me@example.com")
+    add_handle(mem, ADA, is_self=1)
+
+    report = resolve_all(mem, [book.done()])
+
+    self_rows = mem.execute(
+        "SELECT ph.key FROM person_handles ph JOIN persons p ON p.id = ph.person_id"
+        " WHERE p.is_self = 1 ORDER BY ph.key"
+    ).fetchall()
+    assert [r[0] for r in self_rows] == ["mailto:me@example.com", f"tel:{ADA}"]
+    assert report["people"] == 0
+
+
+@pytest.mark.parametrize("merge", [
+    [f"tel:{ADA}", f"tel:{BOB}"],
+    [f"tel:{BOB}", f"tel:{ADA}"],
+])
+def test_merge_between_self_and_another_person_is_rejected(mem, merge):
+    add_handle(mem, ADA, is_self=1)
+    add_handle(mem, BOB)
+    resolve_all(mem)
+
+    with pytest.raises(OverridesError, match="cannot merge.*own handles"):
+        build_people(mem, Overrides(merges=[merge]))
+
+    assert mem.execute("SELECT count(*) FROM persons").fetchone()[0] == 2
+    assert mem.execute("SELECT count(*) FROM persons WHERE is_self = 1").fetchone()[0] == 1
+
+
+def test_separating_a_self_handle_is_rejected(mem):
+    add_handle(mem, ADA, is_self=1)
+    add_handle(mem, BOB, is_self=1)
+    resolve_all(mem)
+
+    with pytest.raises(OverridesError, match="cannot separate your own handle"):
+        build_people(mem, Overrides(separate=[f"tel:{BOB}"]))
+
+    assert mem.execute("SELECT count(*) FROM persons").fetchone()[0] == 1
+    assert mem.execute("SELECT count(*) FROM persons WHERE is_self = 1").fetchone()[0] == 1

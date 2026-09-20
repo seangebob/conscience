@@ -21,7 +21,7 @@ from collections import Counter
 
 from memgraph.resolve import drop_downstream
 from memgraph.resolve.handles import BUSINESS, EMAIL, PHONE, SHORT_CODE, UNKNOWN
-from memgraph.resolve.overrides import Overrides
+from memgraph.resolve.overrides import Overrides, OverridesError
 
 PERSON, ORGANIZATION = "person", "organization"
 
@@ -64,11 +64,12 @@ def _kind_for(key_kinds: set[str]) -> str:
 
 
 def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
-                     known: set[str]) -> tuple[dict[object, set[str]], dict]:
-    """Merge, separate and rename according to the owner's corrections.
+                     known: set[str], self_keys: set[str]) -> tuple[dict[object, set[str]], dict]:
+    """Merge and separate according to the owner's corrections.
 
-    Keys the data does not contain are reported rather than ignored: a typo in
-    an overrides file would otherwise silently do nothing.
+    Self keys are protected: moving another identity into self hides that
+    person's relationships, while moving a self key out manufactures a second
+    non-self copy of the owner.
     """
     group_of = {key: group for group, keys in groups.items() for key in keys}
     applied = {"merges": 0, "separated": 0, "unknown_keys": sorted(overrides.keys_mentioned() - known)}
@@ -77,6 +78,9 @@ def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
         present = [k for k in merge if k in group_of]
         if len(present) < 2:
             continue
+        source_groups = {group_of[key] for key in present}
+        if "self" in source_groups and source_groups != {"self"}:
+            raise OverridesError("cannot merge another identity with your own handles")
         target = group_of[present[0]]
         for key in present[1:]:
             source_group = group_of[key]
@@ -88,6 +92,8 @@ def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
         applied["merges"] += 1
 
     for key in overrides.separate:
+        if key in self_keys:
+            raise OverridesError(f"cannot separate your own handle: {key}")
         group = group_of.get(key)
         if group is None or len(groups.get(group, ())) <= 1:
             continue
@@ -124,6 +130,13 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None) -
             contact_names[row["contact_id"]] = row["name"]
             key_kinds.setdefault(row["key"], row["kind"])
 
+    # Contacts is strong identity evidence: if any handle on a card is known to
+    # be the owner, every handle on that same card belongs to the self group.
+    self_contact_ids = {contact_of_key[key] for key in self_keys if key in contact_of_key}
+    self_keys |= {
+        key for key, contact_id in contact_of_key.items() if contact_id in self_contact_ids
+    }
+
     # Group keys: one group per contact, one per unmatched key, one for the owner.
     groups: dict[object, set[str]] = {}
     for key in key_kinds:
@@ -134,7 +147,7 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None) -
         else:
             groups.setdefault(("key", key), set()).add(key)
 
-    groups, applied = _apply_overrides(groups, overrides, set(key_kinds))
+    groups, applied = _apply_overrides(groups, overrides, set(key_kinds), self_keys)
 
     counts: Counter = Counter()
     conn.isolation_level = None
@@ -144,7 +157,7 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None) -
         for stmt in SCHEMA:
             conn.execute(stmt)
         for group, keys in groups.items():
-            is_self = group == "self"
+            is_self = bool(keys & self_keys)
             contact_id = group[1] if isinstance(group, tuple) and group[0] == "contact" else None
             # The owner's own card, if Contacts has one, still names the owner.
             if is_self:
