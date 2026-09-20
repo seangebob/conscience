@@ -8,7 +8,7 @@ from memgraph.resolve.contacts import load_contacts
 from memgraph.resolve.handles import resolve_handles
 from memgraph.resolve.overrides import Overrides
 from memgraph.resolve.people import build_people
-from memgraph.resolve.suggest import Profile, _profiles, report, score_pair, suggest_merges
+from memgraph.resolve.suggest import DAY, Profile, _profiles, report, score_pair, suggest_merges
 from memgraph.sources.imessage import IMessageSource, STYLE_DIRECT, STYLE_GROUP
 from tests.fixtures.chatdb import ChatDB, ns
 
@@ -101,11 +101,11 @@ def test_handle_switch_inside_one_group_is_evidence(world):
     """Same chat, but one stops exactly when the other starts."""
     chat = world.group([EMAIL, PHONE, FRIEND_A])
     world.talk(chat, EMAIL, T2023, 30, group=True)
-    world.talk(chat, PHONE, T2023 + 200 * 86_400, 30, group=True)
+    world.talk(chat, PHONE, T2023 + 100 * 86_400, 30, group=True)
 
     suggestions = world.resolve()
     assert len(suggestions) == 1
-    assert any("stopped posting" in e for e in suggestions[0].evidence)
+    assert any("handoff across" in e for e in suggestions[0].evidence)
 
 
 def test_a_gap_too_long_to_be_a_switch_is_not_counted(world):
@@ -248,3 +248,43 @@ def test_email_already_merged_with_phone_is_not_suggested(world):
 
     assert suggestions == []
     assert report(world.mem, suggestions)["unnamed_email_handles"] == 0
+
+
+def test_same_group_handoff_beyond_max_gap_is_not_evidence():
+    email = Profile(1, "mailto:e@example.com", "email", None, messages=10,
+                    first_ts=0, last_ts=10, group_chats={1})
+    phone = Profile(2, "tel:+16135550123", "phone", None, messages=10,
+                    first_ts=200 * DAY, last_ts=200 * DAY + 10, group_chats={1})
+    windows = {(1, 1): (0, 10), (2, 1): (200 * DAY, 200 * DAY + 10)}
+
+    assert score_pair(email, phone, windows) == (0, [])
+
+
+def test_same_group_handoff_score_is_capped_across_chats():
+    email = Profile(1, "mailto:e@example.com", "email", None, messages=10,
+                    first_ts=0, last_ts=10, group_chats={1, 2})
+    phone = Profile(2, "tel:+16135550123", "phone", None, messages=10,
+                    first_ts=10 * DAY, last_ts=10 * DAY + 10, group_chats={1, 2})
+    windows = {
+        (1, 1): (0, 10), (2, 1): (10 * DAY, 10 * DAY + 10),
+        (1, 2): (0, 10), (2, 2): (10 * DAY, 10 * DAY + 10),
+    }
+
+    score, evidence = score_pair(email, phone, windows)
+
+    assert score == 3
+    assert evidence.count(
+        "handoff across 2 shared group chat(s), closest activity 10 days apart"
+    ) == 1
+
+
+def test_missing_group_window_does_not_disqualify_circle_evidence():
+    email = Profile(1, "mailto:e@example.com", "email", None, messages=10,
+                    first_ts=0, last_ts=100, group_chats={1}, circle={2, 3})
+    phone = Profile(2, "tel:+16135550123", "phone", None, messages=10,
+                    first_ts=0, last_ts=100, group_chats={1}, circle={1, 3})
+
+    score, evidence = score_pair(email, phone, {(1, 1): (0, 100)})
+
+    assert score == 2
+    assert any("100%" in item for item in evidence)

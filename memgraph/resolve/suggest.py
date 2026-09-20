@@ -133,20 +133,26 @@ def score_pair(email: Profile, phone: Profile, windows) -> tuple[int, list[str]]
     evidence: list[str] = []
 
     shared = email.group_chats & phone.group_chats
+    handoff_gaps: list[float] = []
     for chat_id in shared:
         a = windows.get((email.person_id, chat_id))
         b = windows.get((phone.person_id, chat_id))
-        if a and b and (a[1] < b[0] or b[1] < a[0]):
-            # Both belonged to this chat, but never posted in the same period:
-            # what a handle switch looks like from inside one group.
-            gap = abs(b[0] - a[1] if a[1] < b[0] else a[0] - b[1]) / DAY
-            score += 2
-            evidence.append(
-                f"in one shared group chat, one stopped posting {gap:.0f} days "
-                "before the other started")
-        else:
+        if not a or not b:
+            # Membership without posting windows cannot prove overlap or a switch.
+            continue
+        if not (a[1] < b[0] or b[1] < a[0]):
             # Active in the same chat at the same time: two different people.
             return 0, ["both active in the same group chat: different people"]
+        gap = abs(b[0] - a[1] if a[1] < b[0] else a[0] - b[1]) / DAY
+        if gap <= HANDOFF_MAX_GAP_DAYS:
+            handoff_gaps.append(gap)
+    if handoff_gaps:
+        # Multiple shared chats support one handle-switch hypothesis; they do
+        # not represent independent evidence and must not stack without bound.
+        score += 2
+        evidence.append(
+            f"handoff across {len(handoff_gaps)} shared group chat(s), "
+            f"closest activity {min(handoff_gaps):.0f} days apart")
 
     email_circle = email.circle - {phone.person_id}
     phone_circle = phone.circle - {email.person_id}
