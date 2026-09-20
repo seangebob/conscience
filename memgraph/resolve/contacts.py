@@ -111,7 +111,8 @@ def read_db(path: Path, region: str | None = None) -> list[Contact]:
         conn.close()
 
 
-def load_contacts(conn: sqlite3.Connection, paths, region: str | None = None) -> dict:
+def load_contacts(conn: sqlite3.Connection, paths, region: str | None = None, *,
+                  manage_transaction: bool = True) -> dict:
     """Rebuild the contacts tables from the snapshot's Contacts databases."""
     merged: dict[str, Contact] = {}
     counts: Counter = Counter()
@@ -130,8 +131,9 @@ def load_contacts(conn: sqlite3.Connection, paths, region: str | None = None) ->
             for identity, raw, label in record.handles.values():
                 existing.add(identity, raw, label)
 
-    conn.isolation_level = None
-    conn.execute("BEGIN IMMEDIATE")
+    if manage_transaction:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
     try:
         drop_downstream(conn, "contacts")
         for stmt in SCHEMA:
@@ -146,9 +148,11 @@ def load_contacts(conn: sqlite3.Connection, paths, region: str | None = None) ->
                 [(cur.lastrowid, identity.key, identity.kind, raw, label)
                  for identity, raw, label in contact.handles.values()])
         report = _report(conn, counts)
-        conn.execute("COMMIT")
+        if manage_transaction:
+            conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        if manage_transaction:
+            conn.execute("ROLLBACK")
         raise
     return report
 

@@ -174,7 +174,8 @@ def score_pair(email: Profile, phone: Profile, windows) -> tuple[int, list[str]]
     return score, evidence
 
 
-def suggest_merges(conn: sqlite3.Connection, min_score: int = MIN_SCORE) -> list[Suggestion]:
+def suggest_merges(conn: sqlite3.Connection, min_score: int = MIN_SCORE, *,
+                   manage_transaction: bool = True) -> list[Suggestion]:
     profiles = _profiles(conn)
     windows = _group_posting_windows(conn)
     emails = [p for p in profiles.values() if p.kind == "email" and p.name is None]
@@ -189,8 +190,9 @@ def suggest_merges(conn: sqlite3.Connection, min_score: int = MIN_SCORE) -> list
                     Suggestion(email.key, phone.key, phone.name, score, evidence))
     suggestions.sort(key=lambda s: (-s.score, s.email_key, s.candidate_key))
 
-    conn.isolation_level = None
-    conn.execute("BEGIN IMMEDIATE")
+    if manage_transaction:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
     try:
         drop_downstream(conn, "suggest")
         for stmt in SCHEMA:
@@ -199,9 +201,11 @@ def suggest_merges(conn: sqlite3.Connection, min_score: int = MIN_SCORE) -> list
             "INSERT INTO merge_suggestions (email_key, candidate_key, score, evidence)"
             " VALUES (?, ?, ?, ?)",
             [(s.email_key, s.candidate_key, s.score, json.dumps(s.evidence)) for s in suggestions])
-        conn.execute("COMMIT")
+        if manage_transaction:
+            conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        if manage_transaction:
+            conn.execute("ROLLBACK")
         raise
     return suggestions
 

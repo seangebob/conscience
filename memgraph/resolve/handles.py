@@ -99,11 +99,13 @@ def dominant_region(conn: sqlite3.Connection) -> str | None:
     return row[0] if row else None
 
 
-def resolve_handles(conn: sqlite3.Connection, default_region: str | None = None) -> dict:
+def resolve_handles(conn: sqlite3.Connection, default_region: str | None = None, *,
+                    manage_transaction: bool = True) -> dict:
     """Rebuild handle_keys from handles. Safe to re-run; no re-ingest needed."""
     fallback = default_region or dominant_region(conn)
-    conn.isolation_level = None
-    conn.execute("BEGIN IMMEDIATE")
+    if manage_transaction:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
     try:
         drop_downstream(conn, "handles")
         for stmt in SCHEMA:
@@ -118,9 +120,11 @@ def resolve_handles(conn: sqlite3.Connection, default_region: str | None = None)
         conn.executemany(
             "INSERT INTO handle_keys (handle_id, key, kind, value) VALUES (?, ?, ?, ?)", rows)
         report = _report(conn, counts, fallback)
-        conn.execute("COMMIT")
+        if manage_transaction:
+            conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        if manage_transaction:
+            conn.execute("ROLLBACK")
         raise
     return report
 

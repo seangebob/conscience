@@ -105,7 +105,8 @@ def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
     return groups, applied
 
 
-def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None) -> dict:
+def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *,
+                 manage_transaction: bool = True) -> dict:
     """Rebuild persons / person_handles from handle_keys, contacts and overrides."""
     overrides = overrides or Overrides()
     conn.row_factory = sqlite3.Row
@@ -150,8 +151,9 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None) -
     groups, applied = _apply_overrides(groups, overrides, set(key_kinds), self_keys)
 
     counts: Counter = Counter()
-    conn.isolation_level = None
-    conn.execute("BEGIN IMMEDIATE")
+    if manage_transaction:
+        conn.isolation_level = None
+        conn.execute("BEGIN IMMEDIATE")
     try:
         drop_downstream(conn, "people")
         for stmt in SCHEMA:
@@ -180,9 +182,11 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None) -
                 counts["multi_handle"] += 1
         report = _report(conn, counts)
         report["overrides_applied"] = applied
-        conn.execute("COMMIT")
+        if manage_transaction:
+            conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        if manage_transaction:
+            conn.execute("ROLLBACK")
         raise
     return report
 

@@ -43,24 +43,34 @@ def cmd_resolve(region: str | None) -> int:
     from memgraph.resolve import overrides as overrides_step
     from memgraph.resolve import suggest as suggest_step
 
+    # Parse owner input before touching the last valid resolved state.
+    corrections = overrides_step.load(OVERRIDES)
     mem = open_memory(MEMORY_DB)
-    handle_report = handles_step.resolve_handles(mem, default_region=region)
-    print(handles_step.format_report(handle_report))
+    mem.isolation_level = None
+    mem.execute("BEGIN IMMEDIATE")
+    try:
+        handle_report = handles_step.resolve_handles(
+            mem, default_region=region, manage_transaction=False)
+        region_used = region or handle_report["region_used"]
+        contact_report = contacts_step.load_contacts(
+            mem, contacts_step.contact_db_paths(CONTACTS_DIR), region_used,
+            manage_transaction=False)
+        people_report = people_step.build_people(
+            mem, corrections, manage_transaction=False)
+        suggestions = suggest_step.suggest_merges(mem, manage_transaction=False)
+        suggestion_report = suggest_step.report(mem, suggestions)
+        mem.execute("COMMIT")
+    except BaseException:
+        mem.execute("ROLLBACK")
+        raise
 
-    region_used = region or handle_report["region_used"]
-    contact_report = contacts_step.load_contacts(
-        mem, contacts_step.contact_db_paths(CONTACTS_DIR), region_used)
+    print(handles_step.format_report(handle_report))
     print()
     print(contacts_step.format_report(contact_report))
-
-    corrections = overrides_step.load(OVERRIDES)
-    people_report = people_step.build_people(mem, corrections)
     print()
     print(people_step.format_report(people_report))
-
-    suggestions = suggest_step.suggest_merges(mem)
     print()
-    print(suggest_step.format_report(suggest_step.report(mem, suggestions)))
+    print(suggest_step.format_report(suggestion_report))
     return 0 if handle_report["classified"] == handle_report["handles"] else 1
 
 
