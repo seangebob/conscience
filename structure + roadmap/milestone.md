@@ -183,13 +183,15 @@ Two consequences the original plan didn't account for:
 | **M2.5** ✅ | Separate non-people | `persons.kind` ∈ person / organization / unknown | **Done.** 36 organizations (33 short codes + 3 business senders) and 1 unclassified handle excluded from relationships; 17,776 messages attributed to real people |
 | **M2.6** ✅ | Merge suggestions (the hard part) | `resolve/suggest.py` → `merge_suggestions`, shown by `memgraph suggestions` | **Done.** Last owner-data measurement: 19 unnamed email handles; 3 had candidates (7 suggestions, best score 5), 16 had none. A shared social circle is required to open a case; same-group handoff evidence is capped and limited to 180 days; overlapping posting windows disqualify; timing alone is never enough. Every stored suggestion carries supporting boundary message IDs for review |
 | **M2.7** ✅ | Overrides | `overrides.toml` beside the data (**TOML, not YAML**: `tomllib` is stdlib, so no dependency and nothing executable). merge / separate / name / kind | **Done.** Applied after automatic resolution; re-running `resolve` rebuilds identities without re-ingesting; keys that match nothing are reported as likely typos, and a misplaced field inside `[[merge]]` is refused rather than silently swallowed (a real TOML trap) |
-| **M2.8** | Verify | owner-run `python -m memgraph people -n 20` (prints names and handles) | **Yours to run.** Check the top 20: one row per human, nobody wrongly merged |
+| **M2.8** ✅ | Verify | `resolve/verify.py` → `memgraph verify` (counts only): 5 invariants + 6 reviews, plus owner-run `memgraph people -n 20` | **Built and passing.** Invariants hold on real data; 3 judgement calls left for you. Identity itself is still yours to confirm |
 
 Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for M2.1. Note that libphonenumber rejects `555` numbers, so test fixtures need real-format numbers.
 
 **M2 notes (built):**
 - Steps build on each other (handle_keys → contacts → persons → suggestions), so re-running an early one invalidates the rest. That order lives once in `resolve/__init__.py`; without it, rebuilding `contacts` fails on the foreign key `persons` holds.
 - Contacts cover 45 of 229 people. The remaining 184 stay anonymous, named by handle — a fact about the data, not a matching failure.
+- Verification splits cleanly: what a machine can settle (mapping, attribution, one self) fails the run; what it cannot (an anonymous person worth naming, a "service" you reply to, two cards for one human) is surfaced as a review pointing at `overrides.toml`. Identity itself no query can settle.
+- A *missing* self person is advisory — a source may simply not report the handles you send from. *Two* self people is a failure: the collapse broke.
 - Merge evidence is genuinely thin: `person_centric_id` is empty, Contacts holds one email, and **0 of 21** email local-parts share a word with any contact name (11 look machine-generated). One email handle carries 3,372 messages and is neither you nor a contact.
 
 **M2.1 notes (built):**
@@ -198,10 +200,13 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - Nothing merged automatically: all 263 raw handles produced distinct keys, confirming Apple had already canonicalized them.
 
 **Done when**
-- [ ] Hand-verify your **top 20 contacts by volume**: each has exactly one `person_id`, and no two people are merged.
-- [ ] A report prints: handles matched, handles anonymous, people with ≥2 handles.
-- [ ] Re-running with a changed `overrides.toml` rebuilds identities without re-ingesting.
-- [ ] No email handle is merged onto a phone handle without recorded evidence and confirmation.
+- [ ] Hand-verify your **top 20 contacts by volume**: each has exactly one `person_id`, and no two people are merged. *(Owner-run: `memgraph people`.)*
+- [x] A report prints: handles matched, handles anonymous, people with ≥2 handles.
+- [x] Re-running with a changed `overrides.toml` rebuilds identities without re-ingesting.
+- [x] No email handle is merged onto a phone handle without recorded evidence and confirmation.
+- [x] `memgraph verify` gates the milestone: invariants fail the run, judgement calls surface as reviews.
+
+**Verification on real data (2026-09-19).** All invariants hold: every handle maps to a person, every person has a handle, 18,020/18,020 messages attributed, exactly one self, every contact handle mapped. Three reviews are open for you: 7 anonymous people with 100+ messages, 1 unclassified handle (4 messages), and **1 name held by two people** — two Contacts cards for one human, mergeable in `overrides.toml`. Coverage: **64% of attributed messages are with named people; your top 20 correspondents account for 92% of all traffic.**
 
 **Gotchas**
 - Multiple AddressBook `Sources/<UUID>/` directories exist (iCloud + local). Read all of them and dedupe by record UID.

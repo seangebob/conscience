@@ -4,6 +4,7 @@ Usage:
   uv run python -m memgraph doctor [--open-settings]
   uv run python -m memgraph ingest                 # M1: snapshot -> memory.db (prints counts only)
   uv run python -m memgraph resolve                # M2: handles -> people (counts only)
+  uv run python -m memgraph verify                 # M2.8: check the resolution (counts only)
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -73,6 +74,14 @@ def cmd_resolve(region: str | None) -> int:
     print()
     print(suggest_step.format_report(suggestion_report))
     return 0 if handle_report["classified"] == handle_report["handles"] else 1
+
+
+def cmd_verify() -> int:
+    from memgraph.db import MEMORY_DB, open_memory
+    from memgraph.resolve.verify import coverage, report, run_checks
+
+    mem = open_memory(MEMORY_DB)
+    return 0 if report(run_checks(mem), coverage(mem)) else 1
 
 
 def cmd_suggestions(write: bool) -> int:
@@ -160,6 +169,7 @@ def main(argv=None) -> int:
     r.add_argument("--region", default=None,
                    help="ISO country for phone numbers written in local form "
                         "(default: the region most handles carry)")
+    sub.add_parser("verify", help="M2.8: check people resolution (counts only)")
     g = sub.add_parser("suggestions", help="merge candidates for handles Contacts cannot link")
     g.add_argument("--write", action="store_true", help="write an overrides template if none exists")
     ppl = sub.add_parser("people", help="who you talk to, most messages first")
@@ -180,6 +190,8 @@ def main(argv=None) -> int:
             return cmd_ingest()
         if args.command == "resolve":
             return cmd_resolve(args.region)
+        if args.command == "verify":
+            return cmd_verify()
         if args.command == "suggestions":
             return cmd_suggestions(args.write)
         if args.command == "people":
@@ -190,7 +202,7 @@ def main(argv=None) -> int:
             OverridesError) as error:
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):
-            if args.command in ("people", "suggestions"):
+            if args.command in ("people", "suggestions", "verify"):
                 detail = "No resolved people found. Run `uv run python -m memgraph resolve` first."
             else:
                 detail = "No ingested messages found. Run `uv run python -m memgraph ingest` first."

@@ -39,6 +39,12 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python -m memgraph people        # who you talk to, most messages first
    ```
    Confirm a merge (or name someone, or mark a handle as a service) in `~/Library/Application Support/memgraph/overrides.toml`, then re-run `resolve`. Nothing is ever merged on a guess.
+
+   Check the result at any time:
+   ```sh
+   uv run python -m memgraph verify
+   ```
+   Invariants (every handle maps to one person, every message attributed, you are one person) fail the run; judgement calls are listed as reviews. Counts only, no names.
 6. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
