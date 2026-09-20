@@ -237,3 +237,22 @@ def test_separating_a_self_handle_is_rejected(mem):
 
     assert mem.execute("SELECT count(*) FROM persons").fetchone()[0] == 1
     assert mem.execute("SELECT count(*) FROM persons WHERE is_self = 1").fetchone()[0] == 1
+
+
+def test_shared_contact_key_is_reported_and_not_assigned_by_row_order(mem, tmp_path):
+    book = ContactsDB(tmp_path / "shared.abcddb")
+    first = book.contact("uid-1", first="Ada")
+    second = book.contact("uid-2", first="Bob")
+    book.phone(first, ADA)
+    book.phone(second, ADA)
+    add_handle(mem, ADA)
+
+    report = resolve_all(mem, [book.done()])
+
+    row = mem.execute(
+        "SELECT p.name, p.contact_id FROM persons p JOIN person_handles ph"
+        " ON ph.person_id = p.id WHERE ph.key = ?", (f"tel:{ADA}",)
+    ).fetchone()
+    assert tuple(row) == (None, None)
+    assert report["shared_contact_keys"] == 1
+    assert "shared Contact keys" in format_report(report)

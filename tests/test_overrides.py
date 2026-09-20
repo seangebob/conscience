@@ -7,6 +7,7 @@ from memgraph.resolve.contacts import load_contacts
 from memgraph.resolve.handles import resolve_handles
 from memgraph.resolve.overrides import Overrides, OverridesError, load, parse
 from memgraph.resolve.people import build_people
+from tests.fixtures.contactsdb import ContactsDB
 
 ADA, BOB, CARL = "+16135550123", "+16135550124", "+16135550125"
 
@@ -138,3 +139,29 @@ def test_rerunning_without_overrides_undoes_them(mem):
     resolve(mem, Overrides(merges=[[f"tel:{ADA}", "mailto:ada@icloud.com"]]))
     resolve(mem)
     assert person_of(mem, f"tel:{ADA}") != person_of(mem, "mailto:ada@icloud.com")
+
+
+@pytest.mark.parametrize("keys", [
+    [f"tel:{ADA}", f"tel:{BOB}"],
+    [f"tel:{BOB}", f"tel:{ADA}"],
+])
+def test_merge_of_named_contacts_is_deterministic_and_reported(mem, tmp_path, keys):
+    book = ContactsDB(tmp_path / "named.abcddb")
+    ada = book.contact("uid-ada", first="Ada")
+    bob = book.contact("uid-bob", first="Bob")
+    book.phone(ada, ADA)
+    book.phone(bob, BOB)
+    resolve_handles(mem, default_region="CA")
+    load_contacts(mem, [book.done()], region="CA")
+
+    report = build_people(mem, Overrides(merges=[keys]))
+
+    row = mem.execute(
+        "SELECT p.name, p.contact_id FROM persons p JOIN person_handles ph"
+        " ON ph.person_id = p.id WHERE ph.key = ?", (f"tel:{ADA}",)
+    ).fetchone()
+    assert tuple(row) == ("Ada", 1)
+    assert report["overrides_applied"]["contact_merges"] == [{
+        "kept_contact_id": 1,
+        "merged_contact_ids": [2],
+    }]

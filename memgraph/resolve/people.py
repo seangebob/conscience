@@ -72,7 +72,19 @@ def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
     non-self copy of the owner.
     """
     group_of = {key: group for group, keys in groups.items() for key in keys}
-    applied = {"merges": 0, "separated": 0, "unknown_keys": sorted(overrides.keys_mentioned() - known)}
+    applied = {
+        "merges": 0,
+        "separated": 0,
+        "unknown_keys": sorted(overrides.keys_mentioned() - known),
+        "contact_merges": [],
+    }
+
+    def target_rank(group):
+        if group == "self":
+            return (0, "")
+        if isinstance(group, tuple) and group[0] == "contact":
+            return (1, f"{group[1]:020d}")
+        return (2, repr(group))
 
     for merge in overrides.merges:
         present = [k for k in merge if k in group_of]
@@ -81,8 +93,17 @@ def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
         source_groups = {group_of[key] for key in present}
         if "self" in source_groups and source_groups != {"self"}:
             raise OverridesError("cannot merge another identity with your own handles")
-        target = group_of[present[0]]
-        for key in present[1:]:
+        target = min(source_groups, key=target_rank)
+        contact_ids = sorted(
+            group[1] for group in source_groups
+            if isinstance(group, tuple) and group[0] == "contact"
+        )
+        if len(contact_ids) > 1:
+            applied["contact_merges"].append({
+                "kept_contact_id": target[1],
+                "merged_contact_ids": [i for i in contact_ids if i != target[1]],
+            })
+        for key in present:
             source_group = group_of[key]
             if source_group == target:
                 continue
@@ -120,16 +141,24 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
         if row["is_self"]:
             self_keys.add(row["key"])
 
-    contact_of_key: dict[str, int] = {}
+    contact_ids_by_key: dict[str, set[int]] = {}
     contact_names: dict[int, str | None] = {}
     if _has_table(conn, "contact_handles"):
         for row in conn.execute(
             "SELECT ch.key, ch.kind, ch.contact_id, c.name FROM contact_handles ch"
             " JOIN contacts c ON c.id = ch.contact_id"
         ):
-            contact_of_key[row["key"]] = row["contact_id"]
+            contact_ids_by_key.setdefault(row["key"], set()).add(row["contact_id"])
             contact_names[row["contact_id"]] = row["name"]
             key_kinds.setdefault(row["key"], row["kind"])
+    shared_contact_keys = {
+        key: contact_ids for key, contact_ids in contact_ids_by_key.items()
+        if len(contact_ids) > 1
+    }
+    contact_of_key = {
+        key: next(iter(contact_ids)) for key, contact_ids in contact_ids_by_key.items()
+        if len(contact_ids) == 1
+    }
 
     # Contacts is strong identity evidence: if any handle on a card is known to
     # be the owner, every handle on that same card belongs to the self group.
@@ -181,6 +210,7 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
             if len(keys) > 1:
                 counts["multi_handle"] += 1
         report = _report(conn, counts)
+        report["shared_contact_keys"] = len(shared_contact_keys)
         report["overrides_applied"] = applied
         if manage_transaction:
             conn.execute("COMMIT")
@@ -231,6 +261,8 @@ def format_report(report: dict) -> str:
         f"   (short codes, business senders — excluded from relationships)\n"
         f"unclassified               {report['unknown']:>6,}\n"
         f"people with >1 handle      {report['multi_handle_people']:>6,}\n"
+        f"shared Contact keys        {report.get('shared_contact_keys', 0):>6,}"
+        "   (left anonymous; one key appears on multiple cards)\n"
         f"your own handles           {report['self_handles']:>6,}\n"
         f"messages attributed        {report['messages_resolved']:>6,} of "
         f"{report['messages_attributable']:,}"
@@ -247,6 +279,9 @@ def _overrides_line(applied: dict | None) -> str:
     if applied["merges"] or applied["separated"]:
         line += (f"\noverrides applied          {applied['merges']} merge(s),"
                  f" {applied['separated']} separation(s)")
+    if applied.get("contact_merges"):
+        line += (f"\n  !! {len(applied['contact_merges'])} override merge(s) joined multiple"
+                 " Contact cards; one Contact name was kept")
     if applied["unknown_keys"]:
         line += (f"\n  !! {len(applied['unknown_keys'])} key(s) in overrides match no handle"
                  " — check for typos")
