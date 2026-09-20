@@ -21,7 +21,7 @@ from collections import Counter
 
 from memgraph.resolve import drop_downstream
 from memgraph.resolve.handles import BUSINESS, EMAIL, PHONE, SHORT_CODE, UNKNOWN
-from memgraph.resolve.overrides import Overrides, OverridesError
+from memgraph.resolve.overrides import Overrides, OverridesError, validate as validate_overrides
 
 PERSON, ORGANIZATION = "person", "organization"
 
@@ -76,6 +76,7 @@ def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
         "merges": 0,
         "separated": 0,
         "unknown_keys": sorted(overrides.keys_mentioned() - known),
+        "incomplete_merges": [],
         "contact_merges": [],
     }
 
@@ -87,12 +88,18 @@ def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
         return (2, repr(group))
 
     for merge in overrides.merges:
+        missing = [key for key in merge if key not in group_of]
+        if missing:
+            applied["incomplete_merges"].append({"keys": list(merge), "missing": missing})
+            continue
         present = [k for k in merge if k in group_of]
         if len(present) < 2:
             continue
         source_groups = {group_of[key] for key in present}
         if "self" in source_groups and source_groups != {"self"}:
             raise OverridesError("cannot merge another identity with your own handles")
+        if len(source_groups) == 1:
+            continue
         target = min(source_groups, key=target_rank)
         contact_ids = sorted(
             group[1] for group in source_groups
@@ -129,7 +136,7 @@ def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
 def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *,
                  manage_transaction: bool = True) -> dict:
     """Rebuild persons / person_handles from handle_keys, contacts and overrides."""
-    overrides = overrides or Overrides()
+    overrides = validate_overrides(overrides or Overrides())
     conn.row_factory = sqlite3.Row
     key_kinds: dict[str, str] = {}
     self_keys: set[str] = set()
@@ -195,9 +202,18 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
                 contact_id = next((contact_of_key[k] for k in keys if k in contact_of_key), None)
             name = contact_names.get(contact_id) if contact_id is not None else None
             kind = _kind_for({key_kinds[k] for k in keys})
-            for key in sorted(keys):          # explicit corrections win
-                name = overrides.names.get(key, name)
-                kind = overrides.kinds.get(key, kind)
+            name_overrides = {overrides.names[key] for key in keys if key in overrides.names}
+            kind_overrides = {overrides.kinds[key] for key in keys if key in overrides.kinds}
+            if len(name_overrides) > 1:
+                raise OverridesError(
+                    f"conflicting name overrides for one person: {', '.join(sorted(keys))}")
+            if len(kind_overrides) > 1:
+                raise OverridesError(
+                    f"conflicting kind overrides for one person: {', '.join(sorted(keys))}")
+            if name_overrides:
+                name = next(iter(name_overrides))
+            if kind_overrides:
+                kind = next(iter(kind_overrides))
             cur = conn.execute(
                 "INSERT INTO persons (name, kind, contact_id, is_self) VALUES (?, ?, ?, ?)",
                 (name, kind, contact_id, int(is_self)))
@@ -282,6 +298,9 @@ def _overrides_line(applied: dict | None) -> str:
     if applied.get("contact_merges"):
         line += (f"\n  !! {len(applied['contact_merges'])} override merge(s) joined multiple"
                  " Contact cards; one Contact name was kept")
+    if applied.get("incomplete_merges"):
+        line += (f"\n  !! {len(applied['incomplete_merges'])} merge(s) skipped because one or"
+                 " more keys match no handle")
     if applied["unknown_keys"]:
         line += (f"\n  !! {len(applied['unknown_keys'])} key(s) in overrides match no handle"
                  " — check for typos")

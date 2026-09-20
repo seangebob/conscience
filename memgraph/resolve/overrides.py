@@ -49,6 +49,27 @@ class Overrides:
                 | set(self.names) | set(self.kinds))
 
 
+def validate(overrides: Overrides, source: str = "overrides") -> Overrides:
+    for keys in overrides.merges:
+        if (not isinstance(keys, list) or not all(isinstance(key, str) for key in keys)
+                or len(set(keys)) < 2):
+            raise OverridesError(f"{source}: merge keys must contain 2+ distinct handle keys")
+    if not isinstance(overrides.separate, list) or not all(
+            isinstance(key, str) for key in overrides.separate):
+        raise OverridesError(f"{source}: `separate` must be a list of handle keys")
+    for key, name in overrides.names.items():
+        if not isinstance(name, str) or not name.strip():
+            raise OverridesError(f"{source}: [name] {key} must be a non-empty string")
+    for key, kind in overrides.kinds.items():
+        if not isinstance(kind, str) or kind not in KINDS:
+            raise OverridesError(
+                f"{source}: kind for {key} must be one of {', '.join(KINDS)}, got {kind!r}")
+    for key in overrides.separate:
+        if any(key in group for group in overrides.merges):
+            raise OverridesError(f"{source}: {key} is both merged and separated")
+    return overrides
+
+
 def load(path: Path | None) -> Overrides:
     """Read an overrides file. A missing file is fine; a broken one is not."""
     if path is None or not Path(path).exists():
@@ -61,9 +82,19 @@ def load(path: Path | None) -> Overrides:
 
 
 def parse(raw: dict, source: str = "overrides") -> Overrides:
-    overrides = Overrides()
+    if not isinstance(raw, dict):
+        raise OverridesError(f"{source}: top level must be a TOML table")
+    unexpected = set(raw) - {"merge", "separate", "name", "kind"}
+    if unexpected:
+        raise OverridesError(
+            f"{source}: unexpected top-level field(s) {', '.join(sorted(unexpected))}")
 
-    for entry in raw.get("merge", []):
+    overrides = Overrides()
+    merge_entries = raw.get("merge", [])
+    if not isinstance(merge_entries, list):
+        raise OverridesError(f"{source}: `merge` must use [[merge]] array tables")
+
+    for entry in merge_entries:
         if not isinstance(entry, dict) or "keys" not in entry:
             raise OverridesError(f"{source}: each [[merge]] needs a `keys` list")
         # In TOML a bare key written under [[merge]] belongs to that entry, so a
@@ -82,6 +113,11 @@ def parse(raw: dict, source: str = "overrides") -> Overrides:
     # form is safe to put anywhere in the file.
     separate = raw.get("separate", [])
     if isinstance(separate, dict):
+        unexpected = set(separate) - {"keys"}
+        if unexpected:
+            raise OverridesError(
+                f"{source}: [separate] has unexpected field(s) "
+                f"{', '.join(sorted(unexpected))}")
         separate = separate.get("keys", [])
     if not isinstance(separate, list) or not all(isinstance(k, str) for k in separate):
         raise OverridesError(f"{source}: `separate` must be a list of handle keys")
@@ -99,10 +135,7 @@ def parse(raw: dict, source: str = "overrides") -> Overrides:
                     f"{source}: kind for {key} must be one of {', '.join(KINDS)}, got {value!r}")
             target[key] = value
 
-    for key in overrides.separate:
-        if any(key in group for group in overrides.merges):
-            raise OverridesError(f"{source}: {key} is both merged and separated")
-    return overrides
+    return validate(overrides, source)
 
 
 TEMPLATE = '''# memgraph overrides — your corrections to automatic handle resolution.

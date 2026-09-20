@@ -49,6 +49,10 @@ keys = ["mailto:shared@example.com"]
     ({"name": ["tel:+1"]}, "table of key = value"),
     ({"kind": {"tel:+1": "friend"}}, "must be one of"),
     ({"merge": [{"keys": ["a", "b"]}], "separate": ["a"]}, "both merged and separated"),
+    ({"names": {"tel:+1": "Ada"}}, "unexpected top-level"),
+    ({"separate": {"keyz": ["tel:+1"]}}, r"\[separate\].*unexpected"),
+    ({"merge": [{"keys": ["tel:+1", "tel:+1"]}]}, "distinct handle keys"),
+    ({"name": {"tel:+1": ""}}, "non-empty string"),
 ])
 def test_malformed_files_are_rejected_not_ignored(raw, message):
     with pytest.raises(OverridesError, match=message):
@@ -165,3 +169,46 @@ def test_merge_of_named_contacts_is_deterministic_and_reported(mem, tmp_path, ke
         "kept_contact_id": 1,
         "merged_contact_ids": [2],
     }]
+
+
+def test_partial_merge_is_skipped_and_reported(mem):
+    email = "mailto:ada@icloud.com"
+    missing = "tel:+19999999999"
+
+    report = resolve(mem, Overrides(merges=[[f"tel:{ADA}", email, missing]]))
+
+    assert person_of(mem, f"tel:{ADA}") != person_of(mem, email)
+    assert report["overrides_applied"]["merges"] == 0
+    assert report["overrides_applied"]["incomplete_merges"] == [{
+        "keys": [f"tel:{ADA}", email, missing],
+        "missing": [missing],
+    }]
+
+
+@pytest.mark.parametrize("overrides, message", [
+    (Overrides(merges=[[f"tel:{ADA}", f"tel:{ADA}"]]), "distinct handle keys"),
+    (Overrides(names={f"tel:{ADA}": ""}), "non-empty string"),
+    (Overrides(kinds={f"tel:{ADA}": "friend"}), "must be one of"),
+])
+def test_direct_overrides_are_validated(mem, overrides, message):
+    resolve_handles(mem, default_region="CA")
+    load_contacts(mem, [], region="CA")
+    with pytest.raises(OverridesError, match=message):
+        build_people(mem, overrides)
+
+
+@pytest.mark.parametrize("field", ["name", "kind"])
+def test_conflicting_overrides_for_one_merged_person_are_rejected(mem, field):
+    phone = f"tel:{ADA}"
+    email = "mailto:ada@icloud.com"
+    values = {phone: "First", email: "Second"}
+    overrides = Overrides(
+        merges=[[phone, email]],
+        names=values if field == "name" else {},
+        kinds={phone: "person", email: "organization"} if field == "kind" else {},
+    )
+
+    resolve_handles(mem, default_region="CA")
+    load_contacts(mem, [], region="CA")
+    with pytest.raises(OverridesError, match=f"conflicting {field} overrides"):
+        build_people(mem, overrides)
