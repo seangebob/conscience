@@ -11,6 +11,8 @@ CREATE TABLE ZABCDPHONENUMBER (Z_PK INTEGER PRIMARY KEY, ZOWNER INTEGER, ZFULLNU
     ZLABEL TEXT, ZCOUNTRYCODE TEXT);
 CREATE TABLE ZABCDEMAILADDRESS (Z_PK INTEGER PRIMARY KEY, ZOWNER INTEGER, ZADDRESS TEXT,
     ZLABEL TEXT);
+CREATE TABLE ZABCDMESSAGINGADDRESS (Z_PK INTEGER PRIMARY KEY, ZOWNER INTEGER, ZADDRESS TEXT,
+    ZLABEL TEXT, ZSERVICE TEXT);
 INSERT INTO Z_PRIMARYKEY VALUES (19, 'ABCDGroup'), (22, 'ABCDContact'), (24, 'ABCDInfo');
 """
 
@@ -42,6 +44,13 @@ class ContactsDB:
         self.conn.execute(
             "INSERT INTO ZABCDEMAILADDRESS (ZOWNER, ZADDRESS, ZLABEL) VALUES (?, ?, ?)",
             (owner, address, label))
+
+    def messaging(self, owner: int, address: str, service: str,
+                  label: str | None = None):
+        self.conn.execute(
+            "INSERT INTO ZABCDMESSAGINGADDRESS (ZOWNER, ZADDRESS, ZLABEL, ZSERVICE)"
+            " VALUES (?, ?, ?, ?)",
+            (owner, address, label, service))
 
     def done(self) -> Path:
         self.conn.commit()

@@ -92,6 +92,7 @@ def test_handles_are_not_merged_without_contact_evidence(mem):
     ("99999999", "unknown"),         # 8 digits: neither dialable nor a short code
     (ADA, "person"),
     ("ada@example.com", "person"),
+    ("discord:ada-123", "person"),
 ])
 def test_kind_classification(mem, raw, kind):
     add_handle(mem, raw)
@@ -256,3 +257,20 @@ def test_shared_contact_key_is_reported_and_not_assigned_by_row_order(mem, tmp_p
     assert tuple(row) == (None, None)
     assert report["shared_contact_keys"] == 1
     assert "shared Contact keys" in format_report(report)
+
+
+def test_organization_contact_with_phone_stays_out_of_people(mem, tmp_path):
+    book = ContactsDB(tmp_path / "organization.abcddb")
+    pk = book.contact("uid-org", organization="Example Company")
+    book.phone(pk, ADA)
+    add_handle(mem, ADA)
+
+    report = resolve_all(mem, [book.done()])
+
+    row = mem.execute(
+        "SELECT p.name, p.kind FROM persons p JOIN person_handles ph"
+        " ON ph.person_id = p.id WHERE ph.key = ?", (f"tel:{ADA}",)
+    ).fetchone()
+    assert tuple(row) == ("Example Company", "organization")
+    assert report["people"] == 0
+    assert report["organizations"] == 1

@@ -20,7 +20,7 @@ import sqlite3
 from collections import Counter
 
 from memgraph.resolve import drop_downstream
-from memgraph.resolve.handles import BUSINESS, EMAIL, PHONE, SHORT_CODE, UNKNOWN
+from memgraph.resolve.handles import BUSINESS, EMAIL, PHONE, SHORT_CODE, UNKNOWN, USERNAME
 from memgraph.resolve.overrides import Overrides, OverridesError, validate as validate_overrides
 
 PERSON, ORGANIZATION = "person", "organization"
@@ -49,7 +49,7 @@ SCHEMA = [
        JOIN person_handles ph ON ph.key = k.key""",
 ]
 
-_KIND_OF_KEY = {PHONE: PERSON, EMAIL: PERSON, SHORT_CODE: ORGANIZATION,
+_KIND_OF_KEY = {PHONE: PERSON, EMAIL: PERSON, USERNAME: PERSON, SHORT_CODE: ORGANIZATION,
                 BUSINESS: ORGANIZATION, UNKNOWN: UNKNOWN}
 
 
@@ -150,13 +150,15 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
 
     contact_ids_by_key: dict[str, set[int]] = {}
     contact_names: dict[int, str | None] = {}
+    contact_kinds: dict[int, str] = {}
     if _has_table(conn, "contact_handles"):
         for row in conn.execute(
-            "SELECT ch.key, ch.kind, ch.contact_id, c.name FROM contact_handles ch"
-            " JOIN contacts c ON c.id = ch.contact_id"
+            "SELECT ch.key, ch.kind, ch.contact_id, c.name, c.kind AS contact_kind"
+            " FROM contact_handles ch JOIN contacts c ON c.id = ch.contact_id"
         ):
             contact_ids_by_key.setdefault(row["key"], set()).add(row["contact_id"])
             contact_names[row["contact_id"]] = row["name"]
+            contact_kinds[row["contact_id"]] = row["contact_kind"]
             key_kinds.setdefault(row["key"], row["kind"])
     shared_contact_keys = {
         key: contact_ids for key, contact_ids in contact_ids_by_key.items()
@@ -202,6 +204,10 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
                 contact_id = next((contact_of_key[k] for k in keys if k in contact_of_key), None)
             name = contact_names.get(contact_id) if contact_id is not None else None
             kind = _kind_for({key_kinds[k] for k in keys})
+            if is_self:
+                kind = PERSON
+            elif contact_id is not None and contact_kinds.get(contact_id) == ORGANIZATION:
+                kind = ORGANIZATION
             name_overrides = {overrides.names[key] for key in keys if key in overrides.names}
             kind_overrides = {overrides.kinds[key] for key in keys if key in overrides.kinds}
             if len(name_overrides) > 1:

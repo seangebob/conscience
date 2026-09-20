@@ -150,3 +150,42 @@ def test_contact_db_paths_finds_only_abcddb(tmp_path):
     (tmp_path / "notes.txt").touch()
     assert [p.name for p in contact_db_paths(tmp_path)] == ["a.abcddb", "b.abcddb"]
     assert contact_db_paths(tmp_path / "missing") == []
+
+
+def test_primary_key_metadata_without_contact_entity_reads_no_groups(tmp_path):
+    path = tmp_path / "groups-only.abcddb"
+    conn = sqlite3.connect(path)
+    conn.executescript("""
+        CREATE TABLE Z_PRIMARYKEY (Z_ENT INTEGER PRIMARY KEY, Z_NAME TEXT);
+        INSERT INTO Z_PRIMARYKEY VALUES (19, 'ABCDGroup');
+        CREATE TABLE ZABCDRECORD (Z_PK INTEGER PRIMARY KEY, Z_ENT INTEGER, ZUNIQUEID TEXT,
+            ZFIRSTNAME TEXT, ZLASTNAME TEXT, ZNICKNAME TEXT, ZORGANIZATION TEXT);
+        INSERT INTO ZABCDRECORD VALUES (1, 19, 'group-1', 'Friends', NULL, NULL, NULL);
+    """)
+    conn.commit()
+    conn.close()
+    assert read_db(path) == []
+
+
+def test_messaging_usernames_keep_their_service_namespace(book):
+    pk = book.contact("uid-1", first="Ada")
+    book.messaging(pk, "AdaUser", "Skype")
+    contact = read_db(book.done())[0]
+    identity = contact.handles["user:skype:adauser"][0]
+    assert identity.kind == "username"
+
+
+def test_messaging_phones_and_emails_remain_globally_meaningful(book):
+    pk = book.contact("uid-1", first="Ada")
+    book.messaging(pk, "+16135550123", "WhatsApp")
+    book.messaging(pk, "ada@example.com", "FaceTime")
+    contact = read_db(book.done())[0]
+    assert set(contact.handles) == {f"tel:{E164}", "mailto:ada@example.com"}
+
+
+def test_organization_only_card_is_classified_as_organization(book):
+    pk = book.contact("uid-org", organization="Example Company")
+    book.phone(pk, E164)
+    contact = read_db(book.done())[0]
+    assert contact.name == "Example Company"
+    assert contact.kind == "organization"

@@ -6,8 +6,8 @@ import pytest
 
 from memgraph.db import open_memory
 from memgraph.resolve.handles import (
-    BUSINESS, EMAIL, PHONE, SHORT_CODE, UNKNOWN, dominant_region, format_report, normalize,
-    resolve_handles,
+    BUSINESS, EMAIL, PHONE, SHORT_CODE, UNKNOWN, USERNAME, dominant_region, format_report,
+    normalize, resolve_handles,
 )
 
 # libphonenumber rejects the usual 555 fakes, so these are real-format numbers.
@@ -27,6 +27,9 @@ E164 = "+16135550123"
     ("+44 20 7946 0958", None, "tel:+442079460958", PHONE),
     # Email / Apple ID
     ("Someone@Example.COM", None, "mailto:someone@example.com", EMAIL),
+    ("mailto:Someone@Example.COM", None, "mailto:someone@example.com", EMAIL),
+    (f"tel:{E164}", None, f"tel:{E164}", PHONE),
+    ("discord:User-123", None, "user:discord:user-123", USERNAME),
     ("  a.b+tag@example.co.uk ", None, "mailto:a.b+tag@example.co.uk", EMAIL),
     # Services, not people
     ("262966", None, "shortcode:262966", SHORT_CODE),
@@ -56,6 +59,7 @@ def test_local_number_needs_a_region():
 
 def test_person_kinds():
     assert normalize(E164, None).is_person and normalize("a@b.co", None).is_person
+    assert normalize("discord:123", None).is_person
     assert not normalize("262966", None).is_person
     assert not normalize("VERIFY", None).is_person
     assert not normalize("99999999", "CA").is_person
@@ -163,3 +167,30 @@ def test_failure_leaves_previous_keys_intact(mem, monkeypatch):
     with pytest.raises(RuntimeError):
         resolve_handles(mem)
     assert keys(mem) == before, "a failed run must not wipe the previous keys"
+
+
+def test_missing_regions_use_the_same_sources_dominant_region(mem):
+    add(mem, "+16135550123", region="CA", source="imessage_mac")
+    add(mem, "+442079460958", region="GB", source="whatsapp_export")
+    add(mem, "(020) 7946 0958", region=None, source="whatsapp_export")
+
+    resolve_handles(mem)
+
+    row = mem.execute(
+        "SELECT k.key FROM handle_keys k JOIN handles h ON h.id = k.handle_id"
+        " WHERE h.source = 'whatsapp_export' AND h.raw = '(020) 7946 0958'"
+    ).fetchone()
+    assert row[0] == "tel:+442079460958"
+
+
+def test_source_without_any_region_does_not_borrow_another_sources_region(mem):
+    add(mem, "+16135550123", region="CA", source="imessage_mac")
+    add(mem, "(020) 7946 0958", region=None, source="signal_export")
+
+    resolve_handles(mem)
+
+    row = mem.execute(
+        "SELECT k.kind FROM handle_keys k JOIN handles h ON h.id = k.handle_id"
+        " WHERE h.source = 'signal_export'"
+    ).fetchone()
+    assert row[0] == UNKNOWN

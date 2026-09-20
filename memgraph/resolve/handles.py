@@ -25,20 +25,23 @@ from dataclasses import dataclass
 from memgraph.resolve import drop_downstream
 import phonenumbers
 
-PHONE, EMAIL, SHORT_CODE, BUSINESS, UNKNOWN = "phone", "email", "short_code", "business", "unknown"
-KINDS = (PHONE, EMAIL, SHORT_CODE, BUSINESS, UNKNOWN)
-PERSON_KINDS = (PHONE, EMAIL)  # the kinds that can belong to a human
+PHONE, EMAIL, USERNAME, SHORT_CODE, BUSINESS, UNKNOWN = (
+    "phone", "email", "username", "short_code", "business", "unknown"
+)
+KINDS = (PHONE, EMAIL, USERNAME, SHORT_CODE, BUSINESS, UNKNOWN)
+PERSON_KINDS = (PHONE, EMAIL, USERNAME)  # kinds that can belong to a human
 
 _EMAIL = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _SHORT_CODE = re.compile(r"^[0-9]{1,6}$")
 _ALPHA_SENDER = re.compile(r"^[A-Za-z][A-Za-z0-9 ._-]{0,31}$")
+_SCHEME_HANDLE = re.compile(r"^([a-z][a-z0-9+.-]*):(.+)$", re.IGNORECASE)
 
 SCHEMA = [
     """CREATE TABLE handle_keys (
         handle_id INTEGER PRIMARY KEY REFERENCES handles(id),
         key       TEXT NOT NULL,
         kind      TEXT NOT NULL CHECK (kind IN
-                  ('phone', 'email', 'short_code', 'business', 'unknown')),
+                  ('phone', 'email', 'username', 'short_code', 'business', 'unknown')),
         value     TEXT NOT NULL      -- the key without its scheme prefix
     )""",
     "CREATE INDEX handle_keys_key ON handle_keys (key)",
@@ -63,9 +66,31 @@ def normalize(raw: str | None, region: str | None = None) -> Identity:
         return Identity("raw:", UNKNOWN, "")
     lowered = text.lower()
 
-    # Apple Business Chat and similar scheme-qualified ids.
+    if lowered.startswith("mailto:"):
+        identity = normalize(text[len("mailto:"):], region)
+        return identity if identity.kind == EMAIL else Identity(f"raw:{lowered}", UNKNOWN, lowered)
+    if lowered.startswith("tel:"):
+        identity = normalize(text[len("tel:"):], region)
+        return identity if identity.kind == PHONE else Identity(f"raw:{lowered}", UNKNOWN, lowered)
+
+    # Apple Business Chat and explicit derived key schemes.
     if lowered.startswith("urn:"):
         return Identity(f"biz:{lowered}", BUSINESS, lowered)
+    if lowered.startswith("biz:"):
+        value = lowered[len("biz:"):]
+        return Identity(f"biz:{value}", BUSINESS, value)
+    if lowered.startswith("shortcode:"):
+        value = lowered[len("shortcode:"):]
+        return (Identity(f"shortcode:{value}", SHORT_CODE, value)
+                if _SHORT_CODE.fullmatch(value)
+                else Identity(f"raw:{lowered}", UNKNOWN, lowered))
+    if lowered.startswith("raw:"):
+        return Identity(lowered, UNKNOWN, lowered[len("raw:"):])
+
+    scheme = _SCHEME_HANDLE.fullmatch(text)
+    if scheme:
+        value = f"{scheme.group(1).lower()}:{scheme.group(2).strip().lower()}"
+        return Identity(f"user:{value}", USERNAME, value)
 
     if "@" in text:
         if _EMAIL.match(lowered):
@@ -92,17 +117,31 @@ def normalize(raw: str | None, region: str | None = None) -> Identity:
 
 
 def dominant_region(conn: sqlite3.Connection) -> str | None:
-    """The region most handles carry, used for the few that carry none."""
+    """The overall dominant region, used for Contacts and display."""
     row = conn.execute(
         "SELECT region FROM handles WHERE region IS NOT NULL AND region != ''"
-        " GROUP BY region ORDER BY count(*) DESC LIMIT 1").fetchone()
+        " GROUP BY region ORDER BY count(*) DESC, region LIMIT 1").fetchone()
     return row[0] if row else None
+
+
+def dominant_regions(conn: sqlite3.Connection) -> dict[str, str]:
+    """Most common non-empty region per source, with deterministic tie-breaking."""
+    rows = conn.execute(
+        "SELECT source, region, count(*) AS n FROM handles"
+        " WHERE region IS NOT NULL AND region != ''"
+        " GROUP BY source, region ORDER BY source, n DESC, region"
+    )
+    result: dict[str, str] = {}
+    for source, region, _ in rows:
+        result.setdefault(source, region)
+    return result
 
 
 def resolve_handles(conn: sqlite3.Connection, default_region: str | None = None, *,
                     manage_transaction: bool = True) -> dict:
     """Rebuild handle_keys from handles. Safe to re-run; no re-ingest needed."""
     fallback = default_region or dominant_region(conn)
+    source_fallbacks = dominant_regions(conn)
     if manage_transaction:
         conn.isolation_level = None
         conn.execute("BEGIN IMMEDIATE")
@@ -112,14 +151,16 @@ def resolve_handles(conn: sqlite3.Connection, default_region: str | None = None,
             conn.execute(stmt)
         counts: Counter = Counter()
         rows = []
-        for handle_id, raw, region in conn.execute(
-                "SELECT id, raw, region FROM handles ORDER BY id"):
-            identity = normalize(raw, region or fallback)
+        for handle_id, source, raw, region in conn.execute(
+                "SELECT id, source, raw, region FROM handles ORDER BY id"):
+            region_hint = region or default_region or source_fallbacks.get(source)
+            identity = normalize(raw, region_hint)
             counts[identity.kind] += 1
             rows.append((handle_id, identity.key, identity.kind, identity.value))
         conn.executemany(
             "INSERT INTO handle_keys (handle_id, key, kind, value) VALUES (?, ?, ?, ?)", rows)
         report = _report(conn, counts, fallback)
+        report["regions_by_source"] = source_fallbacks
         if manage_transaction:
             conn.execute("COMMIT")
     except BaseException:
@@ -138,7 +179,7 @@ def _report(conn: sqlite3.Connection, counts: Counter, region: str | None) -> di
         "by_kind": {kind: counts.get(kind, 0) for kind in KINDS if counts.get(kind)},
         "distinct_keys": q("SELECT count(DISTINCT key) FROM handle_keys"),
         "person_keys": q("SELECT count(DISTINCT key) FROM handle_keys"
-                         " WHERE kind IN ('phone', 'email')"),
+                         " WHERE kind IN ('phone', 'email', 'username')"),
         "keys_shared_by_multiple_handles": q(
             "SELECT count(*) FROM (SELECT key FROM handle_keys GROUP BY key HAVING count(*) > 1)"),
         # Unknown handles are judgement calls, deferred to overrides (M2.7)
