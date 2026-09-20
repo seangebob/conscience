@@ -6,8 +6,9 @@ from memgraph.db import open_memory, open_snapshot
 from memgraph.ingest.pipeline import ingest
 from memgraph.resolve.contacts import load_contacts
 from memgraph.resolve.handles import resolve_handles
+from memgraph.resolve.overrides import Overrides
 from memgraph.resolve.people import build_people
-from memgraph.resolve.suggest import report, suggest_merges
+from memgraph.resolve.suggest import Profile, _profiles, report, score_pair, suggest_merges
 from memgraph.sources.imessage import IMessageSource, STYLE_DIRECT, STYLE_GROUP
 from tests.fixtures.chatdb import ChatDB, ns
 
@@ -53,12 +54,12 @@ class World:
             self.db.message(chat=chat, date=ns(start + i * 3600), handle=self.person(sender),
                             text=f"m{i}", roomname=f"chat{chat}" if group else None)
 
-    def resolve(self):
+    def resolve(self, overrides=None):
         mem = open_memory(self.tmp / "memory.db")
         ingest(IMessageSource(open_snapshot(self.db.done())), mem)
         resolve_handles(mem, default_region="CA")
         load_contacts(mem, [], region="CA")
-        build_people(mem)
+        build_people(mem, overrides)
         self.mem = mem
         return suggest_merges(mem)
 
@@ -189,3 +190,61 @@ def test_rerun_replaces_previous_suggestions(world):
     world.resolve()
     suggest_merges(world.mem)
     assert world.mem.execute("SELECT count(*) FROM merge_suggestions").fetchone()[0] == 1
+
+
+def test_every_unresolved_email_handle_gets_a_profile(world):
+    other_email = "other@icloud.com"
+    old = world.group([EMAIL, other_email, FRIEND_A, FRIEND_B])
+    new = world.group([PHONE, FRIEND_A, FRIEND_B])
+    world.talk(old, EMAIL, T2023, 10, group=True)
+    world.talk(old, other_email, T2023 + 10 * 3600, 10, group=True)
+    world.talk(new, PHONE, T2023 + 30 * 86_400, 20, group=True)
+
+    suggestions = world.resolve(Overrides(merges=[[
+        f"mailto:{EMAIL}", f"mailto:{other_email}",
+    ]]))
+
+    assert {s.email_key for s in suggestions} == {
+        f"mailto:{EMAIL}", f"mailto:{other_email}",
+    }
+    assert report(world.mem, suggestions)["unnamed_email_handles"] == 2
+
+
+def test_organizations_are_excluded_from_social_circles(world):
+    chat = world.group([EMAIL, "VERIFY", FRIEND_A])
+    world.talk(chat, EMAIL, T2023, 10, group=True)
+    world.resolve()
+
+    email = next(p for p in _profiles(world.mem) if p.key == f"mailto:{EMAIL}")
+    kinds = dict(world.mem.execute("SELECT id, kind FROM persons"))
+    assert email.circle
+    assert {kinds[person_id] for person_id in email.circle} == {"person"}
+
+
+def test_candidate_ids_do_not_reduce_social_circle_overlap():
+    email = Profile(
+        1, "mailto:someone@example.com", "email", None,
+        messages=10, first_ts=0, last_ts=100, circle={2, 3},
+    )
+    phone = Profile(
+        2, "tel:+16135550123", "phone", None,
+        messages=10, first_ts=0, last_ts=100, circle={1, 3},
+    )
+
+    score, evidence = score_pair(email, phone, {})
+
+    assert score == 2
+    assert any("same social circle: 100%" in item for item in evidence)
+
+
+def test_email_already_merged_with_phone_is_not_suggested(world):
+    chat = world.group([EMAIL, PHONE, FRIEND_A])
+    world.talk(chat, EMAIL, T2023, 10, group=True)
+    world.talk(chat, PHONE, T2023 + 30 * 86_400, 10, group=True)
+
+    suggestions = world.resolve(Overrides(merges=[[
+        f"mailto:{EMAIL}", f"tel:{PHONE}",
+    ]]))
+
+    assert suggestions == []
+    assert report(world.mem, suggestions)["unnamed_email_handles"] == 0

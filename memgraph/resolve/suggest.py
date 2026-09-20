@@ -61,23 +61,27 @@ SCHEMA = [
 ]
 
 
-def _profiles(conn: sqlite3.Connection) -> dict[int, Profile]:
+def _profiles(conn: sqlite3.Connection) -> list[Profile]:
     conn.row_factory = sqlite3.Row
-    profiles: dict[int, Profile] = {}
+    profiles: list[Profile] = []
+    by_person: dict[int, list[Profile]] = defaultdict(list)
     for row in conn.execute(
         "SELECT ph.key, ph.kind, p.id, p.name FROM person_handles ph"
         " JOIN persons p ON p.id = ph.person_id"
-        " WHERE p.kind = 'person' AND p.is_self = 0"
+        " WHERE p.kind = 'person' AND p.is_self = 0 ORDER BY p.id, ph.key"
     ):
-        profiles[row["id"]] = Profile(row["id"], row["key"], row["kind"], row["name"])
+        profile = Profile(row["id"], row["key"], row["kind"], row["name"])
+        profiles.append(profile)
+        by_person[row["id"]].append(profile)
 
     for row in conn.execute(
         "SELECT person_id, count(*) n, min(ts_unix) first, max(ts_unix) last"
         " FROM person_messages GROUP BY person_id"
     ):
-        if row["person_id"] in profiles:
-            p = profiles[row["person_id"]]
-            p.messages, p.first_ts, p.last_ts = row["n"], row["first"], row["last"]
+        for profile in by_person.get(row["person_id"], ()):
+            profile.messages = row["n"]
+            profile.first_ts = row["first"]
+            profile.last_ts = row["last"]
 
     members: dict[int, set[int]] = defaultdict(set)
     for row in conn.execute(
@@ -86,16 +90,17 @@ def _profiles(conn: sqlite3.Connection) -> dict[int, Profile]:
         " JOIN handles h ON h.source = c.source AND h.raw = cm.handle"
         " JOIN handle_keys k ON k.handle_id = h.id"
         " JOIN person_handles ph ON ph.key = k.key"
-        " WHERE c.kind = 'group'"
+        " JOIN persons p ON p.id = ph.person_id"
+        " WHERE c.kind = 'group' AND p.kind = 'person' AND p.is_self = 0"
     ):
         members[row["chat_id"]].add(row["person_id"])
-        if row["person_id"] in profiles:
-            profiles[row["person_id"]].group_chats.add(row["chat_id"])
+        for profile in by_person.get(row["person_id"], ()):
+            profile.group_chats.add(row["chat_id"])
 
-    for chat_id, people in members.items():
+    for people in members.values():
         for person_id in people:
-            if person_id in profiles:
-                profiles[person_id].circle |= people - {person_id}
+            for profile in by_person.get(person_id, ()):
+                profile.circle |= people - {person_id}
     return profiles
 
 
@@ -143,8 +148,10 @@ def score_pair(email: Profile, phone: Profile, windows) -> tuple[int, list[str]]
             # Active in the same chat at the same time: two different people.
             return 0, ["both active in the same group chat: different people"]
 
-    union = email.circle | phone.circle
-    overlap = len(email.circle & phone.circle) / len(union) if union else 0.0
+    email_circle = email.circle - {phone.person_id}
+    phone_circle = phone.circle - {email.person_id}
+    union = email_circle | phone_circle
+    overlap = len(email_circle & phone_circle) / len(union) if union else 0.0
     if overlap >= 0.5:
         score += 2
         evidence.append(f"same social circle: {overlap:.0%} of group contacts shared")
@@ -178,12 +185,22 @@ def suggest_merges(conn: sqlite3.Connection, min_score: int = MIN_SCORE, *,
                    manage_transaction: bool = True) -> list[Suggestion]:
     profiles = _profiles(conn)
     windows = _group_posting_windows(conn)
-    emails = [p for p in profiles.values() if p.kind == "email" and p.name is None]
-    phones = [p for p in profiles.values() if p.kind == "phone"]
+    phone_by_person: dict[int, Profile] = {}
+    for profile in profiles:
+        if profile.kind == "phone":
+            phone_by_person.setdefault(profile.person_id, profile)
+    people_with_phone = set(phone_by_person)
+    emails = [
+        p for p in profiles
+        if p.kind == "email" and p.name is None and p.person_id not in people_with_phone
+    ]
+    phones = list(phone_by_person.values())
 
     suggestions: list[Suggestion] = []
     for email in emails:
         for phone in phones:
+            if email.person_id == phone.person_id:
+                continue
             score, evidence = score_pair(email, phone, windows)
             if score >= min_score:
                 suggestions.append(
@@ -213,7 +230,10 @@ def suggest_merges(conn: sqlite3.Connection, min_score: int = MIN_SCORE, *,
 def report(conn: sqlite3.Connection, suggestions: list[Suggestion]) -> dict:
     unmatched = conn.execute(
         "SELECT count(*) FROM person_handles ph JOIN persons p ON p.id = ph.person_id"
-        " WHERE ph.kind = 'email' AND p.name IS NULL AND p.is_self = 0").fetchone()[0]
+        " WHERE ph.kind = 'email' AND p.name IS NULL AND p.is_self = 0"
+        " AND NOT EXISTS (SELECT 1 FROM person_handles phone"
+        "                 WHERE phone.person_id = ph.person_id AND phone.kind = 'phone')"
+    ).fetchone()[0]
     return {
         "unnamed_email_handles": unmatched,
         "with_candidates": len({s.email_key for s in suggestions}),
