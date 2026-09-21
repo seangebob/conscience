@@ -123,6 +123,58 @@ def _write_edge(conn: sqlite3.Connection, source: int, target: int, type_: str,
          json.dumps(sample(ids)), len(ids)))
 
 
+def _authors(conn: sqlite3.Connection, self_person: int | None) -> dict[int, int]:
+    """Who wrote each message.
+
+    Not the same question as who a message is *with*, which is what
+    `person_messages` answers: for a message you sent, that view names the
+    recipient. A mention belongs to whoever typed it.
+    """
+    authors = {}
+    for message_id, is_from_me, person_id in conn.execute(
+        "SELECT m.id, m.is_from_me, ph.person_id FROM messages m"
+        " LEFT JOIN handles h ON h.source = m.source AND h.raw = m.sender"
+        " LEFT JOIN handle_keys k ON k.handle_id = h.id"
+        " LEFT JOIN person_handles ph ON ph.key = k.key"
+    ):
+        who = self_person if is_from_me else person_id
+        if who is not None:
+            authors[message_id] = who
+    return authors
+
+
+def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
+                              self_person: int | None) -> tuple[int, int]:
+    """Places people named, and an edge from each person who named one.
+
+    A place nobody in the graph can be shown to have mentioned gets no node:
+    an unreachable node is a claim with no evidence behind it, which is the one
+    thing this schema refuses.
+    """
+    if not conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE name = 'place_mentions'").fetchone():
+        return 0, 0
+    authors = _authors(conn, self_person)
+    by_pair: dict[tuple[str, int], list[tuple[int, int]]] = defaultdict(list)
+    for name, message_id, ts in conn.execute(
+        "SELECT pm.name, pm.message_id, m.ts_unix FROM place_mentions pm"
+        " JOIN place_candidates pc ON pc.name = pm.name AND pc.kept = 1"
+        " JOIN messages m ON m.id = pm.message_id ORDER BY m.ts_unix, m.id"
+    ):
+        person = authors.get(message_id)
+        if person in nodes:
+            by_pair[(name, nodes[person])].append((message_id, ts))
+
+    place_nodes: dict[str, int] = {}
+    for (name, person_node), rows in by_pair.items():
+        if name not in place_nodes:
+            cur = conn.execute(
+                "INSERT INTO nodes (kind, label) VALUES ('place', ?)", (name,))
+            place_nodes[name] = cur.lastrowid
+        _write_edge(conn, person_node, place_nodes[name], "mentions", rows)
+    return len(place_nodes), len(by_pair)
+
+
 def _gaps(conn: sqlite3.Connection, nodes: dict[int, int]) -> int:
     """Where M2 found your side of a relationship missing, say so.
 
@@ -169,6 +221,9 @@ def build_graph(conn: sqlite3.Connection, *, manage_transaction: bool = True) ->
         counts["person_nodes"] = len(nodes)
         counts["messaged"] = _messaged_edges(conn, nodes, self_node)
         counts["co_present"] = _co_present_edges(conn, nodes, self_node)
+        self_person = conn.execute("SELECT id FROM persons WHERE is_self = 1").fetchone()
+        counts["place_nodes"], counts["mentions"] = _place_nodes_and_mentions(
+            conn, nodes, self_person[0] if self_person else None)
         counts["gaps"] = _gaps(conn, nodes)
         report = _report(conn, counts)
         if manage_transaction:
@@ -185,9 +240,13 @@ def _report(conn: sqlite3.Connection, counts: Counter) -> dict:
     return {
         "nodes": q("SELECT count(*) FROM nodes"),
         "person_nodes": counts["person_nodes"],
+        "place_nodes": counts["place_nodes"],
         "edges": q("SELECT count(*) FROM edges"),
         "messaged": counts["messaged"],
         "co_present": counts["co_present"],
+        "mentions": counts["mentions"],
+        "mention_messages": q(
+            "SELECT coalesce(sum(weight), 0) FROM edges WHERE type = 'mentions'"),
         "gaps": counts["gaps"],
         # Only `messaged` weights are message counts that can be added up. A
         # co-presence weight belongs to its pair: the same group message is
@@ -210,12 +269,15 @@ def _report(conn: sqlite3.Connection, counts: Counter) -> dict:
 
 def format_report(report: dict) -> str:
     return "\n".join([
-        f"nodes                      {report['nodes']:>6,}   ({report['person_nodes']:,} people)",
+        f"nodes                      {report['nodes']:>6,}"
+        f"   ({report['person_nodes']:,} people, {report['place_nodes']:,} places)",
         f"edges                      {report['edges']:>6,}",
         f"  messaged                 {report['messaged']:>6,}"
         f"   ({report['direct_messages']:,} direct messages, both directions)",
         f"  co-present               {report['co_present']:>6,}"
         "   (pairs who both posted in one group chat)",
+        f"  mentions                 {report['mentions']:>6,}"
+        f"   ({report['mention_messages']:,} messages naming a place)",
         f"people with an edge        {report['people_with_an_edge']:>6,}",
         f"people with none           {report['isolated_people']:>6,}"
         f"   ({report['silent_people']:,} never wrote or received anything here;"

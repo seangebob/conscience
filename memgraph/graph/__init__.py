@@ -20,7 +20,8 @@ GRAPH_OBJECTS = [
 # `evidence` means nothing once the messages have been renumbered. M1 and M2
 # import this rather than keeping their own copy of the names, because a second
 # copy is how a teardown list goes quietly out of date.
-ALL_OBJECTS = GRAPH_OBJECTS + [("table", "place_candidates")]
+ALL_OBJECTS = GRAPH_OBJECTS + [("table", "place_mentions"),
+                               ("table", "place_candidates")]
 
 
 def drop_graph(conn: sqlite3.Connection) -> None:

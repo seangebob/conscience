@@ -14,7 +14,6 @@ Nothing here prints message text. `memgraph places` does, and it is meant to be
 run by the owner, because judging whether a place is real means reading it.
 """
 
-import json
 import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
@@ -28,7 +27,6 @@ PLACE_LABELS = ("GPE", "LOC", "FAC")
 MIN_MENTIONS = 3        # below this, one typo becomes a place
 MIN_LENGTH = 3          # "NY" survives as a known exception, "hi" must not
 MIN_PLACE_RATE = 0.25   # how often the word is a place, out of every time it is written
-EVIDENCE_SAMPLE = 20
 
 # Two-letter places worth keeping despite MIN_LENGTH. The rules below still
 # apply to them: "us" is on this list and is still thrown out as a pronoun.
@@ -184,7 +182,7 @@ SCHEMA = [
         label        TEXT NOT NULL,      -- the place label it was given most often
         mentions     INTEGER NOT NULL,
         messages     INTEGER NOT NULL,
-        people       INTEGER NOT NULL,   -- how many people mentioned it
+        people       INTEGER NOT NULL,   -- people whose conversations it came up in
         capitalized  INTEGER NOT NULL,   -- mentions written with a capital
         prepositional INTEGER NOT NULL,  -- mentions that read like "in <place>"
         occurrences  INTEGER NOT NULL,   -- times the word is written at all
@@ -192,10 +190,17 @@ SCHEMA = [
         last_ts      INTEGER NOT NULL,
         kept         INTEGER NOT NULL CHECK (kept IN (0, 1)),
         rejected_for TEXT,               -- NULL when kept
-        evidence     TEXT NOT NULL,      -- JSON message ids, sampled
         CHECK ((kept = 1) = (rejected_for IS NULL))
     )""",
     "CREATE INDEX place_candidates_kept ON place_candidates (kept, mentions)",
+    # Which messages named it — all of them, not a sample. M3.3 attributes each
+    # mention to whoever wrote it, and that cannot be done from a sample.
+    """CREATE TABLE place_mentions (
+        name       TEXT NOT NULL REFERENCES place_candidates(name),
+        message_id INTEGER NOT NULL REFERENCES messages(id),
+        PRIMARY KEY (name, message_id)
+    )""",
+    "CREATE INDEX place_mentions_message ON place_mentions (message_id)",
 ]
 
 
@@ -211,8 +216,6 @@ def _rows(conn: sqlite3.Connection):
 def extract_places(conn: sqlite3.Connection, nlp=None, *,
                    manage_transaction: bool = True) -> dict:
     """Rebuild place_candidates from the message text. The slow step in M3."""
-    from memgraph.graph.build import sample
-
     known = contact_names(conn)
     candidates = extract(_rows(conn).fetchall(), nlp=nlp)
     verdicts = {name: rejection(c, known) for name, c in candidates.items()}
@@ -225,6 +228,7 @@ def extract_places(conn: sqlite3.Connection, nlp=None, *,
         conn.isolation_level = None
         conn.execute("BEGIN IMMEDIATE")
     try:
+        conn.execute("DROP TABLE IF EXISTS place_mentions")
         conn.execute("DROP TABLE IF EXISTS place_candidates")
         for stmt in SCHEMA:
             conn.execute(stmt)
@@ -233,11 +237,13 @@ def extract_places(conn: sqlite3.Connection, nlp=None, *,
             conn.execute(
                 "INSERT INTO place_candidates (name, label, mentions, messages, people,"
                 " capitalized, prepositional, occurrences, first_ts, last_ts, kept,"
-                " rejected_for, evidence) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                " rejected_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (c.name, c.label, c.mentions, len(c.messages), len(c.people), c.capitalized,
                  c.prepositional, c.occurrences,
-                 c.first_ts, c.last_ts, int(why is None), why,
-                 json.dumps(sample(sorted(c.messages), EVIDENCE_SAMPLE))))
+                 c.first_ts, c.last_ts, int(why is None), why))
+            conn.executemany(
+                "INSERT INTO place_mentions (name, message_id) VALUES (?, ?)",
+                [(c.name, m) for m in sorted(c.messages)])
         if manage_transaction:
             conn.execute("COMMIT")
     except BaseException:

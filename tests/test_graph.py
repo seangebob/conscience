@@ -214,6 +214,112 @@ def test_you_are_co_present_in_your_own_groups(mem):
     assert {pair["source"], pair["target"]} == {node_of(mem, ME), node_of(mem, ADA)}
 
 
+# --- mentions ------------------------------------------------------------------
+
+def place(conn, name):
+    row = conn.execute("SELECT id FROM nodes WHERE kind = 'place' AND label = ?",
+                       (name,)).fetchone()
+    return row[0] if row else None
+
+
+def extracted(conn, name, message_ids):
+    """Stand in for M3.2's output: a kept place and the messages naming it.
+
+    Written after `resolve`, never before — re-resolving drops extracted places,
+    because they quote message ids and are filtered against contact names.
+    """
+    from memgraph.graph.ner import SCHEMA as PLACE_SCHEMA
+
+    if "place_candidates" not in tables(conn):
+        for stmt in PLACE_SCHEMA:
+            conn.execute(stmt)
+    n = len(message_ids)
+    conn.execute(
+        "INSERT OR IGNORE INTO place_candidates (name, label, mentions, messages, people,"
+        " capitalized, prepositional, occurrences, first_ts, last_ts, kept, rejected_for)"
+        " VALUES (?, 'GPE', ?, ?, 1, ?, ?, 0, ?, ?, 1, NULL)",
+        (name, n, n, n, n, T0, T0 + n * 60))
+    conn.executemany("INSERT OR IGNORE INTO place_mentions (name, message_id) VALUES (?, ?)",
+                     [(name, i) for i in message_ids])
+
+
+def said(conn, raw, n, text="heading to Toronto later", *, from_me=0):
+    return [add_message(conn, sender=None if from_me else raw, counterpart=raw,
+                        from_me=from_me, ts=T0 + i * 60, text=text) for i in range(n)]
+
+
+def test_a_place_someone_named_becomes_a_node_with_an_edge_from_them(mem):
+    add_handle(mem, ADA)
+    ids = said(mem, ADA, 3)
+    resolve(mem)
+    extracted(mem, "toronto", ids)
+    report = build_graph(mem)
+
+    assert report["place_nodes"] == 1 and report["mentions"] == 1
+    edge = edges(mem, "mentions")[0]
+    assert (edge["source"], edge["target"]) == (node_of(mem, ADA), place(mem, "toronto"))
+    assert json.loads(edge["evidence"]) == ids and edge["count"] == 3
+
+
+def test_a_mention_belongs_to_whoever_wrote_it_not_whoever_read_it(mem):
+    """`person_messages` names the recipient of a message you sent. A mention
+    is the writer's, or every place you named becomes one they named."""
+    add_handle(mem, ADA)
+    ids = said(mem, ADA, 3, from_me=1)
+    resolve(mem)
+    extracted(mem, "toronto", ids)
+    build_graph(mem)
+
+    edge = edges(mem, "mentions")[0]
+    assert edge["source"] == node_of(mem, ME), "you wrote it"
+    assert edge["source"] != node_of(mem, ADA)
+
+
+def test_two_people_naming_one_place_share_the_node(mem):
+    add_handle(mem, ADA)
+    add_handle(mem, BOB)
+    ids = said(mem, ADA, 3) + said(mem, BOB, 3)
+    resolve(mem)
+    extracted(mem, "toronto", ids)
+    report = build_graph(mem)
+    assert report["place_nodes"] == 1 and report["mentions"] == 2
+
+
+def test_a_rejected_place_never_reaches_the_graph(mem):
+    add_handle(mem, ADA)
+    ids = said(mem, ADA, 3)
+    resolve(mem)
+    extracted(mem, "toronto", ids)
+    mem.execute("UPDATE place_candidates SET kept = 0, rejected_for = 'too_rare'")
+    assert build_graph(mem)["place_nodes"] == 0
+
+
+def test_every_place_node_is_reachable_from_a_message(mem):
+    """The milestone's bar, enforced by construction: a place nobody in the
+    graph can be shown to have named is a claim with no evidence behind it."""
+    add_handle(mem, ADA)
+    add_handle(mem, "262966")
+    mine = said(mem, ADA, 3)
+    theirs = [add_message(mem, sender="262966", counterpart="262966", ts=T0 + 9000 + i,
+                          text="your parcel reached Ottawa") for i in range(3)]
+    resolve(mem)
+    extracted(mem, "toronto", mine)
+    extracted(mem, "ottawa", theirs)
+    build_graph(mem)
+
+    assert place(mem, "ottawa") is None, "organizations are not in the graph (M2.5)"
+    for node_id, in mem.execute("SELECT id FROM nodes WHERE kind = 'place'"):
+        assert mem.execute("SELECT count(*) FROM edges WHERE target_id = ?",
+                           (node_id,)).fetchone()[0] > 0
+
+
+def test_a_graph_built_before_any_extraction_simply_has_no_places(mem):
+    add_handle(mem, ADA)
+    add_message(mem, sender=ADA, counterpart=ADA)
+    report = build(mem)
+    assert report["place_nodes"] == 0 and report["mentions"] == 0
+
+
 # --- gaps ----------------------------------------------------------------------
 
 def test_a_lost_sent_side_is_recorded_as_a_gap_not_a_missing_edge(mem):

@@ -1,7 +1,5 @@
 """M3.2: most of what a news-trained model finds in text messages is not a place."""
 
-import json
-
 import pytest
 
 from memgraph.graph.ner import (
@@ -192,10 +190,13 @@ def test_evidence_points_back_at_the_messages(nlp, mem):
     ids = [add_message(mem, sender=ADA, counterpart=ADA, ts=T0 + i,
                        text="flying to Vancouver tomorrow") for i in range(3)]
     places(mem, nlp)
-    row = mem.execute("SELECT evidence, kept, messages FROM place_candidates"
+    row = mem.execute("SELECT kept, messages FROM place_candidates"
                       " WHERE name = 'vancouver'").fetchone()
     assert row is not None, "a city named three times should be a candidate"
-    assert json.loads(row[0]) == ids and row[1] == 1 and row[2] == 3
+    assert tuple(row) == (1, 3)
+    named = [r[0] for r in mem.execute(
+        "SELECT message_id FROM place_mentions WHERE name = 'vancouver' ORDER BY message_id")]
+    assert named == ids, "every message, not a sample — M3.3 attributes each one"
 
 
 def test_rejected_candidates_are_kept_with_their_reason(nlp, mem):

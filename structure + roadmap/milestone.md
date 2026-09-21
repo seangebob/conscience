@@ -235,8 +235,8 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 | # | Task | Deliverable | Done when |
 |---|---|---|---|
 | **M3.1** ✅ | Schema + the edges that need no NLP | `graph/schema.py`, `graph/build.py`, `memgraph graph`: `messaged` (direct, directed, evidence-bearing) and `co_present` (shared group chat, undirected) | **Done.** 230 person nodes, 351 edges (157 messaged over 6,053 direct messages, 194 co-present pairs), 14 recorded gaps. Empty evidence, self-edges and a double-stored undirected edge are all refused by CHECK constraints. The 81 people with no edge are 80 who never wrote or received anything here plus one who posted once in a group nobody else posted in |
-| **M3.2** 🟡 | Place extraction | `graph/ner.py` — spaCy `en_core_web_sm`, `GPE`/`LOC`/`FAC`, then seven filters; `place_candidates` keeps the rejects with their reason; `memgraph places` shows them | **Built, precision not yet measured.** 17,348 messages in 20s → 175 raw candidates → **7 kept** (64 mentions across 63 messages). First pass kept 16 and the owner spot-check found names, slang and pronouns among them; three rules were added in response. The bar — **≥70% real locations** — still needs your eyes: `uv run python -m memgraph places` |
-| **M3.3** | Mention edges + the `event` question | `mentions` edges (person → place) with evidence; decide whether `DATE` entities can support event nodes at all | Every place node reachable from ≥1 message; events either built with a measured precision or deferred with the measurement that ruled them out |
+| **M3.2** ✅ | Place extraction | `graph/ner.py` — spaCy `en_core_web_sm`, `GPE`/`LOC`/`FAC`, then seven filters; `place_candidates` keeps the rejects with their reason; `memgraph places` shows them | **Done.** 17,348 messages in 20s → 175 raw candidates → **7 kept**. The first pass kept 16 and the owner spot-check found a first name, a surname read as a country, chat slang and the pronoun "us" among them; three rules closed those holes and the list read clean on re-check (2026-09-20) |
+| **M3.3** ✅ | Mention edges + the `event` question | `mentions` edges (person → place) with evidence; `place_mentions` holds every mention, not a sample | **Done.** 7 place nodes, **32 mention edges over 57 messages**. Every place node is reachable by construction — a place only an organization ever named gets no node, because M2.5 keeps organizations out of the graph. **Events deferred, with the measurement that ruled them out** (below) |
 | **M3.4** | Verify + CLI | `graph/verify.py`, `memgraph graph` (counts only) | Invariants hold on real data; the command prints no message text |
 
 **Constraints inherited from M2** (read before writing `build.py`)
@@ -271,6 +271,20 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
   - a first name never used as a destination → `no_place_context`. This is the rule that separates a name the model misread from an actual country, and it is the single most effective one: 64 candidates.
   - chat slang under three characters → `too_short`, which had already caught it.
 - The cost is recall: 16 → 7. Two more would pass at 2 mentions instead of 3. `memgraph places --rejected` shows every casualty with its reason, so loosening is a one-constant change rather than a rewrite.
+**M3.3 notes (built):**
+- **A mention belongs to whoever wrote it.** `person_messages` answers a different question — for a message you sent it names the *recipient* — so building mentions from it would credit every place you named to the person who read it. Authorship comes from `messages.sender`, with `is_from_me` meaning you.
+- `place_mentions` stores every message naming a place, not a sample. The sample is fine as evidence on an edge; it cannot be used to work out who said what.
+- A place node exists only where some person in the graph can be shown to have named it. 7 of the 64 kept mentions come from organizations, which M2.5 keeps out of the graph, so they produce no node. That makes the milestone's reachability bar structural rather than a thing to check.
+- **`event` nodes are deferred, and here is the measurement.** The corpus has 775 `DATE` entities across 333 distinct strings:
+
+  | | n | share |
+  |---|---|---|
+  | relative words only ("tomorrow", "the weekend") | 468 | 60% |
+  | names a month or a year | 183 | 24% |
+  | has a number but no month or year | 124 | 16% |
+
+  Three fifths carry no calendar anchor, and the anchored ones still name a *time*, not a happening. An event node built from these would assert that something occurred while citing only a date — the exact shape of claim this project refuses. `nodes.kind` still permits `event`, so the decision is reversible without a migration; the work belongs with narration in M6, where a claim carries its citations.
+
 - **The graph must not outlive what it was built from.** M3.1 shipped without a teardown order and broke both steps below it: `nodes.person_id` is a foreign key into `persons`, so `memgraph resolve` and `memgraph ingest` each failed outright with `FOREIGN KEY constraint failed` on any database that had a graph. M1 and M2 now drop the graph first, importing the list from `memgraph.graph` rather than keeping a second copy of the names.
 - Extracted places go with it. They quote message ids — which `ingest` hands out afresh — and they are filtered against your contact names, which `resolve` rebuilds. Keeping them would mean evidence pointing at whichever message inherited the number.
 - `ORG` is deliberately not a place label: it catches every brand and app people mention. The price is real — "Union Station" comes back `ORG`, not `FAC` — and it is still the cheaper mistake.
