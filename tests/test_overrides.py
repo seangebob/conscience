@@ -7,7 +7,7 @@ from memgraph.resolve.handles import resolve_handles
 from memgraph.resolve.overrides import Overrides, OverridesError, load, parse
 from memgraph.resolve.people import build_people
 from tests.fixtures.contactsdb import ContactsDB
-from tests.fixtures.memdb import add_handle, memory_db
+from tests.fixtures.memdb import add_handle, add_message, memory_db
 
 ADA, BOB, CARL = "+16135550123", "+16135550124", "+16135550125"
 
@@ -129,6 +129,39 @@ def test_name_and_kind_overrides(mem):
 def test_typos_are_reported_not_silently_ignored(mem):
     report = resolve(mem, Overrides(names={"tel:+15550000000": "Nobody"}))
     assert report["overrides_applied"]["unknown_keys"] == ["tel:+15550000000"]
+
+
+def m1_state(conn):
+    """Everything M1 owns, as one comparable value."""
+    conn.row_factory = None
+    return {table: conn.execute(f"SELECT * FROM {table}").fetchall()
+            for table in ("chats", "chat_members", "handles", "messages",
+                          "ingest_misses", "ingest_runs")}
+
+
+def test_changed_overrides_rebuild_identities_without_re_ingesting(mem):
+    """Correcting who someone is must never mean reading chat.db again.
+
+    Re-ingestion is the expensive, fragile half of the pipeline and it needs a
+    snapshot present; identity corrections are meant to be cheap enough to
+    iterate on.
+    """
+    add_message(mem, sender=ADA, counterpart=ADA)
+    mem.execute("INSERT INTO ingest_runs (run_at, sources, report)"
+                " VALUES ('2026-01-01T00:00:00Z', 'imessage_mac', '{}')")
+    before = m1_state(mem)   # M1 exactly as ingest left it, before any resolve
+
+    resolve(mem)
+    assert m1_state(mem) == before, "resolve rewrote something only ingest may own"
+    apart = person_of(mem, f"tel:{ADA}") != person_of(mem, "mailto:ada@icloud.com")
+
+    resolve(mem, Overrides(merges=[[f"tel:{ADA}", "mailto:ada@icloud.com"]]))
+    assert apart and person_of(mem, f"tel:{ADA}") == person_of(mem, "mailto:ada@icloud.com")
+    assert m1_state(mem) == before, "resolve rewrote something only ingest may own"
+
+    resolve(mem, Overrides(separate=[f"tel:{ADA}"]))
+    assert person_of(mem, f"tel:{ADA}") != person_of(mem, "mailto:ada@icloud.com")
+    assert m1_state(mem) == before
 
 
 def test_rerunning_without_overrides_undoes_them(mem):

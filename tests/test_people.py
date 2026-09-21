@@ -242,11 +242,21 @@ def test_everyone_gets_a_reciprocity_row(mem):
             == mem.execute("SELECT count(*) FROM persons").fetchone()[0])
 
 
-def test_report_reads_sensibly(mem):
+def test_report_names_the_three_numbers_that_judge_the_resolution(mem):
+    """Handles matched to a name, handles left anonymous, people with 2+ handles.
+
+    Without the third, a wrong merge is invisible: it shows up as one person
+    where there were two, and nothing else in the report moves.
+    """
     add_handle(mem, ADA)
+    add_handle(mem, BOB)
     add_handle(mem, "262966")
-    text = format_report(resolve_all(mem))
-    assert "people" in text and "organizations" in text
+    report = resolve_all(mem)
+    text = format_report(report)
+    assert (report["named"], report["anonymous"]) == (0, 2)
+    assert report["multi_handle_people"] == 0
+    assert "2 anonymous" in text
+    assert "people with >1 handle" in text and "organizations" in text
 
 
 def test_rerun_rebuilds_without_duplicates(mem):

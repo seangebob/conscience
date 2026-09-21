@@ -204,10 +204,10 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - Nothing merged automatically: all 263 raw handles produced distinct keys, confirming Apple had already canonicalized them.
 
 **Done when**
-- [ ] Hand-verify your **top 20 contacts by volume**: each has exactly one `person_id`, and no two people are merged. *(Owner-run: `memgraph people`.)*
-- [x] A report prints: handles matched, handles anonymous, people with ≥2 handles.
-- [x] Re-running with a changed `overrides.toml` rebuilds identities without re-ingesting.
-- [x] No email handle is merged onto a phone handle without recorded evidence and confirmation.
+- [~] Hand-verify your **top 20 contacts by volume**: each has exactly one `person_id`, and no two people are merged. **Structure verified 2026-09-20:** all 20 hold exactly one handle, so none is a merge; no person carries handles from two Contacts cards, and no card is split across two people. 13 are named, 7 anonymous. *The remaining half — whether each person is the human you think — is yours: `uv run python -m memgraph people`.*
+- [x] A report prints: handles matched, handles anonymous, people with ≥2 handles. 45 named / 184 anonymous / 0 with more than one handle. The third number is the one that catches a wrong merge: a bad merge shows up as one person where there were two, and nothing else in the report moves.
+- [x] Re-running with a changed `overrides.toml` rebuilds identities without re-ingesting. Proven by test: M1's six tables are compared against their state before the first resolve, and a merge, a separate and a plain re-run all leave them untouched.
+- [x] No email handle is merged onto a phone handle without recorded evidence and confirmation. Exactly one person mixes the two: **you**, from the handles the source itself flags as yours. 7 suggestions are stored and none is applied.
 - [x] `memgraph verify` gates the milestone: invariants fail the run, judgement calls surface as reviews.
 
 **Verification on real data (2026-09-19).** All invariants hold: every handle maps to a person, every person has a handle, 18,020/18,020 messages attributed, exactly one self, every contact handle mapped. Three reviews are open for you: 7 anonymous people with 100+ messages, 1 unclassified handle (4 messages), and **1 name held by two people** — two Contacts cards for one human, mergeable in `overrides.toml`. Coverage: **64% of attributed messages are with named people; your top 20 correspondents account for 92% of all traffic.**
