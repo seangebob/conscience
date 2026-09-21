@@ -2,12 +2,12 @@
 
 import pytest
 
-from memgraph.db import open_memory
 from memgraph.resolve.contacts import load_contacts
 from memgraph.resolve.handles import resolve_handles
 from memgraph.resolve.overrides import Overrides, OverridesError, load, parse
 from memgraph.resolve.people import build_people
 from tests.fixtures.contactsdb import ContactsDB
+from tests.fixtures.memdb import add_handle, memory_db
 
 ADA, BOB, CARL = "+16135550123", "+16135550124", "+16135550125"
 
@@ -70,17 +70,9 @@ def test_broken_toml_names_the_file(tmp_path):
 
 @pytest.fixture
 def mem(tmp_path):
-    conn = open_memory(tmp_path / "memory.db")
-    conn.executescript("""
-        CREATE TABLE handles (id INTEGER PRIMARY KEY, source TEXT, raw TEXT, region TEXT,
-            transport TEXT, is_self INTEGER NOT NULL DEFAULT 0, UNIQUE (source, raw));
-        CREATE TABLE messages (id INTEGER PRIMARY KEY, source TEXT NOT NULL, sender TEXT,
-            counterpart TEXT, chat_kind TEXT DEFAULT 'direct', is_from_me INTEGER DEFAULT 0,
-            ts_unix INTEGER DEFAULT 0);
-    """)
+    conn = memory_db(tmp_path / "memory.db")
     for raw in (ADA, BOB, CARL, "ada@icloud.com", "99999999"):
-        conn.execute("INSERT INTO handles (source, raw, region) VALUES ('imessage_mac', ?, 'CA')",
-                     (raw,))
+        add_handle(conn, raw)
     return conn
 
 

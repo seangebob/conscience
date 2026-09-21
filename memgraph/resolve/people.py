@@ -40,14 +40,85 @@ SCHEMA = [
     )""",
     "CREATE INDEX person_handles_person ON person_handles (person_id)",
     # Which person each message is with: the counterpart in a direct chat, the
-    # sender in a group. Messages you sent to a group have neither, by design.
+    # sender in a group. A message you sent to a group has neither, because it
+    # was addressed to no one in particular — so this view holds no sent group
+    # messages at all. Counting `sum(is_from_me)` here therefore reads as "never
+    # replied" for anyone you only talk to in groups. `person_reciprocity` below
+    # is the surface to use for that question.
     """CREATE VIEW person_messages AS
        SELECT ph.person_id, m.id AS message_id, m.chat_kind, m.is_from_me, m.ts_unix
        FROM messages m
        JOIN handles h ON h.source = m.source AND h.raw = coalesce(m.counterpart, m.sender)
        JOIN handle_keys k ON k.handle_id = h.id
        JOIN person_handles ph ON ph.key = k.key""",
+    # Who talks to whom, counted so that the direction actually means something.
+    #
+    # Only a direct chat has one recipient, so only direct messages carry a
+    # reciprocal relationship; group traffic is co-presence and is counted
+    # apart. `group_broadcast` attributes each group message you sent to every
+    # member of that chat, which is why it must never be added to the direct
+    # counts: one message becomes eight.
+    #
+    # `sent_unattributed` is the honest caveat. Some messages you sent have no
+    # recipient recorded in the source at all, so they are missing from
+    # `direct_sent` for whoever they were meant for. This counts the ones sent
+    # within a day of a direct message with this person: an upper bound on what
+    # could be missing, not an attribution. The same lost message is counted for
+    # everyone it might have belonged to, deliberately.
+    """CREATE TABLE person_reciprocity (
+        person_id         INTEGER PRIMARY KEY REFERENCES persons(id),
+        direct_received   INTEGER NOT NULL,
+        direct_sent       INTEGER NOT NULL,
+        group_authored    INTEGER NOT NULL,   -- group messages they wrote
+        group_broadcast   INTEGER NOT NULL,   -- yours to a group they are in
+        sent_unattributed INTEGER NOT NULL,   -- yours that lost their recipient
+        -- 0 means the sent side cannot be trusted: nothing recorded, and lost
+        -- messages nearby that could have been theirs. Nothing downstream may
+        -- call such a relationship one-way. The raw counts are above for
+        -- anyone wanting a stricter test than this floor.
+        sent_complete     INTEGER GENERATED ALWAYS AS
+                          (CASE WHEN direct_sent = 0 AND sent_unattributed > 0
+                                THEN 0 ELSE 1 END) VIRTUAL
+    )""",
 ]
+
+# A day either side: close enough to be part of the same conversation.
+UNATTRIBUTED_WINDOW = 86_400
+
+RECIPROCITY = f"""
+INSERT INTO person_reciprocity
+       (person_id, direct_received, direct_sent, group_authored,
+        group_broadcast, sent_unattributed)
+WITH direct AS (
+  SELECT person_id, sum(1 - is_from_me) AS received, sum(is_from_me) AS sent
+    FROM person_messages WHERE chat_kind = 'direct' GROUP BY person_id),
+grp AS (
+  SELECT person_id, count(*) AS authored FROM person_messages
+   WHERE chat_kind = 'group' AND is_from_me = 0 GROUP BY person_id),
+broadcast AS (
+  SELECT ph.person_id, count(DISTINCT m.id) AS n
+    FROM messages m
+    JOIN chat_members cm ON cm.chat_id = m.chat_id
+    JOIN handles h ON h.source = m.source AND h.raw = cm.handle
+    JOIN handle_keys k ON k.handle_id = h.id
+    JOIN person_handles ph ON ph.key = k.key
+   WHERE m.chat_kind = 'group' AND m.is_from_me = 1 GROUP BY ph.person_id),
+orphan AS (
+  SELECT m.id, m.ts_unix FROM messages m JOIN ingest_misses im
+    ON im.message_id = m.id AND im.reason = 'unknown_recipient'),
+nearby AS (
+  SELECT pm.person_id, count(DISTINCT o.id) AS n
+    FROM person_messages pm JOIN orphan o
+      ON pm.chat_kind = 'direct' AND abs(o.ts_unix - pm.ts_unix) <= {UNATTRIBUTED_WINDOW}
+   GROUP BY pm.person_id)
+SELECT p.id, coalesce(d.received, 0), coalesce(d.sent, 0), coalesce(g.authored, 0),
+       coalesce(b.n, 0), coalesce(nb.n, 0)
+  FROM persons p
+  LEFT JOIN direct d ON d.person_id = p.id
+  LEFT JOIN grp g ON g.person_id = p.id
+  LEFT JOIN broadcast b ON b.person_id = p.id
+  LEFT JOIN nearby nb ON nb.person_id = p.id
+"""
 
 _KIND_OF_KEY = {PHONE: PERSON, EMAIL: PERSON, USERNAME: PERSON, SHORT_CODE: ORGANIZATION,
                 BUSINESS: ORGANIZATION, UNKNOWN: UNKNOWN}
@@ -231,6 +302,7 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
                 counts["named"] += 1
             if len(keys) > 1:
                 counts["multi_handle"] += 1
+        conn.execute(RECIPROCITY)
         report = _report(conn, counts)
         report["shared_contact_keys"] = len(shared_contact_keys)
         report["overrides_applied"] = applied

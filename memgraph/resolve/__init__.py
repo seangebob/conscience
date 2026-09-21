@@ -10,6 +10,7 @@ import sqlite3
 # Children first: dropping a table requires dropping whatever references it.
 M2_OBJECTS = [
     ("table", "merge_suggestions"),
+    ("table", "person_reciprocity"),
     ("view", "person_messages"),
     ("table", "person_handles"),
     ("table", "persons"),
@@ -18,13 +19,23 @@ M2_OBJECTS = [
     ("table", "handle_keys"),
 ]
 
-# What each step invalidates, itself included.
-DOWNSTREAM = {
-    "handles": M2_OBJECTS,
-    "contacts": M2_OBJECTS[:6],
-    "people": M2_OBJECTS[:4],
-    "suggest": M2_OBJECTS[:1],
+# The last object each step builds. Everything before it in M2_OBJECTS was
+# derived from it and cannot outlive it.
+BUILDS = {
+    "handles": "handle_keys",
+    "contacts": "contacts",
+    "people": "persons",
+    "suggest": "merge_suggestions",
 }
+
+
+def downstream_of(step: str) -> list[tuple[str, str]]:
+    """Every object invalidated by re-running this step, its own output last."""
+    names = [name for _, name in M2_OBJECTS]
+    return M2_OBJECTS[:names.index(BUILDS[step]) + 1]
+
+
+DOWNSTREAM = {step: downstream_of(step) for step in BUILDS}
 
 
 def drop_downstream(conn: sqlite3.Connection, step: str) -> None:

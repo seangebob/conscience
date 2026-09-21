@@ -180,12 +180,12 @@ Two consequences the original plan didn't account for:
 |---|---|---|---|
 | **M2.1** ✅ | Normalize + classify handles | `resolve/handles.py`; every raw handle → `(key, kind)`, kind ∈ phone, email, username, short_code, business, unknown. Keys are scheme-prefixed (`tel:`, `mailto:`, `user:`, `shortcode:`, `biz:`, `raw:`) so kinds can never collide | **Done 2026-09-19.** 263/263 classified: 206 phone, 20 email, 33 short_code, 3 business, 1 unknown. Region comes from each source's own country hints (`handle.country` is **CA** here), with deterministic per-source fallback; all 5 Contacts formats covered by tests |
 | **M2.2** ✅ | Read Contacts | `resolve/contacts.py` → `contacts`, `contact_handles` | **Done.** 47 contacts (46 + 1), all named, 45 with a handle; 44 phone + 1 email, all normalized. Only `ABCDContact` rows count — the raw table also holds a group, a container and a metadata row. Numbers go through M2.1, so `(613) 555-0123` in Contacts meets `+16135550123` in messages |
-| **M2.3** ✅ | Build people | `persons`, `person_handles`, and a `person_messages` view (counterpart in a direct chat, sender in a group) | **Done.** 229 people (45 named, 184 anonymous); every key belongs to exactly one person; **100% of attributable messages** (18,020) resolve to someone |
+| **M2.3** ✅ | Build people | `persons`, `person_handles`, a `person_messages` view (counterpart in a direct chat, sender in a group) and `person_reciprocity` (direct traffic each way, group traffic apart, and what the source lost) | **Done.** 229 people (45 named, 184 anonymous); every key belongs to exactly one person; **100% of attributable messages** (18,020) resolve to someone |
 | **M2.4** ✅ | Identify *me* | sources report `self_handles`; M1 stores `handles.is_self` | **Done.** 3 own handles (2 numbers + an Apple ID) collapse into one self person, excluded from the people you talk to. Apple's `tel:`/`E:` prefixes are stripped by the source |
 | **M2.5** ✅ | Separate non-people | `persons.kind` ∈ person / organization / unknown | **Done.** 36 organizations (33 short codes + 3 business senders) and 1 unclassified handle excluded from relationships; 17,776 messages attributed to real people |
 | **M2.6** ✅ | Merge suggestions (the hard part) | `resolve/suggest.py` → `merge_suggestions`, shown by `memgraph suggestions` | **Done.** Last owner-data measurement: 19 unnamed email handles; 3 had candidates (7 suggestions, best score 5), 16 had none. A shared social circle is required to open a case; same-group handoff evidence is capped and limited to 180 days; overlapping posting windows disqualify; timing alone is never enough. Every stored suggestion carries supporting boundary message IDs for review |
 | **M2.7** ✅ | Overrides | `overrides.toml` beside the data (**TOML, not YAML**: `tomllib` is stdlib, so no dependency and nothing executable). merge / separate / name / kind | **Done.** Applied after automatic resolution; re-running `resolve` rebuilds identities without re-ingesting; keys that match nothing are reported as likely typos, and a misplaced field inside `[[merge]]` is refused rather than silently swallowed (a real TOML trap) |
-| **M2.8** ✅ | Verify | `resolve/verify.py` → `memgraph verify` (counts only): 5 invariants + 6 reviews, plus owner-run `memgraph people -n 20` | **Built and passing.** Invariants hold on real data; 3 judgement calls left for you. Identity itself is still yours to confirm |
+| **M2.8** ✅ | Verify | `resolve/verify.py` → `memgraph verify` (counts only): 6 invariants + 7 reviews, plus owner-run `memgraph people -n 20` | **Built and passing.** Invariants hold on real data; 3 judgement calls left for you. Identity itself is still yours to confirm |
 
 Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for M2.1. Note that libphonenumber rejects `555` numbers, so test fixtures need real-format numbers.
 
@@ -193,6 +193,8 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - Steps build on each other (handle_keys → contacts → persons → suggestions), so re-running an early one invalidates the rest. That order lives once in `resolve/__init__.py`; without it, rebuilding `contacts` fails on the foreign key `persons` holds.
 - Contacts cover 45 of 229 people. The remaining 184 stay anonymous, named by handle — a fact about the data, not a matching failure.
 - Verification splits cleanly: what a machine can settle (mapping, attribution, one self) fails the run; what it cannot (an anonymous person worth naming, a "service" you reply to, two cards for one human) is surfaced as a review pointing at `overrides.toml`. Identity itself no query can settle.
+- **Direction is only meaningful in a direct chat.** `person_messages` holds no group messages you sent, because such a message was addressed to nobody in particular — so `sum(is_from_me)` over that view reads "never replied" for anyone you only see in groups. On real data that view holds 11,723 group messages received against 0 sent. `person_reciprocity` is the surface for the question: direct counts each way, `group_broadcast` (your group messages attributed to every member, so never comparable with the direct counts), and `sent_unattributed`.
+- **142 messages you sent have no recipient in the source at all** — direct chats Apple never linked to a chat row. They cannot be recovered: timing gives only 25 unambiguous candidates at ±2 minutes, and fewer as the window widens. Instead, `person_reciprocity.sent_complete` is 0 wherever nothing was recorded back *and* lost messages sit within a day of the conversation. 4 people are in that state. Nothing downstream may call those relationships one-way.
 - A *missing* self person is advisory — a source may simply not report the handles you send from. *Two* self people is a failure: the collapse broke.
 - Merge evidence is genuinely thin: `person_centric_id` is empty, Contacts holds one email, and **0 of 21** email local-parts share a word with any contact name (11 look machine-generated). One email handle carries 3,372 messages and is neither you nor a contact.
 
@@ -232,6 +234,12 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - [ ] Every edge row has a non-empty `evidence_message_ids`. Enforce it with a CHECK constraint, not a convention.
 - [ ] Places appearing fewer than N times are filtered (tune N by eyeballing — chat text produces a lot of junk entities).
 - [ ] Spot-check 20 extracted places: **≥70% are real locations.** Below that, tighten with a gazetteer rather than trusting the model.
+
+**Constraints inherited from M2** (read before writing `build.py`)
+- Edge weight must come from `person_reciprocity`, not from counting `person_messages`. Mixing `group_broadcast` into a direct count multiplies one message by the size of the chat.
+- Co-presence in a group is a different edge type from a two-way conversation. Do not let the first stand in for the second.
+- Where `sent_complete = 0`, the edge may carry volume but must not carry direction.
+- Row order is not chronological: `ROWID` order in the source is insertion order. Always `ORDER BY ts_unix`.
 
 **Gotchas**
 - spaCy is trained on news, not lowercase texting. Precision will disappoint. Filter aggressively; you need *enough* structure to hang narrative on, not a perfect knowledge graph.

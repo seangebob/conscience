@@ -14,6 +14,7 @@ import sqlite3
 from dataclasses import dataclass
 
 HIGH_VOLUME = 100          # an anonymous person worth naming
+ONE_WAY_VOLUME = 20        # below this, a lopsided count says nothing
 REPLIES_TO_A_SERVICE = 5   # a "service" you answer this often is probably a person
 
 
@@ -54,6 +55,16 @@ def check_messages_resolved(conn) -> Finding:
     return Finding("messages attributed to someone", resolved == attributable,
                    f"{resolved:,} of {attributable:,}",
                    "A message whose handle resolves to nobody would vanish from every stat")
+
+
+def check_reciprocity_matches_messages(conn) -> Finding:
+    """The direct counts must add up to the direct messages they came from."""
+    counted = _q(conn, "SELECT coalesce(sum(direct_received + direct_sent), 0)"
+                       " FROM person_reciprocity")
+    actual = _q(conn, "SELECT count(*) FROM person_messages WHERE chat_kind = 'direct'")
+    return Finding("reciprocity counts the real messages", counted == actual,
+                   f"{counted:,} of {actual:,} direct messages counted",
+                   "Re-run `memgraph resolve`: relationship direction is computed from these")
 
 
 def check_single_self(conn) -> Finding:
@@ -129,6 +140,19 @@ def review_duplicate_names(conn) -> Finding:
                    advisory=True)
 
 
+def review_one_way_relationships(conn) -> Finding:
+    """People who look one-way only because your half of it was never recorded."""
+    n = _q(conn, f"""SELECT count(*) FROM person_reciprocity pr
+        JOIN persons p ON p.id = pr.person_id
+        WHERE p.kind = 'person' AND p.is_self = 0 AND pr.sent_complete = 0
+          AND pr.direct_received >= {ONE_WAY_VOLUME}""")
+    return Finding("relationships missing your side", n == 0,
+                   f"{n} person(s) who wrote {ONE_WAY_VOLUME}+ times with no reply recorded",
+                   "The source lost the recipient on some messages you sent, so these may "
+                   "not be one-way at all — nothing downstream may call them that",
+                   advisory=True)
+
+
 def review_merged_overlap(conn) -> Finding:
     """A merged person whose handles were both busy in the same week is worth a look."""
     # Each message is attributed to the handle it actually came from — joining
@@ -149,9 +173,10 @@ def review_merged_overlap(conn) -> Finding:
 
 
 INVARIANTS = [check_one_person_per_key, check_no_empty_people, check_messages_resolved,
-              check_single_self, check_contacts_used]
+              check_reciprocity_matches_messages, check_single_self, check_contacts_used]
 REVIEWS = [check_self_not_a_correspondent, review_anonymous_volume, review_chatty_organizations,
-           review_unknown_with_traffic, review_duplicate_names, review_merged_overlap]
+           review_unknown_with_traffic, review_duplicate_names, review_merged_overlap,
+           review_one_way_relationships]
 
 
 def run_checks(conn: sqlite3.Connection) -> list[Finding]:

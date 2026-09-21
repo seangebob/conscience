@@ -2,13 +2,13 @@
 
 import pytest
 
-from memgraph.db import open_memory
 from memgraph.resolve import verify
 from memgraph.resolve.contacts import load_contacts
 from memgraph.resolve.handles import resolve_handles
 from memgraph.resolve.overrides import Overrides
 from memgraph.resolve.people import build_people
 from tests.fixtures.contactsdb import ContactsDB
+from tests.fixtures.memdb import T0, add_chat, add_handle, add_lost_sent, add_message, memory_db
 
 ADA, BOB = "+16135550123", "+16135550124"
 SHORTCODE = "262966"
@@ -16,29 +16,19 @@ SHORTCODE = "262966"
 
 @pytest.fixture
 def mem(tmp_path):
-    conn = open_memory(tmp_path / "memory.db")
-    conn.executescript("""
-        CREATE TABLE handles (id INTEGER PRIMARY KEY, source TEXT, raw TEXT, region TEXT,
-            transport TEXT, is_self INTEGER NOT NULL DEFAULT 0, UNIQUE (source, raw));
-        CREATE TABLE messages (id INTEGER PRIMARY KEY, source TEXT NOT NULL, sender TEXT,
-            counterpart TEXT, chat_kind TEXT DEFAULT 'direct', is_from_me INTEGER DEFAULT 0,
-            ts_unix INTEGER DEFAULT 1700000000);
-    """)
-    return conn
+    return memory_db(tmp_path / "memory.db")
 
 
 def handle(conn, raw, *, is_self=0):
-    conn.execute("INSERT INTO handles (source, raw, region, is_self)"
-                 " VALUES ('imessage_mac', ?, 'CA', ?)", (raw, is_self))
+    add_handle(conn, raw, is_self=is_self)
 
 
-def talk(conn, raw, count, *, from_me=0, chat_kind="direct", week=0):
+def talk(conn, raw, count, *, from_me=0, chat_kind="direct", week=0, chat_id=None):
     for i in range(count):
-        conn.execute(
-            "INSERT INTO messages (source, sender, counterpart, chat_kind, is_from_me, ts_unix)"
-            " VALUES ('imessage_mac', ?, ?, ?, ?, ?)",
-            (None if from_me else raw, raw if chat_kind == "direct" else None,
-             chat_kind, from_me, 1_700_000_000 + week * 604_800 + i))
+        add_message(conn, sender=None if from_me else raw,
+                    counterpart=raw if chat_kind == "direct" else None,
+                    chat_kind=chat_kind, from_me=from_me, chat_id=chat_id,
+                    ts=T0 + week * 604_800 + i)
 
 
 def resolve(conn, contacts=(), overrides=None):
@@ -153,6 +143,45 @@ def test_merging_the_duplicate_clears_the_flag(mem, tmp_path):
     handle(mem, BOB)
     resolve(mem, [book.done()], Overrides(merges=[[f"tel:{ADA}", f"tel:{BOB}"]]))
     assert findings(mem)["one name, two people"].ok
+
+
+def test_a_relationship_missing_your_side_is_flagged(mem):
+    """They wrote plenty, your replies lost their recipient: shape unknown."""
+    handle(mem, ADA)
+    talk(mem, ADA, 25)
+    add_lost_sent(mem, ts=T0 + 5)
+    resolve(mem)
+    flagged = findings(mem)["relationships missing your side"]
+    assert not flagged.ok and flagged.advisory
+    assert "1 person" in flagged.detail
+
+
+def test_a_conversation_you_answered_is_not_flagged(mem):
+    handle(mem, ADA)
+    talk(mem, ADA, 25)
+    talk(mem, ADA, 5, from_me=1)
+    add_lost_sent(mem, ts=T0 + 5)
+    resolve(mem)
+    assert findings(mem)["relationships missing your side"].ok
+
+
+def test_someone_who_barely_wrote_is_not_flagged(mem):
+    """A lopsided handful of messages is not evidence of anything."""
+    handle(mem, ADA)
+    talk(mem, ADA, 3)
+    add_lost_sent(mem, ts=T0 + 5)
+    resolve(mem)
+    assert findings(mem)["relationships missing your side"].ok
+
+
+def test_miscounted_reciprocity_fails_the_invariant(mem):
+    handle(mem, ADA)
+    talk(mem, ADA, 4)
+    resolve(mem)
+    assert findings(mem)["reciprocity counts the real messages"].ok
+    mem.execute("UPDATE person_reciprocity SET direct_received = direct_received + 1")
+    broken = findings(mem)["reciprocity counts the real messages"]
+    assert not broken.ok and not broken.advisory
 
 
 def test_merged_handles_busy_in_the_same_week_are_flagged(mem):

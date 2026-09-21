@@ -2,12 +2,14 @@
 
 import pytest
 
-from memgraph.db import open_memory
 from memgraph.resolve.contacts import load_contacts
 from memgraph.resolve.handles import resolve_handles
 from memgraph.resolve.overrides import Overrides, OverridesError
 from memgraph.resolve.people import build_people, format_report
 from tests.fixtures.contactsdb import ContactsDB
+from tests.fixtures.memdb import (
+    T0, add_chat, add_handle, add_lost_sent, add_message, memory_db,
+)
 
 ADA, BOB = "+16135550123", "+16135550124"
 
@@ -15,26 +17,7 @@ ADA, BOB = "+16135550123", "+16135550124"
 @pytest.fixture
 def mem(tmp_path):
     """memory.db with M1's tables, ready for handles to be added."""
-    conn = open_memory(tmp_path / "memory.db")
-    conn.executescript("""
-        CREATE TABLE handles (id INTEGER PRIMARY KEY, source TEXT, raw TEXT, region TEXT,
-            transport TEXT, is_self INTEGER NOT NULL DEFAULT 0, UNIQUE (source, raw));
-        CREATE TABLE messages (id INTEGER PRIMARY KEY, source TEXT NOT NULL, sender TEXT,
-            counterpart TEXT, chat_kind TEXT DEFAULT 'direct', is_from_me INTEGER DEFAULT 0,
-            ts_unix INTEGER DEFAULT 0);
-    """)
-    return conn
-
-
-def add_handle(conn, raw, *, region="CA", is_self=0, source="imessage_mac"):
-    conn.execute("INSERT INTO handles (source, raw, region, is_self) VALUES (?, ?, ?, ?)",
-                 (source, raw, region, is_self))
-
-
-def add_message(conn, *, sender=None, counterpart=None, chat_kind="direct", from_me=0,
-                source="imessage_mac"):
-    conn.execute("INSERT INTO messages (source, sender, counterpart, chat_kind, is_from_me)"
-                 " VALUES (?, ?, ?, ?, ?)", (source, sender, counterpart, chat_kind, from_me))
+    return memory_db(tmp_path / "memory.db")
 
 
 def people(conn):
@@ -168,6 +151,95 @@ def test_person_messages_view_attributes_direct_and_group_messages(mem):
     assert counts == {f"tel:{ADA}": 2, f"tel:{BOB}": 1}
     assert report["messages_attributable"] == 3, "your own group messages name nobody"
     assert report["messages_resolved"] == 3
+
+
+def reciprocity(conn, key):
+    conn.row_factory = None
+    row = conn.execute(
+        "SELECT direct_received, direct_sent, group_authored, group_broadcast,"
+        " sent_unattributed, sent_complete FROM person_reciprocity pr"
+        " JOIN person_handles ph ON ph.person_id = pr.person_id WHERE ph.key = ?", (key,)
+    ).fetchone()
+    return dict(zip(("received", "sent", "authored", "broadcast", "lost", "complete"), row))
+
+
+def test_group_messages_you_sent_are_counted_for_every_member(mem):
+    """person_messages cannot hold them — they were addressed to no one."""
+    add_handle(mem, ADA)
+    add_handle(mem, BOB)
+    chat = add_chat(mem, [ADA, BOB])
+    add_message(mem, chat_kind="group", chat_id=chat, from_me=1)
+    add_message(mem, chat_kind="group", chat_id=chat, from_me=1)
+    add_message(mem, sender=ADA, chat_kind="group", chat_id=chat)
+    resolve_all(mem)
+
+    assert mem.execute("SELECT count(*) FROM person_messages"
+                       " WHERE chat_kind = 'group' AND is_from_me = 1").fetchone()[0] == 0
+    ada, bob = reciprocity(mem, f"tel:{ADA}"), reciprocity(mem, f"tel:{BOB}")
+    assert (ada["broadcast"], bob["broadcast"]) == (2, 2), "one message, both members"
+    assert (ada["authored"], bob["authored"]) == (1, 0)
+    assert (ada["sent"], ada["received"]) == (0, 0), "group traffic is not a direct reply"
+
+
+def test_group_silence_is_not_a_one_way_relationship(mem):
+    """Nothing direct passed either way, so there is no direction to report."""
+    add_handle(mem, ADA)
+    chat = add_chat(mem, [ADA])
+    for _ in range(30):
+        add_message(mem, sender=ADA, chat_kind="group", chat_id=chat)
+    resolve_all(mem)
+    assert reciprocity(mem, f"tel:{ADA}") == {
+        "received": 0, "sent": 0, "authored": 30, "broadcast": 0, "lost": 0, "complete": 1}
+
+
+def test_a_lost_recipient_makes_the_sent_side_untrustworthy(mem):
+    """They wrote, nothing is recorded back, and replies were lost nearby."""
+    add_handle(mem, ADA)
+    for i in range(25):
+        add_message(mem, sender=ADA, counterpart=ADA, ts=T0 + i * 60)
+    add_lost_sent(mem, ts=T0 + 30)
+    resolve_all(mem)
+    ada = reciprocity(mem, f"tel:{ADA}")
+    assert (ada["received"], ada["sent"], ada["lost"]) == (25, 0, 1)
+    assert ada["complete"] == 0, "may not be called one-way"
+
+
+def test_replies_of_your_own_keep_the_sent_side_trustworthy(mem):
+    add_handle(mem, ADA)
+    add_message(mem, sender=ADA, counterpart=ADA, ts=T0)
+    add_message(mem, counterpart=ADA, from_me=1, ts=T0 + 60)
+    add_lost_sent(mem, ts=T0 + 120)
+    resolve_all(mem)
+    ada = reciprocity(mem, f"tel:{ADA}")
+    assert (ada["sent"], ada["lost"], ada["complete"]) == (1, 1, 1)
+
+
+def test_a_lost_message_far_from_the_conversation_is_not_charged_to_it(mem):
+    add_handle(mem, ADA)
+    add_message(mem, sender=ADA, counterpart=ADA, ts=T0)
+    add_lost_sent(mem, ts=T0 + 3 * 86_400)
+    resolve_all(mem)
+    assert reciprocity(mem, f"tel:{ADA}")["lost"] == 0
+
+
+def test_one_lost_message_is_charged_to_everyone_it_could_belong_to(mem):
+    """Deliberate: we do not know whose it was, so no one is cleared by it."""
+    add_handle(mem, ADA)
+    add_handle(mem, BOB)
+    add_message(mem, sender=ADA, counterpart=ADA, ts=T0)
+    add_message(mem, sender=BOB, counterpart=BOB, ts=T0 + 60)
+    add_lost_sent(mem, ts=T0 + 120)
+    resolve_all(mem)
+    assert reciprocity(mem, f"tel:{ADA}")["lost"] == 1
+    assert reciprocity(mem, f"tel:{BOB}")["lost"] == 1
+
+
+def test_everyone_gets_a_reciprocity_row(mem):
+    add_handle(mem, ADA)
+    add_handle(mem, "262966")
+    resolve_all(mem)
+    assert (mem.execute("SELECT count(*) FROM person_reciprocity").fetchone()[0]
+            == mem.execute("SELECT count(*) FROM persons").fetchone()[0])
 
 
 def test_report_reads_sensibly(mem):

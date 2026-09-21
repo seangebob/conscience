@@ -20,13 +20,14 @@ from memgraph.sources.base import Source
 # Bump whenever the tables below change shape. memory.db is entirely derived,
 # so an older layout is dropped and rebuilt rather than migrated.
 SCHEMA_VERSION = 4
-DERIVED_TABLES = ("merge_suggestions", "person_handles", "persons", "contact_handles",
-                  "contacts", "handle_keys",
+DERIVED_TABLES = ("merge_suggestions", "person_reciprocity", "person_handles", "persons",
+                  "contact_handles", "contacts", "handle_keys",
                   "ingest_misses", "messages", "chat_members", "chats", "handles", "ingest_runs")
 
 SCHEMA = [
     # M2's tables are derived from handles, so they cannot outlive a re-ingest.
     "DROP TABLE IF EXISTS merge_suggestions",
+    "DROP TABLE IF EXISTS person_reciprocity",
     "DROP VIEW IF EXISTS person_messages",
     "DROP TABLE IF EXISTS person_handles",
     "DROP TABLE IF EXISTS persons",
