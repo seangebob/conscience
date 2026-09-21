@@ -119,9 +119,11 @@ def cmd_places(n: int, rejected: bool) -> int:
         print(f"{name[:28]:<28} {label:<5} {mentions:>5} {messages:>5} {people:>4}  "
               f"{day(first)}..{day(last)}{note}")
     kept = mem.execute("SELECT count(*) FROM place_candidates WHERE kept = 1").fetchone()[0]
-    print(f"\n{kept} place(s) kept, at {MIN_MENTIONS}+ mentions and at least one capital.")
+    print(f"\n{kept} place(s) kept: {MIN_MENTIONS}+ mentions, written with a capital at least"
+          " once, used at least once as somewhere you go, not a name in your contacts,"
+          " and not an ordinary word.")
     print("Is each one a real location? The bar for M3.2 is 70%. "
-          "Add --rejected to see what the filter threw away.")
+          "Add --rejected to see what the filter threw away, and why.")
     return 0
 
 

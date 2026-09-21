@@ -235,7 +235,7 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 | # | Task | Deliverable | Done when |
 |---|---|---|---|
 | **M3.1** ✅ | Schema + the edges that need no NLP | `graph/schema.py`, `graph/build.py`, `memgraph graph`: `messaged` (direct, directed, evidence-bearing) and `co_present` (shared group chat, undirected) | **Done.** 230 person nodes, 351 edges (157 messaged over 6,053 direct messages, 194 co-present pairs), 14 recorded gaps. Empty evidence, self-edges and a double-stored undirected edge are all refused by CHECK constraints. The 81 people with no edge are 80 who never wrote or received anything here plus one who posted once in a group nobody else posted in |
-| **M3.2** 🟡 | Place extraction | `graph/ner.py` — spaCy `en_core_web_sm`, `GPE`/`LOC`/`FAC`, a frequency floor and a capitalisation test; `place_candidates` keeps the rejects with their reason; `memgraph places` shows them | **Built, precision not yet measured.** 17,348 messages in 20s → 175 raw candidates → **16 kept** (102 mentions across 100 messages). The bar — **≥70% real locations** — needs your eyes: `uv run python -m memgraph places`. Below that, tighten with a gazetteer rather than trusting the model |
+| **M3.2** 🟡 | Place extraction | `graph/ner.py` — spaCy `en_core_web_sm`, `GPE`/`LOC`/`FAC`, then seven filters; `place_candidates` keeps the rejects with their reason; `memgraph places` shows them | **Built, precision not yet measured.** 17,348 messages in 20s → 175 raw candidates → **7 kept** (64 mentions across 63 messages). First pass kept 16 and the owner spot-check found names, slang and pronouns among them; three rules were added in response. The bar — **≥70% real locations** — still needs your eyes: `uv run python -m memgraph places` |
 | **M3.3** | Mention edges + the `event` question | `mentions` edges (person → place) with evidence; decide whether `DATE` entities can support event nodes at all | Every place node reachable from ≥1 message; events either built with a measured precision or deferred with the measurement that ruled them out |
 | **M3.4** | Verify + CLI | `graph/verify.py`, `memgraph graph` (counts only) | Invariants hold on real data; the command prints no message text |
 
@@ -253,20 +253,25 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 
 **M3.2 notes (built):**
 - The model is a pinned dependency (`en_core_web_sm` as a wheel URL), not a `spacy download`. A fresh clone gets it from the lockfile, and the pipeline never reaches for it at runtime — verified loading under the network guard.
-- **The filtering is the work, not the extraction.** Of 175 raw candidates, 159 are dropped: 82 mentioned fewer than 3 times, 57 never written with a capital, 10 too short, 6 that the model calls a person more often than a place, 4 ambiguous. Rejects are kept in `place_candidates` with their reason, because a filter you cannot inspect is a filter you cannot tune.
-- Threshold sensitivity, so the choice is reversible rather than a matter of taste:
+- **The filtering is the work, not the extraction.** 175 raw candidates, 168 dropped:
 
-  | min mentions | capital required | places kept | mentions |
-  |---|---|---|---|
-  | 1 | yes | 98 | 197 |
-  | 2 | yes | 29 | 128 |
-  | **3** | **yes** | **16** | **102** |
-  | 5 | yes | 7 | 73 |
-  | 3 | no | 20 | 144 |
+  | dropped for | n | what it catches |
+  |---|---|---|
+  | `no_place_context` | 64 | never once written as somewhere you go ("in X", "at X") |
+  | `never_capitalized` | 52 | the signal the model itself leans on hardest |
+  | `common_word` | 22 | a stop word, or a word written far more often than it is a place |
+  | `too_rare` | 15 | fewer than 3 mentions |
+  | `too_short` | 10 | under 3 characters and not a known abbreviation |
+  | `a_contact_name` | 4 | a word from a name in your own address book |
+  | `ambiguous` | 1 | more non-place labels than place labels |
 
-  Set to precision first (3 + capital). `memgraph places --rejected` shows what that cost.
+- **The first pass kept 16, and reading them was the only way to find out it was wrong.** The spot-check turned up a first name, a surname the model read as a country, a piece of chat slang and the pronoun "us". Each had slipped a different hole, and each is now closed by its own rule:
+  - a name in Contacts → `a_contact_name`. The model has no idea who you know; your address book does.
+  - "us", written 112 times and called a country 6 of them → `common_word`. The corpus catches what a stop list misses.
+  - a first name never used as a destination → `no_place_context`. This is the rule that separates a name the model misread from an actual country, and it is the single most effective one: 64 candidates.
+  - chat slang under three characters → `too_short`, which had already caught it.
+- The cost is recall: 16 → 7. Two more would pass at 2 mentions instead of 3. `memgraph places --rejected` shows every casualty with its reason, so loosening is a one-constant change rather than a rewrite.
 - `ORG` is deliberately not a place label: it catches every brand and app people mention. The price is real — "Union Station" comes back `ORG`, not `FAC` — and it is still the cheaper mistake.
-- Capitalisation survives lowercase texting better than expected: the model still finds `toronto` in "lets meet at union station in toronto tomorrow", though it loses the station.
 
 **Gotchas**
 - spaCy is trained on news, not lowercase texting. Precision will disappoint. Filter aggressively; you need *enough* structure to hang narrative on, not a perfect knowledge graph.

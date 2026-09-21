@@ -5,7 +5,8 @@ import json
 import pytest
 
 from memgraph.graph.ner import (
-    MIN_MENTIONS, Candidate, extract, extract_places, load_model, normalize, rejection,
+    MIN_MENTIONS, Candidate, contact_names, extract, extract_places, load_model,
+    normalize, rejection,
 )
 from memgraph.resolve.contacts import load_contacts
 from memgraph.resolve.handles import resolve_handles
@@ -36,11 +37,15 @@ def places(conn, nlp):
     return extract_places(conn, nlp=nlp)
 
 
-def candidate(name, *, mentions=MIN_MENTIONS, capitalized=1, person=0, other=0):
+def candidate(name, *, mentions=MIN_MENTIONS, capitalized=1, person=0, other=0,
+              prepositional=1, occurrences=0):
+    """A candidate that would survive, so each test breaks exactly one thing."""
     c = Candidate(name)
     c.labels["GPE"] = mentions
     c.mentions = mentions
     c.capitalized = capitalized
+    c.prepositional = prepositional
+    c.occurrences = occurrences
     c.messages = set(range(mentions))
     if person:
         c.other_labels["PERSON"] = person
@@ -86,6 +91,58 @@ def test_a_two_letter_string_is_not_a_place_unless_it_is_a_known_one():
 
 def test_a_number_is_not_a_place():
     assert rejection(candidate("2019", mentions=9)) == "numeric"
+
+
+def test_a_word_never_used_as_somewhere_you_go_is_not_a_place():
+    """The rule that separates a first name the model misread from a country.
+
+    "in Toronto" and "at the airport" put a noun in a location. "angelica said"
+    and "tell jordan" never read that way, however often they are capitalized.
+    """
+    assert rejection(candidate("angelica", mentions=9, prepositional=0)) == "no_place_context"
+
+
+def test_someone_in_your_address_book_is_not_a_place():
+    """The model has no idea who you know; Contacts does."""
+    known = frozenset({"jordan", "angelica"})
+    assert rejection(candidate("jordan"), known) == "a_contact_name"
+    assert rejection(candidate("toronto"), known) is None
+
+
+def test_a_contact_name_is_matched_word_by_word():
+    known = frozenset({"jordan"})
+    assert rejection(candidate("jordan valley", mentions=9), known) == "a_contact_name"
+
+
+def test_an_ordinary_english_word_is_not_a_place():
+    """'us' is a pronoun written 112 times here and called a country 6 times."""
+    assert rejection(candidate("us", mentions=6, occurrences=112)) == "common_word"
+
+
+def test_a_word_mostly_used_as_something_else_is_not_a_place():
+    """Slang no stop list knows: written 82 times, called a place 13 of them."""
+    assert rejection(candidate("abc", mentions=13, occurrences=82)) == "common_word"
+
+
+def test_a_word_almost_always_used_as_a_place_survives():
+    assert rejection(candidate("toronto", mentions=9, occurrences=10)) is None
+
+
+def test_a_multi_word_place_is_not_judged_on_frequency():
+    """Single-token counts cannot see "new york", so the test abstains."""
+    assert rejection(candidate("new york", mentions=3, occurrences=0)) is None
+
+
+def test_contact_names_come_from_the_address_book(mem, nlp):
+    add_message(mem, sender=ADA, counterpart=ADA, text="hi", ts=T0)
+    places(mem, nlp)
+    mem.execute("UPDATE persons SET name = 'Jordan Ali'")
+    assert {"jordan", "ali"} <= contact_names(mem)
+
+
+def test_contact_names_are_absent_before_m2_has_run(tmp_path):
+    """Extraction must not require a resolution that has not happened yet."""
+    assert contact_names(memory_db(tmp_path / "early.db")) == frozenset()
 
 
 def test_a_string_the_model_calls_a_person_more_often_is_a_name():
