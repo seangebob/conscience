@@ -45,6 +45,8 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python -m memgraph verify
    ```
    Invariants (every handle maps to one person, every message attributed, you are one person) fail the run; judgement calls are listed as reviews. Counts only, no names.
+
+   `memgraph doctor` additionally fails if `memory.db` was built from an older snapshot than the one on disk — otherwise every later number would quietly describe stale data.
 6. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check

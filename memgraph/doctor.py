@@ -16,7 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from memgraph import netguard
-from memgraph.db import CHAT_DB, CONTACTS_DIR, DATA_DIR, SNAPSHOT_DIR, synced_location
+from memgraph.db import (CHAT_DB, CONTACTS_DIR, DATA_DIR, MEMORY_DB, SNAPSHOT_DIR,
+                         synced_location)
 
 MESSAGES_DIR = Path(os.environ.get("MEMGRAPH_MESSAGES_DIR", Path.home() / "Library/Messages"))
 ADDRESSBOOK_DIR = Path(
@@ -221,6 +222,42 @@ def check_snapshot_fresh() -> Check:
                  advisory=True)
 
 
+def check_memory_db_current() -> Check:
+    """Is memory.db built from the snapshot that is on disk now?
+
+    Re-snapshotting without re-ingesting leaves every later number describing
+    older data, and nothing else would say so: the tables are present, the
+    queries succeed, the answers are quietly out of date.
+    """
+    manifest_path = SNAPSHOT_DIR / "manifest.json"
+    if not MEMORY_DB.exists():
+        return Check("memory.db matches the snapshot", False, "not built yet",
+                     "Run `python -m memgraph ingest`", advisory=True)
+    if not manifest_path.exists():
+        return Check("memory.db matches the snapshot", True, "no manifest to compare against")
+    try:
+        expected = json.loads(manifest_path.read_text())["chat_db"]["sha256"]
+    except (ValueError, KeyError) as e:
+        return Check("memory.db matches the snapshot", True, f"manifest unreadable ({e})")
+    try:
+        conn = sqlite3.connect(f"{MEMORY_DB.resolve().as_uri()}?mode=ro", uri=True)
+        row = conn.execute(
+            "SELECT snapshot_sha256 FROM ingest_runs ORDER BY rowid DESC LIMIT 1").fetchone()
+        conn.close()
+    except sqlite3.Error:
+        return Check("memory.db matches the snapshot", False, "no ingest recorded",
+                     "Run `python -m memgraph ingest`", advisory=True)
+    if row is None or row[0] is None:
+        return Check("memory.db matches the snapshot", False, "no ingest recorded",
+                     "Run `python -m memgraph ingest`", advisory=True)
+    if row[0] != expected:
+        return Check("memory.db matches the snapshot", False,
+                     f"built from snapshot {row[0][:12]}, on disk is {expected[:12]}",
+                     "Re-run `python -m memgraph ingest` (then `resolve`): every number "
+                     "downstream currently describes the older snapshot")
+    return Check("memory.db matches the snapshot", True, f"snapshot {expected[:12]}")
+
+
 def check_snapshot_readonly() -> Check:
     if not CHAT_DB.exists():
         return Check("Snapshot is write-protected", False, "no snapshot yet",
@@ -297,6 +334,7 @@ def run_checks() -> list[Check]:
         check_snapshot_schema(),
         check_snapshot_readonly(),
         check_snapshot_fresh(),
+        check_memory_db_current(),
     ]
 
 

@@ -95,6 +95,7 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 - Reading `~/Library/Messages` requires Full Disk Access for your terminal/IDE. Grant it once, note it in the README. The Contacts databases are covered by the same grant — the separate Contacts permission governs the Contacts API, not raw file reads.
 - A TCC grant does not reach already-running processes: the granted app must be quit and reopened.
 - A path can be discoverable while unreadable, so any access check must open the file, not stat it.
+- Re-snapshotting without re-ingesting is silent: the tables exist, the queries work, the answers are stale. `doctor` compares `ingest_runs.snapshot_sha256` with the manifest and fails when they differ.
 - **iCloud Desktop & Documents sync uploads anything under `~/Documents`** — including a repo-local `data/` folder. Personal data therefore lives in `~/Library/Application Support/memgraph`, and both the snapshot script and `memory.db` refuse any folder carrying the File Provider sync marker (`com.apple.file-provider-domain-id`).
 - Copy the `-wal` file too, or you'll silently lose the most recent messages.
 - The db and `-wal` are copied separately, so Messages can write between the two copies. The script retries until both are unchanged across the copy, and refuses to snapshot otherwise.

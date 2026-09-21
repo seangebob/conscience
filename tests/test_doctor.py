@@ -37,6 +37,7 @@ def doctor(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "SNAPSHOT_DIR", data / "snapshots")
     monkeypatch.setattr(mod, "CHAT_DB", data / "snapshots" / "chat.db")
     monkeypatch.setattr(mod, "CONTACTS_DIR", data / "snapshots" / "contacts")
+    monkeypatch.setattr(mod, "MEMORY_DB", data / "memory.db")
     return mod
 
 
@@ -220,3 +221,59 @@ def test_schema_check_passes_on_a_realistic_chat_db(doctor, tmp_path):
     env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
     assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
     assert doctor.check_snapshot_schema().ok
+
+
+# --- memory.db staleness ---------------------------------------------------------
+
+def ingest_snapshot(doctor_module, tmp_path, *, sha="abc123"):
+    """Pretend an ingest ran against a snapshot with this checksum."""
+    doctor_module.MEMORY_DB.parent.mkdir(parents=True, exist_ok=True)
+    conn = sqlite3.connect(doctor_module.MEMORY_DB)
+    conn.execute("CREATE TABLE IF NOT EXISTS ingest_runs (run_at TEXT, sources TEXT,"
+                 " snapshot_sha256 TEXT, report TEXT)")
+    conn.execute("INSERT INTO ingest_runs VALUES ('now', 'imessage_mac', ?, '{}')", (sha,))
+    conn.commit()
+    conn.close()
+
+
+def write_manifest(doctor_module, sha):
+    doctor_module.SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    (doctor_module.SNAPSHOT_DIR / "manifest.json").write_text(json.dumps(
+        {"created_at": "2026-09-20T00:00:00Z", "chat_db": {"sha256": sha, "message_rows": 1}}))
+
+
+def test_memory_db_missing_is_advisory(doctor):
+    check = doctor.check_memory_db_current()
+    assert not check.ok and check.advisory and "ingest" in check.fix
+
+
+def test_memory_db_matching_the_snapshot_passes(doctor, tmp_path):
+    write_manifest(doctor, "sha-one")
+    ingest_snapshot(doctor, tmp_path, sha="sha-one")
+    assert doctor.check_memory_db_current().ok
+
+
+def test_memory_db_built_from_an_older_snapshot_fails(doctor, tmp_path):
+    """The silent case: tables exist, queries work, answers are out of date."""
+    ingest_snapshot(doctor, tmp_path, sha="old-sha")
+    write_manifest(doctor, "new-sha")
+    check = doctor.check_memory_db_current()
+    assert not check.ok and not check.advisory, "a stale memory.db must fail, not just warn"
+    assert "old-sha"[:12] in check.detail and "new-sha"[:12] in check.detail
+    assert "ingest" in check.fix
+
+
+def test_memory_db_without_an_ingest_record_is_advisory(doctor, tmp_path):
+    write_manifest(doctor, "sha-one")
+    doctor.MEMORY_DB.parent.mkdir(parents=True, exist_ok=True)
+    sqlite3.connect(doctor.MEMORY_DB).execute("CREATE TABLE unrelated (x)").connection.close()
+    check = doctor.check_memory_db_current()
+    assert not check.ok and check.advisory
+
+
+def test_stale_memory_db_fails_the_whole_doctor_run(doctor, tmp_path, capsys):
+    ingest_snapshot(doctor, tmp_path, sha="old-sha")
+    write_manifest(doctor, "new-sha")
+    checks = [c for c in doctor.run_checks() if c.name == "memory.db matches the snapshot"]
+    assert len(checks) == 1
+    assert doctor.report(checks) is False
