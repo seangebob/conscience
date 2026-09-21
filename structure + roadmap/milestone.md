@@ -315,12 +315,27 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 **Build**
 - `signal/frequency.py` — per-person weekly message counts, **zero-filled across the full span** (missing weeks are the signal).
 - `signal/changepoints.py` — `ruptures` (Pelt + rbf) over the series; classify into `steady`, `faded`, `reawakened`, `seasonal`, `new`.
-- CLI: `memgraph shape --person "Sarah"` → sparkline + detected shifts with dates.
+- CLI: `memgraph shape` → sparkline + detected shifts with dates.
+
+### Tasks
+
+| # | Task | Deliverable | Done when |
+|---|---|---|---|
+| **M4.1** ✅ | Weekly series | `signal/frequency.py` — `relationships` (with the eligibility gate and its reasons) and `relationship_weeks`, zero-filled across the corpus | **Done.** 153-week corpus, 161 relationships, **25 with a shape to read** (9 direct, 16 group) across 21 people; 3,825 zero-filled weekly rows, **81% of them empty** |
+| **M4.2** | Changepoints + shapes | `signal/changepoints.py` — `ruptures` Pelt over each series; `steady`, `faded`, `reawakened`, `seasonal`, `new` | Every changepoint reports a date and the messages bracketing it; the penalty is tuned on real data, not left at its default |
+| **M4.3** | CLI + verify | `memgraph shape` (owner-run: shows names), `signal/verify.py` | Invariants hold; a relationship whose direction M2 lost is never given a direction-dependent shape |
 
 **Done when**
-- [ ] For your top 20 contacts, the assigned shape **matches your own memory for ≥15 of them.** This is the honest test.
+- [~] For your top 20 contacts, the assigned shape **matches your own memory for ≥15 of them.** This is the honest test. **21 people qualify**, so the check covers those — owner-run once M4.2 lands.
 - [ ] Every detected changepoint reports a date and the messages bracketing it.
-- [ ] People below a volume floor (say 50 messages) are excluded, not classified from noise.
+- [x] People below a volume floor are excluded, not classified from noise. Two gates, not one: **50+ messages and 12+ active weeks.** The second matters — 13 people clear the message floor, only 9 clear both, and the 4 it removes are bursts rather than relationships with a pace.
+
+**M4.1 notes (built):**
+- **The zeros are the point.** 81% of the weekly rows for eligible relationships are empty, and a relationship that ran hot and stopped is indistinguishable from one still going if you only count the weeks with messages in them. Every series spans the whole corpus, from the first message to the last, so two people are always compared over the same weeks.
+- Weeks start Monday 00:00 UTC rather than at the first message, so a boundary means the same thing for everyone and a printed date is one you can look up.
+- Direct and group are separate series and are never summed, carrying M3's rule forward: a group message is addressed to the room, and adding the two would let a busy group chat make an acquaintance look close.
+- `direction_known` is NULL for a group and 0 for a direct relationship whose sent side M2 lost. The two are different facts — not applicable, versus applied and lost — and one relationship here is in the second state.
+- Eligibility is a gate, not a filter: all 161 relationships get a row saying whether they qualify and why not, the same way `place_candidates` keeps its rejects. 130 are excluded for volume, 6 for being bursts.
 
 **Gotchas**
 - Zero-fill before smoothing, or gaps vanish and "reawakened" becomes undetectable.

@@ -369,21 +369,23 @@ def test_an_edge_to_nowhere_is_refused(mem):
 
 # --- the teardown list, which has now gone stale three times ------------------
 
-def test_every_table_the_graph_creates_is_also_torn_down():
-    """M1 and M2 drop the graph by name. A table added to the schema and not to
-    that list breaks both of them with a foreign key error, which is how this
-    went wrong three times in two days — once per new table.
+def test_every_derived_table_is_also_torn_down():
+    """M1 and M2 drop everything above them by name. A table added to a layer's
+    schema and not to that list breaks both of them with a foreign key error,
+    which is how this went wrong four times — once per table added, and once
+    more when the guard covered only the layer it was written for.
     """
     import re
 
-    from memgraph.graph import ALL_OBJECTS
+    from memgraph.derived import DERIVED_OBJECTS
     from memgraph.graph.ner import SCHEMA as PLACE_SCHEMA
     from memgraph.graph.schema import SCHEMA as GRAPH_SCHEMA
+    from memgraph.signal.frequency import SCHEMA as SIGNAL_SCHEMA
 
-    created = {m.group(2) for stmt in GRAPH_SCHEMA + PLACE_SCHEMA
+    created = {m.group(2) for stmt in GRAPH_SCHEMA + PLACE_SCHEMA + SIGNAL_SCHEMA
                for m in [re.match(r"\s*CREATE (TABLE|VIEW)\s+(\w+)", stmt)] if m}
-    missing = created - {name for _, name in ALL_OBJECTS}
-    assert not missing, f"not in memgraph.graph.ALL_OBJECTS: {sorted(missing)}"
+    missing = created - {name for _, name in DERIVED_OBJECTS}
+    assert not missing, f"not in memgraph.derived.DERIVED_OBJECTS: {sorted(missing)}"
 
 
 def test_the_whole_chain_runs_in_order_and_again(tmp_path):
