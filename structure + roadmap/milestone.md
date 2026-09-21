@@ -226,14 +226,18 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 **Goal:** an inspectable graph where every edge points at the messages that justify it.
 
 **Build**
-- `graph/schema.sql` — `person`, `place`, `event`, and `edge(source_id, target_id, type, weight, evidence_message_ids)` with evidence as a JSON array.
-- `graph/ner.py` — spaCy `en_core_web_sm` over message text for `GPE`/`LOC`/`FAC`/`DATE`.
-- `graph/build.py` — co-occurrence edges from shared chats, mention edges from NER hits.
+- `graph/schema.py` — `nodes` (person / place / event), `edges(source_id, target_id, type, weight, evidence)` with evidence as a JSON array of message IDs, and `graph_gaps` for what the source is known to have lost.
+- `graph/ner.py` — spaCy `en_core_web_sm` over message text for `GPE`/`LOC`/`FAC`.
+- `graph/build.py` — co-presence edges from shared chats, conversation edges from direct messages, mention edges from NER hits.
 
-**Done when**
-- [ ] Every edge row has a non-empty `evidence_message_ids`. Enforce it with a CHECK constraint, not a convention.
-- [ ] Places appearing fewer than N times are filtered (tune N by eyeballing — chat text produces a lot of junk entities).
-- [ ] Spot-check 20 extracted places: **≥70% are real locations.** Below that, tighten with a gazetteer rather than trusting the model.
+### Tasks
+
+| # | Task | Deliverable | Done when |
+|---|---|---|---|
+| **M3.1** ✅ | Schema + the edges that need no NLP | `graph/schema.py`, `graph/build.py`, `memgraph graph`: `messaged` (direct, directed, evidence-bearing) and `co_present` (shared group chat, undirected) | **Done.** 230 person nodes, 351 edges (157 messaged over 6,053 direct messages, 194 co-present pairs), 14 recorded gaps. Empty evidence, self-edges and a double-stored undirected edge are all refused by CHECK constraints. The 81 people with no edge are 80 who never wrote or received anything here plus one who posted once in a group nobody else posted in |
+| **M3.2** | Place extraction | `graph/ner.py` — spaCy `en_core_web_sm`, `GPE`/`LOC`/`FAC`, with a frequency floor | **≥70% of 20 spot-checked places are real locations** (owner-run — it prints extracted text). Below that, tighten with a gazetteer rather than trusting the model |
+| **M3.3** | Mention edges + the `event` question | `mentions` edges (person → place) with evidence; decide whether `DATE` entities can support event nodes at all | Every place node reachable from ≥1 message; events either built with a measured precision or deferred with the measurement that ruled them out |
+| **M3.4** | Verify + CLI | `graph/verify.py`, `memgraph graph` (counts only) | Invariants hold on real data; the command prints no message text |
 
 **Constraints inherited from M2** (read before writing `build.py`)
 - Edge weight must come from `person_reciprocity`, not from counting `person_messages`. Mixing `group_broadcast` into a direct count multiplies one message by the size of the chat.
@@ -241,9 +245,16 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - Where `sent_complete = 0`, the edge may carry volume but must not carry direction.
 - Row order is not chronological: `ROWID` order in the source is insertion order. Always `ORDER BY ts_unix`.
 
+**M3.1 notes (built):**
+- Only `persons.kind = 'person'` becomes a node. Organizations carry 244 direct messages here, and every one of them would otherwise look like a relationship.
+- Co-presence requires that both people *posted*, not that both were members. Membership has no message behind it, and an edge with no evidence is the one thing this schema refuses.
+- Weight is a per-type unit and the units do not add up: one group message is behind every pair in the room, so summing co-presence weights counts it many times over. Only `messaged` weights are message counts.
+- Evidence is a bounded, evenly spread sample (20 IDs) plus the true total. The busiest edge here stands on 822 direct messages, and the busiest co-presence pair on 4,947.
+
 **Gotchas**
 - spaCy is trained on news, not lowercase texting. Precision will disappoint. Filter aggressively; you need *enough* structure to hang narrative on, not a perfect knowledge graph.
 - Store evidence IDs at write time. Reconstructing them later is miserable.
+- A busy relationship has thousands of messages behind it. Evidence is therefore a bounded, deterministic *sample* plus a total count — not the whole list — or `memory.db` fills with duplicated IDs.
 
 ---
 
