@@ -6,6 +6,7 @@ Usage:
   uv run python -m memgraph resolve                # M2: handles -> people (counts only)
   uv run python -m memgraph verify                 # M2.8: check the resolution (counts only)
   uv run python -m memgraph graph                  # M3: build the graph (counts only)
+  uv run python -m memgraph places [-n 20]         # extracted places: shows text, run it yourself
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -85,13 +86,42 @@ def cmd_verify() -> int:
     return 0 if report(run_checks(mem), coverage(mem)) else 1
 
 
-def cmd_graph() -> int:
+def cmd_graph(extract: bool) -> int:
     from memgraph.db import MEMORY_DB, open_memory
-    from memgraph.graph.build import build_graph, format_report
+    from memgraph.graph import build, ner
 
     mem = open_memory(MEMORY_DB)
-    report = build_graph(mem)
-    print(format_report(report))
+    if extract:
+        print(ner.format_report(ner.extract_places(mem)))
+        print()
+    print(build.format_report(build.build_graph(mem)))
+    return 0
+
+
+def cmd_places(n: int, rejected: bool) -> int:
+    """Prints text pulled out of your messages, so it is for your own terminal."""
+    from memgraph.db import MEMORY_DB, open_memory
+    from memgraph.graph.ner import MIN_MENTIONS
+
+    mem = open_memory(MEMORY_DB)
+    where = "" if rejected else " WHERE kept = 1"
+    rows = mem.execute(
+        "SELECT name, label, mentions, messages, people, capitalized, first_ts, last_ts,"
+        f" rejected_for FROM place_candidates{where}"
+        " ORDER BY kept DESC, mentions DESC, name LIMIT ?", (n,)).fetchall()
+    if not rows:
+        print("No places extracted yet. Run `uv run python -m memgraph graph` first.")
+        return 1
+    day = lambda ts: datetime.fromtimestamp(ts).strftime("%Y-%m-%d")  # noqa: E731
+    print(f"{'place':<28} {'kind':<5} {'says':>5} {'msgs':>5} {'who':>4}  span")
+    for name, label, mentions, messages, people, caps, first, last, why in rows:
+        note = f"   [dropped: {why}]" if why else ""
+        print(f"{name[:28]:<28} {label:<5} {mentions:>5} {messages:>5} {people:>4}  "
+              f"{day(first)}..{day(last)}{note}")
+    kept = mem.execute("SELECT count(*) FROM place_candidates WHERE kept = 1").fetchone()[0]
+    print(f"\n{kept} place(s) kept, at {MIN_MENTIONS}+ mentions and at least one capital.")
+    print("Is each one a real location? The bar for M3.2 is 70%. "
+          "Add --rejected to see what the filter threw away.")
     return 0
 
 
@@ -181,7 +211,12 @@ def main(argv=None) -> int:
                    help="ISO country for phone numbers written in local form "
                         "(default: the region most handles carry)")
     sub.add_parser("verify", help="M2.8: check people resolution (counts only)")
-    sub.add_parser("graph", help="M3: build people, places and evidence-bearing edges")
+    gr = sub.add_parser("graph", help="M3: build people, places and evidence-bearing edges")
+    gr.add_argument("--no-places", action="store_true",
+                    help="skip the slow place extraction and keep the existing one")
+    pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
+    pl.add_argument("-n", type=int, default=40)
+    pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
     g = sub.add_parser("suggestions", help="merge candidates for handles Contacts cannot link")
     g.add_argument("--write", action="store_true", help="write an overrides template if none exists")
     ppl = sub.add_parser("people", help="who you talk to, most messages first")
@@ -205,7 +240,9 @@ def main(argv=None) -> int:
         if args.command == "verify":
             return cmd_verify()
         if args.command == "graph":
-            return cmd_graph()
+            return cmd_graph(not args.no_places)
+        if args.command == "places":
+            return cmd_places(args.n, args.rejected)
         if args.command == "suggestions":
             return cmd_suggestions(args.write)
         if args.command == "people":
@@ -216,7 +253,7 @@ def main(argv=None) -> int:
             OverridesError) as error:
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):
-            if args.command in ("people", "suggestions", "verify", "graph"):
+            if args.command in ("people", "suggestions", "verify", "graph", "places"):
                 detail = "No resolved people found. Run `uv run python -m memgraph resolve` first."
             else:
                 detail = "No ingested messages found. Run `uv run python -m memgraph ingest` first."

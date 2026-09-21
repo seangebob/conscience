@@ -5,8 +5,10 @@ description = "Fully local personal memory graph with citation-grounded narratio
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
+    "en-core-web-sm",
     "phonenumbers>=9.0.39",
     "pytypedstream>=0.1.0",
+    "spacy>=3.8.16",
 ]
 
 [dependency-groups]
@@ -20,3 +22,6 @@ build-backend = "hatchling.build"
 testpaths = ["tests"]
 # macOS can flag .venv .pth files "hidden", which Python 3.13+ skips.
 pythonpath = ["."]
+
+[tool.uv.sources]
+en-core-web-sm = { url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" }

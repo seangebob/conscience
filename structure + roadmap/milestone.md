@@ -235,7 +235,7 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 | # | Task | Deliverable | Done when |
 |---|---|---|---|
 | **M3.1** ✅ | Schema + the edges that need no NLP | `graph/schema.py`, `graph/build.py`, `memgraph graph`: `messaged` (direct, directed, evidence-bearing) and `co_present` (shared group chat, undirected) | **Done.** 230 person nodes, 351 edges (157 messaged over 6,053 direct messages, 194 co-present pairs), 14 recorded gaps. Empty evidence, self-edges and a double-stored undirected edge are all refused by CHECK constraints. The 81 people with no edge are 80 who never wrote or received anything here plus one who posted once in a group nobody else posted in |
-| **M3.2** | Place extraction | `graph/ner.py` — spaCy `en_core_web_sm`, `GPE`/`LOC`/`FAC`, with a frequency floor | **≥70% of 20 spot-checked places are real locations** (owner-run — it prints extracted text). Below that, tighten with a gazetteer rather than trusting the model |
+| **M3.2** 🟡 | Place extraction | `graph/ner.py` — spaCy `en_core_web_sm`, `GPE`/`LOC`/`FAC`, a frequency floor and a capitalisation test; `place_candidates` keeps the rejects with their reason; `memgraph places` shows them | **Built, precision not yet measured.** 17,348 messages in 20s → 175 raw candidates → **16 kept** (102 mentions across 100 messages). The bar — **≥70% real locations** — needs your eyes: `uv run python -m memgraph places`. Below that, tighten with a gazetteer rather than trusting the model |
 | **M3.3** | Mention edges + the `event` question | `mentions` edges (person → place) with evidence; decide whether `DATE` entities can support event nodes at all | Every place node reachable from ≥1 message; events either built with a measured precision or deferred with the measurement that ruled them out |
 | **M3.4** | Verify + CLI | `graph/verify.py`, `memgraph graph` (counts only) | Invariants hold on real data; the command prints no message text |
 
@@ -250,6 +250,23 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - Co-presence requires that both people *posted*, not that both were members. Membership has no message behind it, and an edge with no evidence is the one thing this schema refuses.
 - Weight is a per-type unit and the units do not add up: one group message is behind every pair in the room, so summing co-presence weights counts it many times over. Only `messaged` weights are message counts.
 - Evidence is a bounded, evenly spread sample (20 IDs) plus the true total. The busiest edge here stands on 822 direct messages, and the busiest co-presence pair on 4,947.
+
+**M3.2 notes (built):**
+- The model is a pinned dependency (`en_core_web_sm` as a wheel URL), not a `spacy download`. A fresh clone gets it from the lockfile, and the pipeline never reaches for it at runtime — verified loading under the network guard.
+- **The filtering is the work, not the extraction.** Of 175 raw candidates, 159 are dropped: 82 mentioned fewer than 3 times, 57 never written with a capital, 10 too short, 6 that the model calls a person more often than a place, 4 ambiguous. Rejects are kept in `place_candidates` with their reason, because a filter you cannot inspect is a filter you cannot tune.
+- Threshold sensitivity, so the choice is reversible rather than a matter of taste:
+
+  | min mentions | capital required | places kept | mentions |
+  |---|---|---|---|
+  | 1 | yes | 98 | 197 |
+  | 2 | yes | 29 | 128 |
+  | **3** | **yes** | **16** | **102** |
+  | 5 | yes | 7 | 73 |
+  | 3 | no | 20 | 144 |
+
+  Set to precision first (3 + capital). `memgraph places --rejected` shows what that cost.
+- `ORG` is deliberately not a place label: it catches every brand and app people mention. The price is real — "Union Station" comes back `ORG`, not `FAC` — and it is still the cheaper mistake.
+- Capitalisation survives lowercase texting better than expected: the model still finds `toronto` in "lets meet at union station in toronto tomorrow", though it loses the station.
 
 **Gotchas**
 - spaCy is trained on news, not lowercase texting. Precision will disappoint. Filter aggressively; you need *enough* structure to hang narrative on, not a perfect knowledge graph.
