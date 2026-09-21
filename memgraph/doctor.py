@@ -268,33 +268,30 @@ def check_snapshot_readonly() -> Check:
                  "Re-run ./scripts/snapshot.sh; it chmods the snapshot read-only")
 
 
-M1_TABLES = ("message", "handle", "chat", "chat_message_join", "chat_handle_join")
-M1_COLUMNS = ("text", "attributedBody", "date", "is_from_me", "handle_id", "associated_message_type")
-
-
 def check_snapshot_schema() -> Check:
-    """The snapshot must expose what M1 reads, before M1 depends on it."""
+    """The snapshot must expose what the reader needs, before M1 depends on it.
+
+    The requirement list comes from the source itself, so this check cannot
+    pass a database that ingestion would then fail on.
+    """
+    from memgraph.sources.imessage import REQUIRED_SCHEMA, missing_schema
+
     if not CHAT_DB.exists():
         return Check("Snapshot schema usable by M1", False, "no snapshot yet",
                      "Run ./scripts/snapshot.sh")
     try:
         conn = sqlite3.connect(f"{CHAT_DB.resolve().as_uri()}?mode=ro", uri=True)
-        tables = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
-        missing_tables = [t for t in M1_TABLES if t not in tables]
-        missing_cols = []
-        if "message" in tables:
-            cols = {r[1] for r in conn.execute("PRAGMA table_info(message)")}
-            missing_cols = [c for c in M1_COLUMNS if c not in cols]
+        missing = missing_schema(conn)
         conn.close()
     except sqlite3.Error as e:
         return Check("Snapshot schema usable by M1", False, str(e), "Re-run ./scripts/snapshot.sh")
-    missing = [f"table {t}" for t in missing_tables] + [f"message.{c}" for c in missing_cols]
+    columns = sum(len(c) for c in REQUIRED_SCHEMA.values())
     return Check(
         "Snapshot schema usable by M1",
         not missing,
         "missing " + ", ".join(missing) if missing else
-        f"{len(M1_TABLES)} tables and {len(M1_COLUMNS)} message columns present",
-        "This macOS version stores messages differently than M1 expects; "
+        f"{len(REQUIRED_SCHEMA)} tables and {columns} columns present",
+        "This macOS version stores messages differently than the reader expects; "
         "the ingestion queries need adjusting before M1 can run.",
     )
 

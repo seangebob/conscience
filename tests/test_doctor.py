@@ -206,18 +206,12 @@ def test_schema_check_detects_missing_tables(doctor, tmp_path):
 
 
 def test_schema_check_passes_on_a_realistic_chat_db(doctor, tmp_path):
+    """Uses the shared builder, so this cannot drift from what the reader needs."""
+    from tests.fixtures.chatdb import ChatDB
+
     messages = Path(os.environ["MEMGRAPH_MESSAGES_DIR"])
-    conn = sqlite3.connect(messages / "chat.db")
-    conn.executescript("""
-        CREATE TABLE message (ROWID INTEGER PRIMARY KEY, text TEXT, attributedBody BLOB,
-            date INTEGER, is_from_me INTEGER, handle_id INTEGER, associated_message_type INTEGER);
-        CREATE TABLE handle (ROWID INTEGER PRIMARY KEY, id TEXT);
-        CREATE TABLE chat (ROWID INTEGER PRIMARY KEY);
-        CREATE TABLE chat_message_join (chat_id INT, message_id INT);
-        CREATE TABLE chat_handle_join (chat_id INT, handle_id INT);
-    """)
-    conn.commit()
-    conn.close()
+    (messages / "chat.db").unlink(missing_ok=True)
+    ChatDB(messages / "chat.db").done()
     env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
     assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
     assert doctor.check_snapshot_schema().ok

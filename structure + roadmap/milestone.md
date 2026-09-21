@@ -96,6 +96,7 @@ M3, M4, M8 make it *land*; M7 makes it *true*. If time runs short, cut M8 before
 - A TCC grant does not reach already-running processes: the granted app must be quit and reopened.
 - A path can be discoverable while unreadable, so any access check must open the file, not stat it.
 - Re-snapshotting without re-ingesting is silent: the tables exist, the queries work, the answers are stale. `doctor` compares `ingest_runs.snapshot_sha256` with the manifest and fails when they differ.
+- A preflight gate that passes a database the reader then chokes on is worse than no gate. `sources/imessage.py` declares `REQUIRED_SCHEMA` next to the queries that use it, `doctor` asks the source, and a test drops each declared column to prove both that the gate rejects it and that ingestion truly needs it.
 - **iCloud Desktop & Documents sync uploads anything under `~/Documents`** — including a repo-local `data/` folder. Personal data therefore lives in `~/Library/Application Support/memgraph`, and both the snapshot script and `memory.db` refuse any folder carrying the File Provider sync marker (`com.apple.file-provider-domain-id`).
 - Copy the `-wal` file too, or you'll silently lose the most recent messages.
 - The db and `-wal` are copied separately, so Messages can write between the two copies. The script retries until both are unchanged across the copy, and refuses to snapshot otherwise.

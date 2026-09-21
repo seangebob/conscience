@@ -22,6 +22,34 @@ from memgraph.sources.base import ChatRecord, HandleRecord, MessageRecord, Sourc
 APPLE_EPOCH = 978_307_200  # 2001-01-01T00:00:00Z as a unix timestamp
 STYLE_GROUP, STYLE_DIRECT = 43, 45
 
+# What this reader cannot work without. Declared here, next to the queries that
+# use it, so the preflight check cannot drift from what ingestion actually reads.
+# Columns handled defensively elsewhere (handle.country, message.account,
+# message.destination_caller_id) are deliberately absent: they are optional.
+REQUIRED_SCHEMA = {
+    "message": ("ROWID", "guid", "text", "attributedBody", "date", "is_from_me", "handle_id",
+                "service", "cache_has_attachments", "cache_roomnames",
+                "associated_message_type", "item_type"),
+    "handle": ("ROWID", "id"),
+    "chat": ("ROWID", "guid", "chat_identifier", "style", "display_name", "service_name"),
+    "chat_message_join": ("chat_id", "message_id"),
+    "chat_handle_join": ("chat_id", "handle_id"),
+}
+
+
+def missing_schema(conn) -> list[str]:
+    """Tables and columns this reader needs but the database does not have."""
+    tables = {r[0] for r in conn.execute(
+        "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")}
+    missing: list[str] = []
+    for table, columns in REQUIRED_SCHEMA.items():
+        if table not in tables:
+            missing.append(f"table {table}")
+            continue
+        present = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+        missing.extend(f"{table}.{c}" for c in columns if c not in present)
+    return missing
+
 SOURCE_QUERY = """
 SELECT m.ROWID AS id, m.guid, m.text, m.attributedBody, m.date, m.is_from_me,
        h.id AS sender, m.service, m.cache_has_attachments, m.cache_roomnames,
