@@ -15,17 +15,23 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Iterable
 
+from memgraph.graph import ALL_OBJECTS as GRAPH_OBJECTS
 from memgraph.sources.base import Source
 
 # Bump whenever the tables below change shape. memory.db is entirely derived,
 # so an older layout is dropped and rebuilt rather than migrated.
 SCHEMA_VERSION = 4
-DERIVED_TABLES = ("merge_suggestions", "person_reciprocity", "person_handles", "persons",
-                  "contact_handles", "contacts", "handle_keys",
-                  "ingest_misses", "messages", "chat_members", "chats", "handles", "ingest_runs")
+DERIVED_TABLES = (tuple(name for _, name in GRAPH_OBJECTS)
+                  + ("merge_suggestions", "person_reciprocity", "person_handles", "persons",
+                     "contact_handles", "contacts", "handle_keys",
+                     "ingest_misses", "messages", "chat_members", "chats", "handles",
+                     "ingest_runs"))
 
 SCHEMA = [
-    # M2's tables are derived from handles, so they cannot outlive a re-ingest.
+    # M2's people and M3's graph are derived from these messages, so neither can
+    # outlive a re-ingest: message ids are handed out afresh here, which turns
+    # every stored piece of evidence into a pointer at the wrong message.
+    *(f"DROP {kind.upper()} IF EXISTS {name}" for kind, name in GRAPH_OBJECTS),
     "DROP TABLE IF EXISTS merge_suggestions",
     "DROP TABLE IF EXISTS person_reciprocity",
     "DROP VIEW IF EXISTS person_messages",

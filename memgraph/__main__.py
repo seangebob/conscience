@@ -94,6 +94,11 @@ def cmd_graph(extract: bool) -> int:
     if extract:
         print(ner.format_report(ner.extract_places(mem)))
         print()
+    elif not mem.execute("SELECT 1 FROM sqlite_master WHERE name = 'place_candidates'").fetchone():
+        print("memgraph: no extracted places — `resolve` clears them, because they quote"
+              " message ids and are filtered against your contact names.\n"
+              "          Run without --no-places.", file=sys.stderr)
+        return 1
     print(build.format_report(build.build_graph(mem)))
     return 0
 

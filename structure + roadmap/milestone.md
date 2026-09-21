@@ -271,6 +271,8 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
   - a first name never used as a destination → `no_place_context`. This is the rule that separates a name the model misread from an actual country, and it is the single most effective one: 64 candidates.
   - chat slang under three characters → `too_short`, which had already caught it.
 - The cost is recall: 16 → 7. Two more would pass at 2 mentions instead of 3. `memgraph places --rejected` shows every casualty with its reason, so loosening is a one-constant change rather than a rewrite.
+- **The graph must not outlive what it was built from.** M3.1 shipped without a teardown order and broke both steps below it: `nodes.person_id` is a foreign key into `persons`, so `memgraph resolve` and `memgraph ingest` each failed outright with `FOREIGN KEY constraint failed` on any database that had a graph. M1 and M2 now drop the graph first, importing the list from `memgraph.graph` rather than keeping a second copy of the names.
+- Extracted places go with it. They quote message ids — which `ingest` hands out afresh — and they are filtered against your contact names, which `resolve` rebuilds. Keeping them would mean evidence pointing at whichever message inherited the number.
 - `ORG` is deliberately not a place label: it catches every brand and app people mention. The price is real — "Union Station" comes back `ORG`, not `FAC` — and it is still the cheaper mistake.
 
 **Gotchas**

@@ -272,6 +272,48 @@ def test_rebuilding_replaces_the_graph_rather_than_adding_to_it(mem):
     assert mem.execute("SELECT count(*) FROM nodes").fetchone()[0] == second["nodes"]
 
 
+def test_resolving_again_is_not_blocked_by_the_graph(mem):
+    """The graph holds a foreign key into `persons`. Without a teardown order,
+    every M2 step fails outright once a graph exists."""
+    add_handle(mem, ADA)
+    add_message(mem, sender=ADA, counterpart=ADA)
+    build(mem)
+    resolve(mem)   # must not raise FOREIGN KEY constraint failed
+    assert tables(mem) & {"nodes", "edges", "graph_gaps"} == set()
+
+
+def test_rebuilding_the_people_takes_the_extracted_places_too(mem):
+    """Places quote message ids and are filtered against your contact names.
+    A re-resolve changes the second, a re-ingest changes the first."""
+    from memgraph.graph.ner import SCHEMA as PLACE_SCHEMA
+
+    add_handle(mem, ADA)
+    add_message(mem, sender=ADA, counterpart=ADA)
+    build(mem)
+    for stmt in PLACE_SCHEMA:
+        mem.execute(stmt)
+    assert "place_candidates" in tables(mem)
+    resolve(mem)
+    assert "place_candidates" not in tables(mem)
+
+
+def test_re_ingesting_is_not_blocked_by_the_graph(mem, tmp_path):
+    """Message ids are handed out afresh by ingest, so stored evidence would
+    point at whatever message inherited the number."""
+    from memgraph.ingest.pipeline import SCHEMA
+
+    add_handle(mem, ADA)
+    add_message(mem, sender=ADA, counterpart=ADA)
+    build(mem)
+    for stmt in SCHEMA:
+        mem.execute(stmt)   # must not raise
+    assert tables(mem) & {"nodes", "edges", "graph_gaps", "place_candidates"} == set()
+
+
+def tables(conn):
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+
 def test_a_failed_build_leaves_the_previous_graph_alone(mem):
     add_handle(mem, ADA)
     add_message(mem, sender=ADA, counterpart=ADA)

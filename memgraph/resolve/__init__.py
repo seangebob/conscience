@@ -7,8 +7,12 @@ That order lives here, once, instead of being implied by each module.
 
 import sqlite3
 
+from memgraph.graph import ALL_OBJECTS as GRAPH_OBJECTS
+
 # Children first: dropping a table requires dropping whatever references it.
-M2_OBJECTS = [
+# M3's graph sits on top of these people, so it goes first: without it, every
+# M2 step fails outright on the foreign key `nodes.person_id` holds.
+M2_OBJECTS = GRAPH_OBJECTS + [
     ("table", "merge_suggestions"),
     ("table", "person_reciprocity"),
     ("view", "person_messages"),
