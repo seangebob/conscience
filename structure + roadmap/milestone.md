@@ -237,7 +237,18 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 | **M3.1** ✅ | Schema + the edges that need no NLP | `graph/schema.py`, `graph/build.py`, `memgraph graph`: `messaged` (direct, directed, evidence-bearing) and `co_present` (shared group chat, undirected) | **Done.** 230 person nodes, 351 edges (157 messaged over 6,053 direct messages, 194 co-present pairs), 14 recorded gaps. Empty evidence, self-edges and a double-stored undirected edge are all refused by CHECK constraints. The 81 people with no edge are 80 who never wrote or received anything here plus one who posted once in a group nobody else posted in |
 | **M3.2** ✅ | Place extraction | `graph/ner.py` — spaCy `en_core_web_sm`, `GPE`/`LOC`/`FAC`, then seven filters; `place_candidates` keeps the rejects with their reason; `memgraph places` shows them | **Done.** 17,348 messages in 20s → 175 raw candidates → **7 kept**. The first pass kept 16 and the owner spot-check found a first name, a surname read as a country, chat slang and the pronoun "us" among them; three rules closed those holes and the list read clean on re-check (2026-09-20) |
 | **M3.3** ✅ | Mention edges + the `event` question | `mentions` edges (person → place) with evidence; `place_mentions` holds every mention, not a sample | **Done.** 7 place nodes, **32 mention edges over 57 messages**. Every place node is reachable by construction — a place only an organization ever named gets no node, because M2.5 keeps organizations out of the graph. **Events deferred, with the measurement that ruled them out** (below) |
-| **M3.4** | Verify + CLI | `graph/verify.py`, `memgraph graph` (counts only) | Invariants hold on real data; the command prints no message text |
+| **M3.4** ✅ | Verify + CLI | `graph/verify.py` — 6 invariants + 2 reviews, run by both `memgraph graph` and `memgraph verify` (counts only) | **Done.** All six hold on real data, both reviews quiet. A missing graph is advisory, not a failure — it is a step not yet run. A test asserts the report prints no message text |
+
+**Done when**
+- [x] Every edge row has a non-empty `evidence`. Enforced with a CHECK constraint rather than a convention, and a second invariant checks the cited messages actually exist.
+- [x] Places appearing fewer than N times are filtered. N is 3, alongside six other rules; every rejection is kept with its reason, and the sensitivity table is below.
+- [x] Spot-check the extracted places: **owner-read 2026-09-20**. The first pass kept 16 and the check found a first name, a surname read as a country, chat slang and a pronoun; three rules closed those holes and the remaining 7 read clean.
+- [x] `memgraph graph` and `memgraph verify` gate the milestone: 6 invariants fail the run, 2 judgement calls surface as reviews.
+
+**M3.4 notes (built):**
+- The invariants are the ones whose failure would be inherited in silence: a citation pointing at no message, a node whose person was rebuilt, an edge weight that disagrees with M2, a place nobody named, a co-presence pair stored twice, and a lost side with no gap recorded.
+- **A graph that exists is current.** Re-running any earlier step drops it, so there is no such thing as a graph built from people who have since been rebuilt. That is enforced by the teardown order rather than checked here, which is the stronger place for it — and a test now asserts that every table the graph layer creates appears in that list, because it went stale three times in two days, once per new table.
+- `memgraph verify` runs M2's checks and M3's together; `memgraph graph` runs M3's immediately after building, so a broken build fails on the spot rather than at the next milestone.
 
 **Constraints inherited from M2** (read before writing `build.py`)
 - Edge weight must come from `person_reciprocity`, not from counting `person_messages`. Mixing `group_broadcast` into a direct count multiplies one message by the size of the chat.

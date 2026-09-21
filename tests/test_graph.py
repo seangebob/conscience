@@ -367,6 +367,47 @@ def test_an_edge_to_nowhere_is_refused(mem):
                     (node_of(mem, ADA),))
 
 
+# --- the teardown list, which has now gone stale three times ------------------
+
+def test_every_table_the_graph_creates_is_also_torn_down():
+    """M1 and M2 drop the graph by name. A table added to the schema and not to
+    that list breaks both of them with a foreign key error, which is how this
+    went wrong three times in two days — once per new table.
+    """
+    import re
+
+    from memgraph.graph import ALL_OBJECTS
+    from memgraph.graph.ner import SCHEMA as PLACE_SCHEMA
+    from memgraph.graph.schema import SCHEMA as GRAPH_SCHEMA
+
+    created = {m.group(2) for stmt in GRAPH_SCHEMA + PLACE_SCHEMA
+               for m in [re.match(r"\s*CREATE (TABLE|VIEW)\s+(\w+)", stmt)] if m}
+    missing = created - {name for _, name in ALL_OBJECTS}
+    assert not missing, f"not in memgraph.graph.ALL_OBJECTS: {sorted(missing)}"
+
+
+def test_the_whole_chain_runs_in_order_and_again(tmp_path):
+    """Ingest, resolve, graph — then ingest again with a graph already there."""
+    from memgraph.db import open_memory, open_snapshot
+    from memgraph.ingest.pipeline import ingest
+    from memgraph.sources.imessage import STYLE_DIRECT, IMessageSource
+    from tests.fixtures.chatdb import ChatDB, ns
+
+    db = ChatDB(tmp_path / "chat.db")
+    db.handle(1, "+16135550123")
+    db.chat(10, STYLE_DIRECT, [1])
+    for i in range(3):
+        db.message(chat=10, date=ns(T0 + i), handle=1, text="see you in Toronto")
+    path = db.done()
+    mem = open_memory(tmp_path / "memory.db")
+
+    for run in range(2):
+        ingest(IMessageSource(open_snapshot(path)), mem)
+        resolve(mem)
+        report = build_graph(mem)
+        assert report["person_nodes"] >= 1, f"run {run}"
+
+
 # --- rebuilding ----------------------------------------------------------------
 
 def test_rebuilding_replaces_the_graph_rather_than_adding_to_it(mem):

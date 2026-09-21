@@ -80,15 +80,20 @@ def cmd_resolve(region: str | None) -> int:
 
 def cmd_verify() -> int:
     from memgraph.db import MEMORY_DB, open_memory
+    from memgraph.graph import verify as verify_graph
     from memgraph.resolve.verify import coverage, report, run_checks
 
     mem = open_memory(MEMORY_DB)
-    return 0 if report(run_checks(mem), coverage(mem)) else 1
+    people_ok = report(run_checks(mem), coverage(mem))
+    print("\nGraph (M3):")
+    graph_ok = verify_graph.report(verify_graph.run_checks(mem))
+    return 0 if people_ok and graph_ok else 1
 
 
 def cmd_graph(extract: bool) -> int:
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.graph import build, ner
+    from memgraph.graph import verify as verify_graph
 
     mem = open_memory(MEMORY_DB)
     if extract:
@@ -100,7 +105,8 @@ def cmd_graph(extract: bool) -> int:
               "          Run without --no-places.", file=sys.stderr)
         return 1
     print(build.format_report(build.build_graph(mem)))
-    return 0
+    print()
+    return 0 if verify_graph.report(verify_graph.run_checks(mem)) else 1
 
 
 def cmd_places(n: int, rejected: bool) -> int:
