@@ -13,7 +13,7 @@ import random
 import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
-from typing import Sequence
+from typing import Iterable
 
 from memgraph.sources.base import Source
 
@@ -108,11 +108,12 @@ def unix_to_iso(ts: int) -> str:
     return datetime.fromtimestamp(ts, timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def ingest(sources: Source | Sequence[Source], dst: sqlite3.Connection,
+def ingest(sources: Source | Iterable[Source], dst: sqlite3.Connection,
            snapshot_sha256: str | None = None) -> dict:
     """Rebuild memory.db's M1 tables from one or more sources."""
-    if not isinstance(sources, Sequence):
-        sources = [sources]
+    # One source, or any iterable of them. A generator has to be drawn out here:
+    # the sources are named in the run record before any of them is read.
+    sources = [sources] if isinstance(sources, Source) else list(sources)
     counts: Counter = Counter()
     dst.isolation_level = None  # explicit transaction below
     dst.execute("BEGIN IMMEDIATE")

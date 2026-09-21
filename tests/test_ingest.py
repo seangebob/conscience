@@ -312,6 +312,23 @@ def test_report_counts_and_coverage(build):
     assert stored["messages"] == 11
 
 
+def test_sources_may_be_given_one_at_a_time_in_a_list_or_as_a_generator(build, tmp_path):
+    """A generator is the natural shape once sources come from configuration."""
+    db, _ = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.message(chat=10, date=ns(T0), handle=ALICE, text="hi")
+    path = db.done()
+
+    def source():
+        return IMessageSource(open_snapshot(path))
+
+    for i, arg in enumerate([source(), [source()], (source() for _ in range(1))]):
+        mem = open_memory(tmp_path / f"memory{i}.db")
+        report = ingest(arg, mem)
+        assert report["messages"] == 1
+        assert report["sources"] == ["imessage_mac"]
+
+
 def test_rerun_rebuilds_without_duplicates(build, tmp_path):
     db, run = build
     db.chat(10, STYLE_DIRECT, [ALICE])
