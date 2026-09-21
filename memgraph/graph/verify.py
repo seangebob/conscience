@@ -48,7 +48,19 @@ def check_nodes_have_people(conn) -> Finding:
 
 
 def check_weights_match_m2(conn) -> Finding:
-    """`messaged` weights are message counts M2 already arrived at."""
+    """`messaged` weights are message counts M2 already arrived at.
+
+    Direction is anchored on the owner's own node. A source that never says
+    which handles are the owner's leaves nothing to anchor it to, and M2.4
+    treats that as a fact about the source rather than a fault — so this
+    abstains instead of reporting every relationship as wrong.
+    """
+    if not _q(conn, "SELECT count(*) FROM nodes WHERE is_self = 1"):
+        return Finding("edge weights are M2's counts", False,
+                       "no direction to check: the source never said which handles are yours",
+                       "Not a fault — `messaged` edges need an owner to point at or away from. "
+                       "Co-presence and mentions are unaffected",
+                       advisory=True)
     mismatched = _q(conn, """SELECT count(*) FROM person_reciprocity pr
         JOIN nodes n ON n.person_id = pr.person_id AND n.is_self = 0
         WHERE pr.direct_received != coalesce(

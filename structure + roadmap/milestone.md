@@ -248,6 +248,7 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 **M3.4 notes (built):**
 - The invariants are the ones whose failure would be inherited in silence: a citation pointing at no message, a node whose person was rebuilt, an edge weight that disagrees with M2, a place nobody named, a co-presence pair stored twice, and a lost side with no gap recorded.
 - **A graph that exists is current.** Re-running any earlier step drops it, so there is no such thing as a graph built from people who have since been rebuilt. That is enforced by the teardown order rather than checked here, which is the stronger place for it — and a test now asserts that every table the graph layer creates appears in that list, because it went stale three times in two days, once per new table.
+- A source that never reports the owner's own handles has no direction to check: `messaged` edges need an owner to point at or away from. M2.4 treats a missing self as a fact about the source rather than a fault, so the weight invariant abstains instead of reporting every relationship as wrong. iMessage reports self handles, so this only bites the second source — which is when it would have been hardest to diagnose.
 - `memgraph verify` runs M2's checks and M3's together; `memgraph graph` runs M3's immediately after building, so a broken build fails on the spot rather than at the next milestone.
 
 **Constraints inherited from M2** (read before writing `build.py`)

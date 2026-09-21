@@ -82,6 +82,20 @@ def test_an_edge_weight_that_disagrees_with_m2_fails(mem):
     assert not findings(mem)["edge weights are M2's counts"].ok
 
 
+def test_a_source_that_never_named_the_owner_is_a_review_not_a_failure(tmp_path):
+    """M2.4 treats a missing self as a fact about the source. `messaged` edges
+    need an owner to point at, so there is simply no direction to check — and
+    reporting every relationship as wrong would be the worse answer."""
+    conn = memory_db(tmp_path / "no-self.db")
+    add_handle(conn, ADA)
+    for i in range(3):
+        add_message(conn, sender=ADA, counterpart=ADA, ts=T0 + i)
+    assert built(conn)["messaged"] == 0
+    weights = findings(conn)["edge weights are M2's counts"]
+    assert not weights.ok and weights.advisory
+    assert verify.report(verify.run_checks(conn)) is True, "a review must not fail the run"
+
+
 def test_a_place_nobody_named_fails(mem):
     add_message(mem, sender=ADA, counterpart=ADA, ts=T0)
     built(mem)
