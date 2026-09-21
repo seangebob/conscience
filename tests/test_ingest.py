@@ -368,6 +368,20 @@ def test_spot_check_spans_years(build):
     assert [r["ts_unix"] for r in picked] == sorted(r["ts_unix"] for r in picked)
 
 
+def test_the_same_seed_gives_the_same_sample(build):
+    """A seed that does not guarantee the same rows twice guarantees nothing.
+    The shuffle is seeded; what goes into it has to be ordered too, because
+    row order without ORDER BY is SQLite's choice, not ours."""
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    for i in range(40):
+        db.message(chat=10, date=ns(T0 + i * 86_400), handle=ALICE, text=f"m{i}")
+    _, mem = run()
+    first = [r["id"] for r in spot_check(mem, n=8, seed=7)]
+    second = [r["id"] for r in spot_check(mem, n=8, seed=7)]
+    assert first == second and len(first) == 8
+
+
 def test_spot_check_fills_sample_when_years_are_uneven(build):
     db, run = build
     db.chat(10, STYLE_DIRECT, [ALICE])

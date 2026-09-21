@@ -284,7 +284,10 @@ def spot_check(dst: sqlite3.Connection, n: int = 10, seed: int | None = None) ->
             "SELECT m.id, m.source, m.source_id, m.ts_unix, m.ts_utc, m.chat_kind, m.is_from_me,"
             " m.sender, m.counterpart, c.name AS chat_name, m.text"
             " FROM messages m LEFT JOIN chats c ON c.id = m.chat_id"
-            " WHERE m.text IS NOT NULL AND substr(m.ts_utc, 1, 4) = ?", (year,)).fetchall()
+            " WHERE m.text IS NOT NULL AND substr(m.ts_utc, 1, 4) = ?"
+            # The shuffle below is seeded, so it is only reproducible if what
+            # goes into it is. Row order without ORDER BY is SQLite's choice.
+            " ORDER BY m.ts_unix, m.id", (year,)).fetchall()
         rng.shuffle(rows)
         pools[year] = rows
 

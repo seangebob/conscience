@@ -130,7 +130,7 @@ def _authors(conn: sqlite3.Connection, self_person: int | None) -> dict[int, int
     `person_messages` answers: for a message you sent, that view names the
     recipient. A mention belongs to whoever typed it.
     """
-    authors = {}
+    authors = {}   # a lookup, so the order rows arrive in does not matter
     for message_id, is_from_me, person_id in conn.execute(
         "SELECT m.id, m.is_from_me, ph.person_id FROM messages m"
         " LEFT JOIN handles h ON h.source = m.source AND h.raw = m.sender"
