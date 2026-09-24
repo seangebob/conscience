@@ -74,14 +74,26 @@ def detect(counts: np.ndarray, *, signal: str = SIGNAL, cost: str = COST,
     return algo.predict(pen=penalty * scale * math.log(len(y)))[:-1]
 
 
+def _span(counts: np.ndarray, start: int, end: int, on: bool) -> "Segment":
+    window = counts[start:end]
+    return Segment(start, end, float((window > 0).mean()), float(window.mean()), on)
+
+
 def segments(counts: np.ndarray, breaks: list[int], *, off_rate: float = OFF_RATE,
-             min_active: int = MIN_ACTIVE) -> list[Segment]:
+             min_active: int = MIN_ACTIVE, min_gap: int = MIN_QUIET) -> list[Segment]:
     """Read each regime off the raw counts, then merge neighbours in the same state.
 
     A segment is "on" only if it has enough active weeks in absolute terms as
     well as in proportion: a lone message inside a short segment is 25% active
     and still not a regime. Without that, one stray text in a long silence
     turned "new" into "reawakened" 23 times in 60 on the calibration set.
+
+    A quiet spell between two active stretches must last `min_gap` weeks to
+    count, the same as a silence at either end — otherwise it is folded into
+    the activity around it. On the real data, a parent texted almost every
+    week was called "reawakened" after an 8-week pause: statistically clear,
+    because the relationship was so busy, and meaningless all the same. The
+    calibration never caught it because every gap it planted was 20+ weeks.
     """
     edges = [0, *breaks, len(counts)]
     raw = []
@@ -94,12 +106,16 @@ def segments(counts: np.ndarray, breaks: list[int], *, off_rate: float = OFF_RAT
     merged: list[Segment] = []
     for seg in raw:
         if merged and merged[-1].on == seg.on:
-            prev = merged[-1]
-            window = counts[prev.start:seg.end]
-            merged[-1] = Segment(prev.start, seg.end, float((window > 0).mean()),
-                                 float(window.mean()), seg.on)
+            merged[-1] = _span(counts, merged[-1].start, seg.end, seg.on)
         else:
             merged.append(seg)
+    # States alternate now, so every inner "off" sits between two "on"s.
+    i = 1
+    while i < len(merged) - 1:
+        if not merged[i].on and merged[i].length < min_gap:
+            merged[i - 1:i + 2] = [_span(counts, merged[i - 1].start, merged[i + 1].end, True)]
+        else:
+            i += 1
     return merged
 
 
@@ -113,8 +129,20 @@ def _seasonal(segs: list[Segment]) -> bool:
     return all(abs(g - SEASON) <= SEASON_SLACK for g in gaps)
 
 
-def classify(segs: list[Segment], weeks: int) -> tuple[str, str]:
-    """(shape, why). Where the relationship is now decides first."""
+def _weeks_with_messages(seg: Segment) -> int:
+    return round(seg.active_rate * seg.length)
+
+
+def classify(segs: list[Segment], weeks: int, *, counts: np.ndarray | None = None,
+             label=None) -> tuple[str, str]:
+    """(shape, why). Where the relationship is now decides first.
+
+    `why` is written for a person checking it against their memory, so it
+    says a date where it can (`label` turns a week index into one) and never
+    calls a stretch silent that had a message in it: "quiet" is a regime,
+    "silent" is a claim about every week.
+    """
+    label = label or (lambda w: f"week {w}")
     on = [s for s in segs if s.on]
     if not on:
         return "steady", "no regime clear of the noise"
@@ -123,13 +151,26 @@ def classify(segs: list[Segment], weeks: int) -> tuple[str, str]:
         return "seasonal", f"{len(on)} bursts about a year apart ({pattern})"
     last, first = segs[-1], segs[0]
     if not last.on and last.length >= MIN_QUIET:
-        return "faded", f"silent for the last {last.length} weeks ({pattern})"
-    gaps = [s for s in segs[1:-1] if not s.on]
+        strays = _weeks_with_messages(last)
+        if not strays:
+            return "faded", f"silent since {label(last.start)}, {last.length} weeks ({pattern})"
+        latest = (last.start + int(np.flatnonzero(counts[last.start:])[-1])
+                  if counts is not None else None)
+        tail = f", the last in {label(latest)}" if latest is not None else ""
+        return "faded", (f"quiet since {label(last.start)}, {last.length} weeks — messages in"
+                         f" only {strays} of them{tail} ({pattern})")
+    gaps = [s for s in segs[1:-1] if not s.on and s.length >= MIN_QUIET]
     if gaps:
-        return "reawakened", f"returned after {max(g.length for g in gaps)} quiet weeks ({pattern})"
+        gap = max(gaps, key=lambda g: g.length)
+        return "reawakened", (f"quiet for {gap.length} weeks from {label(gap.start)},"
+                              f" back in {label(gap.end)} ({pattern})")
     if not first.on and first.length >= MIN_LEAD:
-        return "new", f"began in week {first.end} of {weeks} ({pattern})"
-    return "steady", f"no lasting silence ({pattern})"
+        strays = _weeks_with_messages(first)
+        if not strays:
+            return "new", f"began in {label(first.end)} ({pattern})"
+        return "new", (f"took off in {label(first.end)}, after messages in {strays} earlier"
+                       f" week{'s' if strays > 1 else ''} ({pattern})")
+    return "steady", f"no silence of {MIN_QUIET}+ weeks ({pattern})"
 
 
 def seasonal_by_year(counts: np.ndarray, *, width: int = SEASON_WINDOW,
@@ -160,14 +201,14 @@ def seasonal_by_year(counts: np.ndarray, *, width: int = SEASON_WINDOW,
     return None
 
 
-def shape_of(counts: np.ndarray, **knobs) -> tuple[str, str, list[Segment]]:
+def shape_of(counts: np.ndarray, *, label=None, **knobs) -> tuple[str, str, list[Segment]]:
     breaks = detect(counts, **{k: v for k, v in knobs.items()
                                if k in ("signal", "cost", "penalty", "min_size")})
     segs = segments(counts, breaks, **{k: v for k, v in knobs.items()
-                                       if k in ("off_rate", "min_active")})
+                                       if k in ("off_rate", "min_active", "min_gap")})
     pattern = "-".join("on" if s.on else "off" for s in segs)
     yearly = seasonal_by_year(counts)
     if yearly:
         return "seasonal", f"{yearly} ({pattern})", segs
-    shape, why = classify(segs, len(counts))
+    shape, why = classify(segs, len(counts), counts=counts, label=label)
     return shape, why, segs

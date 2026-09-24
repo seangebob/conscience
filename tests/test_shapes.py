@@ -209,7 +209,7 @@ def test_activity_all_year_round_is_not_a_season_even_if_it_includes_every_summe
 def test_shapes_are_read_correctly_on_series_shaped_like_the_real_ones():
     """The tuning was done on synthetic series with the real data's statistics,
     because tuning on the real relationships would mean reading them. On 500
-    held-out series it scored 82% balanced accuracy and never once called a
+    held-out series it scored 86% balanced accuracy and never once called a
     relationship seasonal that was not. This keeps it there, on a smaller set
     it has never seen, with room for sampling noise.
     """
@@ -227,3 +227,55 @@ def test_shapes_are_read_correctly_on_series_shaped_like_the_real_ones():
     balanced = sum(hits.values()) / (per_shape * len(SHAPES))
     assert balanced >= 0.70, {s: f"{n}/{per_shape}" for s, n in hits.items()}
     assert false_seasonal == 0, "seasonal must never be claimed on another shape"
+
+
+# --- found in the owner's real list ---------------------------------------------
+
+def test_a_short_pause_in_a_busy_relationship_is_not_a_reawakening():
+    """A parent texted nearly every week, then an 8-week pause: statistically a
+    clear change, and still just a pause. A quiet spell in the middle must last
+    as long as one at either end before it counts."""
+    x = np.array([3] * 60 + [0] * 8 + [3] * 85)
+    segs = segments(x, [60, 68])
+    assert [s.on for s in segs] == [True], "the pause is folded into the activity"
+    assert classify(segs, len(x), counts=x)[0] == "steady"
+
+
+def test_a_long_pause_still_is_one():
+    x = np.array([3] * 40 + [0] * 30 + [3] * 83)
+    segs = segments(x, [40, 70])
+    assert [s.on for s in segs] == [True, False, True]
+    assert classify(segs, len(x), counts=x)[0] == "reawakened"
+
+
+def test_a_quiet_stretch_with_a_message_in_it_is_not_called_silent():
+    """On the real list, 11 of 17 fades said "silent for N weeks" over a
+    stretch that had a message in it."""
+    x = np.array([3] * 40 + [0] * 30 + [2] + [0] * 82)
+    segs = [Segment(0, 40, 1.0, 3.0, True), Segment(40, 153, 1 / 113, 2 / 113, False)]
+    shape, why = classify(segs, len(x), counts=x, label=lambda w: f"W{w}")
+    assert shape == "faded" and "silent" not in why
+    assert why.startswith("quiet since W40") and "messages in only 1 of them, the last in W70" in why
+
+
+def test_a_truly_silent_stretch_says_so():
+    x = np.array([3] * 40 + [0] * 113)
+    segs = [Segment(0, 40, 1.0, 3.0, True), Segment(40, 153, 0.0, 0.0, False)]
+    assert classify(segs, len(x), counts=x, label=lambda w: f"W{w}")[1].startswith(
+        "silent since W40")
+
+
+def test_a_relationship_with_earlier_messages_did_not_begin_when_it_took_off():
+    x = np.array([0] * 20 + [1] + [0] * 38 + [3] * 94)
+    segs = [Segment(0, 59, 1 / 59, 1 / 59, False), Segment(59, 153, 1.0, 3.0, True)]
+    shape, why = classify(segs, len(x), counts=x, label=lambda w: f"W{w}")
+    assert shape == "new" and why.startswith("took off in W59, after messages in 1 earlier week")
+
+
+def test_descriptions_carry_dates_not_week_numbers(mem):
+    """"Began in week 59 of 152" means nothing to the person reading it."""
+    talk(mem, ADA, range(30))
+    talk(mem, BOB, [100])
+    shaped(mem)
+    why = mem.execute("SELECT why FROM shapes").fetchone()[0]
+    assert "2024" in why and "week " not in why

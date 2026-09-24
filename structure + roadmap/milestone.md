@@ -322,7 +322,7 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 | # | Task | Deliverable | Done when |
 |---|---|---|---|
 | **M4.1** ✅ | Weekly series | `signal/frequency.py` — `relationships` (with the eligibility gate and its reasons) and `relationship_weeks`, zero-filled across the corpus | **Done.** 153-week corpus, 161 relationships, **25 with a shape to read** (9 direct, 16 group) across 21 people; 3,825 zero-filled weekly rows, **81% of them empty** |
-| **M4.2** ✅ | Changepoints + shapes | `signal/changepoints.py` (detector), `signal/shapes.py` (storage), `memgraph shape` (counts only) | **Done.** On your data: 25 relationships → **17 faded, 5 new, 2 reawakened, 1 steady, 0 seasonal**; 51 changepoints, each dated with the messages either side. Tuned against synthetic series matched to the real data's statistics rather than the real relationships, which would mean reading them: **82% balanced accuracy on 500 held-out series**, seasonal never falsely claimed |
+| **M4.2** ✅ | Changepoints + shapes | `signal/changepoints.py` (detector), `signal/shapes.py` (storage), `memgraph shape` (counts only) | **Done.** On your data: 25 relationships → **17 faded, 6 new, 2 steady, 0 reawakened, 0 seasonal**; 35 changepoints, each dated with the messages either side. Tuned against synthetic series matched to the real data's statistics rather than the real relationships, which would mean reading them: **86% balanced accuracy on 500 held-out series**, seasonal never falsely claimed |
 | **M4.3** ✅ | CLI + verify | `signal/verify.py` — 6 invariants + 2 reviews, run by `shape` and `verify`; `signal/display.py` — `shape --list` and `shape --person NAME` (owner-run) | **Built.** All six hold on real data. The list numbers each relationship with a sparkline of the signal the detector reads; the detail dates every change and quotes the message either side. **Waiting on you**: how many of your top 20 ring true |
 
 **Done when**
@@ -353,18 +353,22 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
   - *new read as reawakened* — a stray message inside the silence before a relationship began made a spurious on-off-on. A stricter "off" threshold (8%, from 5%) fixed most of it.
   - *seasonal read as faded*, 39 times in 60 — the sparsest yearly bursts fell below the segmentation. A second test that folds the series by year (**same 8 weeks, 3 years running, 70%+ of all activity**) raised seasonal recall 25% → 75% and "faded" precision 57% → 77%, without once calling anything seasonal that was not.
   - *reawakened read as steady* — partly **unfixable, and worth knowing**: for a relationship active in 20% of weeks, a 20-week silence happens by chance about a third of the time. Some quiet spells are indistinguishable from how often two people talk.
-- **Held-out result**, on 500 series no sweep ever saw:
+- **Held-out result**, on 500 series no sweep ever saw (after the gap rule below):
 
-  | truth \ called | steady | faded | new | reawakened | seasonal | recall |
+  | truth \\ called | steady | faded | new | reawakened | seasonal | recall |
   |---|---|---|---|---|---|---|
-  | steady | 97 | 0 | 1 | 2 | 0 | 97% |
+  | steady | 98 | 0 | 1 | 1 | 0 | 98% |
   | faded | 3 | 96 | 0 | 1 | 0 | 96% |
-  | new | 2 | 2 | 70 | 26 | 0 | 70% |
-  | reawakened | 17 | 1 | 2 | 80 | 0 | 80% |
+  | new | 2 | 2 | 87 | 9 | 0 | 87% |
+  | reawakened | 18 | 1 | 2 | 79 | 0 | 79% |
   | seasonal | 8 | 22 | 0 | 2 | 68 | 68% |
-  | **precision** | 76% | 79% | 96% | 72% | **100%** | |
+  | **precision** | 76% | 79% | 97% | 86% | **100%** | |
 
-  82% balanced, against 83% on the tuning set — not overfit. The synthetic data's burstiness tail is milder than the real one (p90 dispersion 55 vs 114), so treat 82% as an upper bound. **The real test is still yours** (M4.3): ≥15 of your top 20 matching your own memory.
+  86% balanced. The synthetic data's burstiness tail is milder than the real one (p90 dispersion 55 vs 114), so treat it as an upper bound. **The real test is still yours**: ≥15 of your top 20 matching your own memory.
+- **The owner's real list found three things the calibration could not** (2026-09-24):
+  - *"Reawakened" fired on ordinary pauses.* A parent texted nearly every week was "reawakened" after an 8-week break; another relationship after 6. Faded and new needed 12 weeks of silence, but a gap in the middle needed only 4 — and every gap the calibration planted was 20+ weeks, so nothing tested a short one. A quiet spell now needs 12 weeks wherever it falls, and shorter ones fold into the activity around them. Reawakened went 2 → 0 on the real data, changepoints 51 → 35 — and on held-out data balanced accuracy rose **82% → 86%**, "new" recall 70% → 87%: the flaw had been costing accuracy everywhere, not just here.
+  - *"Silent for the last N weeks" was false for 11 of 17 fades.* The quiet stretch is correctly a regime of silence, but it had a message or two in it. Descriptions now say "quiet since <date>, N weeks — messages in only K of them, the last in <date>", and keep "silent" for the 6 that were.
+  - *"Began in week 59" was false for 5 of 6 new relationships*, which had earlier messages; now "took off in <date>, after messages in K earlier weeks". And every description gives a month and year instead of a week index.
 - **"17 of 25 faded" was checked against a plain fact.** 16 relationships have had no messages at all for 12+ weeks, and the detector calls every one of them faded. The 17th had a single brief exchange (2 messages, one week) in three months of otherwise dormant relationship — faded by the rule that one exchange is not a regime. Group chats account for 13 of the 17, which fits: group chats tend to be about something, and end with it.
 - **The current week is left out.** The snapshot is taken part-way through it; counted as a full week it would make every relationship drop off at the moment it was measured.
 - A changepoint is a switch between "on" and "off" only. A relationship that cooled from daily to weekly without ever going quiet reads as steady — a deliberate limit: level shifts inside "on" were noise at the burstiness measured here.

@@ -14,6 +14,7 @@ exactly the moment it was measured.
 
 import sqlite3
 from collections import Counter
+from datetime import datetime, timezone
 
 import numpy as np
 
@@ -62,6 +63,11 @@ SCHEMA = [
 ]
 
 
+def _month(week_start: int) -> str:
+    """How a person names a time: "Mar 2025", not "week 59 of 152"."""
+    return datetime.fromtimestamp(week_start, timezone.utc).strftime("%b %Y")
+
+
 def _drop(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE IF EXISTS changepoints")
     conn.execute("DROP TABLE IF EXISTS shapes")
@@ -102,7 +108,7 @@ def build_shapes(conn: sqlite3.Connection, *, manage_transaction: bool = True) -
         for (person_id, kind), weeks in series.items():
             weeks = weeks[:-1]   # the current week is unfinished
             x = np.array([n for _, n in weeks])
-            shape, why, segs = shape_of(x)
+            shape, why, segs = shape_of(x, label=lambda w, weeks=weeks: _month(weeks[w][0]))
             pattern = "-".join("on" if s.on else "off" for s in segs)
             counts[shape] += 1
             conn.execute(

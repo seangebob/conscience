@@ -106,7 +106,7 @@ def show_list(conn: sqlite3.Connection, n: int, out=None) -> int:
         bar = sparkline(_weekly(conn, pid, kind, weeks))
         print(f"{i:>3}  {_who(conn, pid)[:24]:<24} {kind:6} {msgs:>6,}  {shape:<11} {bar}",
               file=out)
-        print(f"{'':>3}  {'':<24} {'':6} {'':>6}  {'':<11} {why.split(' (')[0]}", file=out)
+        print(f"{'':>3}  {'':<24} {'':6} {'':>6}  {'':<11} {why.rsplit(' (', 1)[0]}", file=out)
     print("\nThe test for M4 is the shape word, not the sparkline: of the first 20 lines, does"
           " faded / new /\nsteady / reawakened / seasonal match what you remember for at least 15?"
           " Tell me the numbers that\nare wrong. Detail on any one: `memgraph shape --person NAME`.",

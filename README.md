@@ -72,7 +72,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python -m memgraph shape --list            # every relationship, numbered, with a sparkline
    uv run python -m memgraph shape --person NAME     # one person: each change dated, with what was said either side
    ```
-   The detector was tuned on synthetic series matched to your data's statistics rather than on your relationships themselves: 82% balanced accuracy on 500 held-out series, and it has never called a relationship seasonal that was not.
+   The detector was tuned on synthetic series matched to your data's statistics rather than on your relationships themselves: 86% balanced accuracy on 500 held-out series, and it has never called a relationship seasonal that was not.
 8. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
