@@ -93,8 +93,13 @@ def test_people_before_resolve_points_to_resolve(tmp_path, monkeypatch, capsys):
     assert "python -m memgraph ingest" not in captured.err
 
 
-def test_people_with_stale_m2_schema_points_to_resolve(monkeypatch, capsys):
+def test_people_with_stale_m2_schema_points_to_resolve(tmp_path, monkeypatch, capsys):
+    """A stale M2 schema means ingest has run and resolve is out of date.
+    The test sets that state up rather than assuming it — it once passed only
+    because the owner's real memory.db supplied the ingested messages."""
     import memgraph.__main__ as cli
+
+    configure(tmp_path, monkeypatch)
 
     def stale_schema(_n):
         raise sqlite3.OperationalError("no such column: contacts.kind")

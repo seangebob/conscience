@@ -50,3 +50,15 @@ def test_memory_db_is_writable(tmp_path):
     conn.commit()
     assert path.exists()
     assert conn.execute("PRAGMA foreign_keys").fetchone()[0] == 1
+
+
+
+def test_the_test_suite_cannot_see_the_real_data_directory():
+    """conftest points MEMGRAPH_DATA_DIR at a throwaway directory before
+    memgraph.db is imported. If that ever stops happening, a test's result can
+    silently depend on — or reach into — the owner's real messages."""
+    import memgraph.db as db
+
+    assert db.DATA_DIR != db.DEFAULT_DATA_DIR
+    assert db.DEFAULT_DATA_DIR not in db.MEMORY_DB.parents
+    assert "memgraph-tests-" in str(db.DATA_DIR)
