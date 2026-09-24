@@ -253,3 +253,48 @@ def test_showing_before_building_names_the_step_that_can_run_next(tmp_path):
     result = run(env, "shape", "--list")
     assert result.returncode == 1 and "memgraph resolve" in result.stderr
     assert "Traceback" not in result.stderr
+
+
+
+# --- the edge cases the M4.3 audit found ---------------------------------------
+
+def test_a_name_with_an_accented_capital_can_be_found(faded):
+    """SQLite's lower() leaves "É" alone, so matching in SQL could never find
+    "Élise" by typing "élise" — or by typing "Élise"."""
+    faded.execute("UPDATE persons SET name = 'Élise Durand' WHERE name = 'Ada Lovelace'")
+    for query in ("élise", "ÉLISE", "Élise"):
+        out = io.StringIO()
+        assert show_person(faded, query, out=out) == 1, query
+        assert "Élise Durand" in out.getvalue()
+
+
+def test_an_underscore_is_an_underscore_not_a_wildcard(faded):
+    out = io.StringIO()
+    assert show_person(faded, "_", out=out) == 0
+    assert "No one matches" in out.getvalue()
+
+
+def test_a_list_with_nothing_to_show_says_why(mem):
+    talk(mem, ADA, range(3))
+    shaped(mem)
+    out = io.StringIO()
+    assert show_list(mem, 40, out=out) == 0
+    assert "50+ messages" in out.getvalue() and "12+ active weeks" in out.getvalue()
+
+
+def test_a_contact_who_never_wrote_is_explained_not_left_blank(faded):
+    faded.execute("UPDATE persons SET name = 'Bob Silent' WHERE id = (SELECT person_id FROM"
+                  " person_handles WHERE key = ?)", (f"tel:{BOB}",))
+    faded.execute("DELETE FROM relationships WHERE person_id = (SELECT person_id FROM"
+                  " person_handles WHERE key = ?)", (f"tel:{BOB}",))
+    out = io.StringIO()
+    show_person(faded, "silent", out=out)
+    assert "No messages with them" in out.getvalue()
+
+
+def test_an_empty_list_is_not_an_error_at_the_command_line(mem, tmp_path):
+    talk(mem, ADA, range(3))
+    shaped(mem)
+    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path)}
+    result = run(env, "shape", "--list")
+    assert result.returncode == 0 and "No relationship has a shape yet" in result.stdout

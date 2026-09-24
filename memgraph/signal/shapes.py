@@ -18,8 +18,7 @@ from collections import Counter
 import numpy as np
 
 from memgraph.db import sql_values
-from memgraph.signal.changepoints import MIN_QUIET, shape_of
-from memgraph.signal.frequency import WEEK
+from memgraph.signal.changepoints import shape_of
 
 SHAPES = ("steady", "faded", "new", "reawakened", "seasonal")
 CHANGES = ("start", "stop")

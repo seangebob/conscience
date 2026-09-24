@@ -49,7 +49,9 @@ def local_time(ts: int) -> str:
 
 def snippet(text: str | None, width: int = 70) -> str:
     if not text:
-        return "(no text: an attachment or a reaction)"
+        # Reactions never reach here — M1 skips them — so a text-less message
+        # is an attachment, sticker or sketch.
+        return "(no text: an attachment, sticker or sketch)"
     flat = " ".join(text.split())
     return f'"{flat[:width - 1]}…"' if len(flat) > width else f'"{flat}"'
 
@@ -82,6 +84,9 @@ def show_list(conn: sqlite3.Connection, n: int, out=None) -> int:
         " FROM shapes s JOIN relationships r USING (person_id, chat_kind)"
         " ORDER BY r.messages DESC LIMIT ?", (n,)).fetchall()
     if not rows:
+        from memgraph.signal.frequency import MIN_ACTIVE_WEEKS, MIN_MESSAGES
+        print(f"No relationship has a shape yet: it takes {MIN_MESSAGES}+ messages spread over"
+              f" {MIN_ACTIVE_WEEKS}+ active weeks, and none here has both.", file=out)
         return 0
     first, last = _span(conn)
     print(f"{len(rows)} relationships, busiest first. Each bar runs {first} → {last};"
@@ -101,11 +106,16 @@ def show_list(conn: sqlite3.Connection, n: int, out=None) -> int:
 def show_person(conn: sqlite3.Connection, query: str, out=None) -> int:
     """One person's relationships, with every change dated and bracketed."""
     out = out or sys.stdout
-    like = f"%{query.casefold()}%"
-    matches = [r[0] for r in conn.execute(
-        "SELECT DISTINCT p.id FROM persons p LEFT JOIN person_handles ph ON ph.person_id = p.id"
-        " WHERE p.kind = 'person' AND p.is_self = 0"
-        " AND (lower(p.name) LIKE ? OR lower(ph.key) LIKE ?)", (like, like))]
+    # Matched in Python, not with SQL LIKE: SQLite's lower() only folds ASCII,
+    # so "Élise" could never be found by typing "élise" — and LIKE would read
+    # an underscore in the query as "any character".
+    wanted = query.casefold()
+    matches = [pid for pid, name, keys in conn.execute(
+        "SELECT p.id, p.name, group_concat(ph.key, char(31)) FROM persons p"
+        " JOIN person_handles ph ON ph.person_id = p.id"
+        " WHERE p.kind = 'person' AND p.is_self = 0 GROUP BY p.id ORDER BY p.id")
+        if wanted in (name or "").casefold()
+        or any(wanted in key.casefold() for key in keys.split("\x1f"))]
     if not matches:
         print(f"No one matches {query!r}.", file=out)
         return 0
@@ -116,9 +126,13 @@ def show_person(conn: sqlite3.Connection, query: str, out=None) -> int:
         return len(matches)
     pid = matches[0]
     print(_who(conn, pid), file=out)
-    for kind, messages, eligible, excluded, active in conn.execute(
+    relationships = conn.execute(
         "SELECT chat_kind, messages, eligible, excluded_for, active_weeks FROM relationships"
-        " WHERE person_id = ? ORDER BY chat_kind", (pid,)).fetchall():
+        " WHERE person_id = ? ORDER BY chat_kind", (pid,)).fetchall()
+    if not relationships:
+        print("\n  No messages with them in this history — they are in your contacts,"
+              " not in your conversations.", file=out)
+    for kind, messages, eligible, excluded, active in relationships:
         print(f"\n  {kind}: {messages:,} messages over {active} active weeks", file=out)
         if not eligible:
             print(f"  no shape — {excluded.replace('_', ' ')}", file=out)

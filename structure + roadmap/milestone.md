@@ -376,6 +376,11 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - Mutation testing then found **two of the new tests passing for the wrong reason**: one nulled a bracket and filled the other with someone else's message, so it failed on the wrong clause; the other tested a 10%-active stretch, which rounds to a visible bar anyway, so it never exercised a sliver rounding down to blank. Both rewritten; all five mutations now fail a test.
 - `DIRECTION_DEPENDENT` is empty — none of the five shapes says who went quiet — so that half of the direction invariant is vacuous today. It is there for the first shape that would need it; the other half (the flag copied faithfully from `relationships`) is not vacuous and is tested.
 - The bare `memgraph shape` prints counts only, with a test that runs it through the real CLI and asserts no name, handle or message text appears. Showing never rebuilds.
+- **Audit before closing M4** found five things, all fixed:
+  - Advice named the layer a missing table belongs to, not the first step not yet run — on an empty database, `places` said "run `graph`", which fails at once. It now walks back through each step's prerequisites and names the earliest missing.
+  - A test passed locally only because it read the owner's real `memory.db`; CI, with no such file, failed it. Nothing was written, but a result depended on personal data. conftest now isolates the whole suite from the real data directory before anything can look it up, and a test asserts that.
+  - `--person` matched names with SQLite's `lower()`, which folds only ASCII, so a name beginning with an accented capital could never be found. No name in this Contacts has one; the next might. Also read `_` as a wildcard. Now matched in Python.
+  - `--list` with nothing eligible printed nothing and exited 1; `--person` on a contact who never wrote printed only the name. Both now say why.
 - Week labels are the calendar date the week starts on; message times are local. Weeks begin Monday 00:00 UTC, so in Eastern time a Sunday-evening message sits in the next week — the label says which Monday, and the bracketing messages show the real moment.
 
 **Gotchas**

@@ -192,7 +192,8 @@ def cmd_shape(show_list: bool, person: str | None, n: int) -> int:
         mem.execute("SELECT 1 FROM shapes LIMIT 1")
         if person:
             return 0 if display.show_person(mem, person) else 1
-        return 0 if display.show_list(mem, n) else 1
+        display.show_list(mem, n)   # nothing eligible is an answer, not an error
+        return 0
     print(frequency.format_report(frequency.build_series(mem)))
     print()
     print(shapes.format_report(shapes.build_shapes(mem)))
