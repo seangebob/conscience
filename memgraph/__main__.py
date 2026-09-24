@@ -24,6 +24,40 @@ from memgraph.db import SyncedLocationError
 from memgraph.resolve.overrides import OverridesError
 
 
+NEXT_STEP = {
+    "ingest": "No ingested messages found. Run `uv run python -m memgraph ingest` first.",
+    "resolve": "No resolved people found. Run `uv run python -m memgraph resolve` first.",
+    "graph": "No graph built. Run `uv run python -m memgraph graph` first — `resolve` and"
+             " `ingest` clear it, because it is built from what they produce.",
+}
+
+
+def missing_step(error: str) -> str | None:
+    """The command that builds the table an error says is missing.
+
+    Guessing from which command failed sent `places` users back to `resolve` —
+    the step that had just cleared the places — so following the advice looped.
+    The table names come from the layers' own teardown lists, not a third copy.
+    """
+    import re
+
+    from memgraph.graph import ALL_OBJECTS as GRAPH
+    from memgraph.resolve import M2_OBJECTS
+    from memgraph.signal import SIGNAL_OBJECTS
+
+    found = re.search(r"no such table: (?:\w+\.)?(\w+)", error)
+    if not found:
+        return None   # a missing column: an older schema, left to the caller
+    table = found.group(1)
+    if table in {name for _, name in SIGNAL_OBJECTS}:
+        return None   # M4 has no command of its own yet
+    if table in {name for _, name in GRAPH}:
+        return "graph"
+    if table in {name for _, name in M2_OBJECTS}:
+        return "resolve"
+    return "ingest"
+
+
 def cmd_ingest() -> int:
     from memgraph.db import CHAT_DB, MEMORY_DB, SNAPSHOT_DIR, open_memory, open_snapshot
     from memgraph.ingest.pipeline import format_report, ingest
@@ -266,10 +300,10 @@ def main(argv=None) -> int:
             OverridesError) as error:
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):
-            if args.command in ("people", "suggestions", "verify", "graph", "places"):
-                detail = "No resolved people found. Run `uv run python -m memgraph resolve` first."
-            else:
-                detail = "No ingested messages found. Run `uv run python -m memgraph ingest` first."
+            step = missing_step(str(error)) or (
+                "resolve" if args.command in ("people", "suggestions", "verify", "graph", "places")
+                else "ingest")
+            detail = NEXT_STEP[step]
         else:
             detail = str(error)
         print(f"memgraph: {detail}", file=sys.stderr)

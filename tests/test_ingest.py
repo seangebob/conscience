@@ -437,6 +437,41 @@ def test_cli_spot_check_before_ingest_has_friendly_error(tmp_path):
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.parametrize("error, step", [
+    ("no such table: messages", "ingest"),
+    ("no such table: person_messages", "resolve"),
+    ("no such table: handle_keys", "resolve"),
+    ("no such table: place_candidates", "graph"),
+    ("no such table: nodes", "graph"),
+    ("no such table: main.edges", "graph"),
+])
+def test_a_missing_table_names_the_step_that_builds_it(error, step):
+    from memgraph.__main__ import missing_step
+    assert missing_step(error) == step
+
+
+def test_places_after_resolve_points_at_graph_not_back_at_resolve(build, tmp_path):
+    """`resolve` clears extracted places. Telling the user to run `resolve`
+    again — which is what this said — clears them again: the advice looped."""
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.message(chat=10, date=ns(T0), handle=ALICE, text="hi")
+    data = tmp_path / "data"
+    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(data)}
+    (data / "snapshots").mkdir(parents=True)
+    db.done().rename(data / "snapshots" / "chat.db")
+    repo = Path(__file__).resolve().parent.parent
+    for command in ("ingest", "resolve"):
+        subprocess.run([sys.executable, "-m", "memgraph", command], env=env,
+                       capture_output=True, text=True, cwd=repo, check=True)
+    result = subprocess.run([sys.executable, "-m", "memgraph", "places"], env=env,
+                            capture_output=True, text=True, cwd=repo)
+    assert result.returncode == 1
+    assert "memgraph graph" in result.stderr
+    assert "memgraph resolve" not in result.stderr.split("—")[0]
+    assert "Traceback" not in result.stderr
+
+
 @pytest.mark.parametrize("attachment_only", [False, True], ids=["empty", "attachment-only"])
 def test_cli_ingest_without_textable_messages_is_success(tmp_path, attachment_only):
     data = tmp_path / "data"
