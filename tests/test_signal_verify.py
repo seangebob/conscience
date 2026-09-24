@@ -317,3 +317,59 @@ def test_an_empty_list_is_not_an_error_at_the_command_line(mem, tmp_path):
     env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path)}
     result = run(env, "shape", "--list")
     assert result.returncode == 0 and "No relationship has a shape yet" in result.stdout
+
+
+# --- the detail view, from the owner's example ----------------------------------
+
+@pytest.fixture
+def returned(mem):
+    """Ada, active in one group, quiet for 40 weeks, then active in another."""
+    from tests.fixtures.memdb import add_chat
+    study = add_chat(mem, [ADA], source_id="study")
+    party = add_chat(mem, [ADA, BOB], source_id="party")
+    mem.execute("UPDATE chats SET name = 'Study group' WHERE source_id = 'study'")
+    for weeks, chat in ((range(0, 25), study), (range(65, 90), party)):
+        for w in weeks:
+            for i in range(3):
+                add_message(mem, sender=ADA, chat_kind="group", chat_id=chat,
+                            ts=MONDAY + w * WEEK + i * 3600, text=f"week {w}")
+    talk(mem, BOB, [140])
+    shaped(mem, name="Ada Lovelace")
+    return mem
+
+
+def test_a_stop_and_the_start_after_it_are_one_silence_not_two(returned):
+    """They bracket the same gap, so they quote the same two messages. Printed
+    as two entries, the owner saw every quote twice."""
+    out = io.StringIO()
+    show_person(returned, "lovelace", out=out)
+    text = out.getvalue()
+    assert "quiet 2024-06-" in text and "weeks" in text
+    assert text.count('"week 24"') == 1, "the last message before the gap, quoted once"
+    assert text.count('"week 65"') == 1, "the first message after it, quoted once"
+
+
+def test_the_pattern_is_said_as_the_months_they_were_talking(returned):
+    out = io.StringIO()
+    show_person(returned, "lovelace", out=out)
+    text = out.getvalue()
+    assert "active Jan 2024 – Jun 2024" in text and ", then Mar 2025 – Sep 2025" in text
+    assert "off-on" not in text, "the code is for the machine; the months are for the person"
+
+
+def test_each_group_stretch_says_which_chat_it_was(returned):
+    """The group series joins every chat you share. Two stretches a year apart
+    can be two different groups, and the owner needs to know which."""
+    out = io.StringIO()
+    show_person(returned, "lovelace", out=out)
+    text = out.getvalue()
+    assert "in “Study group”" in text
+    assert "in an unnamed group of 3" in text
+
+
+def test_a_relationship_never_clearly_on_is_not_called_active_throughout():
+    """Twelve active weeks in 152 clears the eligibility gate but not the 8%
+    "on" threshold: no stretch, no changes — and it must not read as active
+    the whole time."""
+    from memgraph.signal.display import _active_stretches
+    assert _active_stretches(None, 1, "direct", [0] * 152, [], "off") == []

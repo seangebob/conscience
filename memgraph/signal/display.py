@@ -76,6 +76,76 @@ def _span(conn) -> tuple[str, str]:
     return fmt(lo), fmt(hi)
 
 
+def _week_starts(conn, person_id: int, kind: str, limit: int) -> list[int]:
+    return [r[0] for r in conn.execute(
+        "SELECT week_start FROM relationship_weeks WHERE person_id = ? AND chat_kind = ?"
+        " AND week < ? ORDER BY week", (person_id, kind, limit))]
+
+
+def _month(week_start: int) -> str:
+    return datetime.fromtimestamp(week_start, timezone.utc).strftime("%b %Y")
+
+
+def _chat_label(conn, person_id: int, lo: int, hi: int) -> str | None:
+    """The group chat most of their messages in [lo, hi) went to."""
+    rows = conn.execute(
+        "SELECT m.chat_id, count(*) FROM person_messages pm JOIN messages m ON m.id = pm.message_id"
+        " WHERE pm.person_id = ? AND pm.chat_kind = 'group' AND pm.ts_unix >= ? AND pm.ts_unix < ?"
+        " AND m.chat_id IS NOT NULL GROUP BY m.chat_id ORDER BY count(*) DESC", (person_id, lo, hi)
+    ).fetchall()
+    if not rows:
+        return None
+    name, members = conn.execute(
+        "SELECT c.name, (SELECT count(*) FROM chat_members cm WHERE cm.chat_id = c.id)"
+        " FROM chats c WHERE c.id = ?", (rows[0][0],)).fetchone()
+    where = f"“{name}”" if name else f"an unnamed group of {members + 1}"
+    return f"{'mostly ' if len(rows) > 1 else ''}in {where}"
+
+
+def _active_stretches(conn, person_id: int, kind: str, starts: list[int], changes,
+                      pattern: str) -> list[str]:
+    """When they were actually talking, in months — what "off-on-off" means.
+
+    For a group relationship each stretch also says which chat it happened in:
+    the group series joins every chat you share with someone, and two stretches
+    a year apart may be two different groups.
+    """
+    if not starts:
+        return []
+    # Whether it was already active at the start comes from the stored pattern,
+    # not from the changes: a relationship too thin to be "on" anywhere has no
+    # changes either, and would otherwise read as active the whole time.
+    bounds, open_at = [], 0 if pattern.startswith("on") else None
+    for week, _, change, *_ in changes:
+        if change == "start":
+            open_at = week
+        elif open_at is not None:
+            bounds.append((open_at, week))
+            open_at = None
+    if open_at is not None:
+        bounds.append((open_at, len(starts)))
+    out = []
+    for lo, hi in bounds:
+        first, last = _month(starts[lo]), _month(starts[hi - 1])
+        span = first if first == last else f"{first} – {last}"
+        if kind == "group":
+            end_ts = starts[hi] if hi < len(starts) else starts[-1] + 7 * 86_400
+            where = _chat_label(conn, person_id, starts[lo], end_ts)
+            span += f" ({where})" if where else ""
+        out.append(span)
+    return out
+
+
+def _quote(conn, label: str, message_id: int | None, out) -> None:
+    if message_id is None:
+        print(f"      {label}  (nothing{' since' if label == 'first after' else ''})", file=out)
+        return
+    ts, text, mine = conn.execute(
+        "SELECT ts_unix, text, is_from_me FROM messages WHERE id = ?", (message_id,)).fetchone()
+    print(f"      {label}  {local_time(ts)}  {'you' if mine else 'them'}: {snippet(text)}",
+          file=out)
+
+
 def show_list(conn: sqlite3.Connection, n: int, out=None) -> int:
     """Every shaped relationship, busiest first, numbered for the owner to judge."""
     out = out or sys.stdout
@@ -148,32 +218,43 @@ def show_person(conn: sqlite3.Connection, query: str, out=None) -> int:
         if not eligible:
             print(f"  no shape — {excluded.replace('_', ' ')}", file=out)
             continue
-        shape, why, weeks, direction = conn.execute(
-            "SELECT shape, why, weeks_analysed, direction_known FROM shapes"
+        shape, why, weeks, direction, pattern = conn.execute(
+            "SELECT shape, why, weeks_analysed, direction_known, pattern FROM shapes"
             " WHERE person_id = ? AND chat_kind = ?", (pid, kind)).fetchone()
         changes = conn.execute(
             "SELECT week, week_start, kind, rate_before, rate_after, active_before, active_after,"
             " last_before, first_after FROM changepoints WHERE person_id = ? AND chat_kind = ?"
             " ORDER BY week", (pid, kind)).fetchall()
         weekly = _weekly(conn, pid, kind, weeks)
-        print(f"  {shape.upper()}: {why}", file=out)
+        starts = _week_starts(conn, pid, kind, weeks)
+        print(f"  {shape.upper()} — {why.rsplit(' (', 1)[0]}", file=out)
+        stretches = _active_stretches(conn, pid, kind, starts, changes, pattern)
+        if stretches:
+            print(f"  active {', then '.join(stretches)}", file=out)
         print(f"  {sparkline(weekly)}", file=out)
         if changes:
             print(f"  {markers([c[0] for c in changes], len(weekly))}", file=out)
         if direction == 0:
             print("  (your side of this conversation was partly lost in the source: the shape"
                   " is from volume, and says nothing about who went quiet)", file=out)
-        for week, start, change, rb, ra, ab, aa, before, after in changes:
-            print(f"\n  week of {week_label(start)}  {change:<5}  {rb:.1f} → {ra:.1f}"
+        i = 0
+        while i < len(changes):
+            week, start, change, rb, ra, ab, aa, before, after = changes[i]
+            follow = changes[i + 1] if i + 1 < len(changes) else None
+            if change == "stop" and follow and follow[2] == "start":
+                # A stop and the start after it bracket the same silence, so
+                # they quote the same two messages: one entry, not two.
+                gap = follow[0] - week
+                print(f"\n  quiet {week_label(start)} → {week_label(follow[1])}, {gap} weeks",
+                      file=out)
+                _quote(conn, "last before", before, out)
+                _quote(conn, "first after", follow[8], out)
+                i += 2
+                continue
+            verb = "took off" if change == "start" else "went quiet"
+            print(f"\n  {verb:<10} week of {week_label(start)}   {rb:.1f} → {ra:.1f}"
                   f" messages/week  ({ab:.0%} → {aa:.0%} of weeks active)", file=out)
-            for label, mid in (("last before", before), ("first after", after)):
-                if mid is None:
-                    print(f"      {label}  (nothing{' since' if label == 'first after' else ''})",
-                          file=out)
-                    continue
-                ts, text, mine = conn.execute(
-                    "SELECT ts_unix, text, is_from_me FROM messages WHERE id = ?",
-                    (mid,)).fetchone()
-                print(f"      {label}  {local_time(ts)}  {'you' if mine else 'them'}: "
-                      f"{snippet(text)}", file=out)
+            _quote(conn, "last before", before, out)
+            _quote(conn, "first after", after, out)
+            i += 1
     return 1
