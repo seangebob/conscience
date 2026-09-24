@@ -197,7 +197,26 @@ def test_the_list_numbers_each_relationship_for_judging(faded):
     out = io.StringIO()
     assert show_list(faded, 40, out=out) == 1
     text = out.getvalue()
-    assert "Ada Lovelace" in text and "faded" in text and "15 of your top 20" in text
+    assert "Ada Lovelace" in text and "faded" in text
+    assert "the shape word, not the sparkline" in text and "at least 15" in text
+
+
+def test_the_list_says_how_many_people_and_why_some_appear_twice(mem):
+    """25 relationships read as 25 people. Someone in both a direct chat and a
+    group has one line for each, and the header has to say so."""
+    from tests.fixtures.memdb import add_chat
+    group = add_chat(mem, [ADA])
+    talk(mem, ADA, range(30))
+    for w in range(30):
+        for i in range(4):
+            add_message(mem, sender=ADA, chat_kind="group", chat_id=group,
+                        ts=MONDAY + w * WEEK + i * 3600)
+    shaped(mem, name="Ada Lovelace")
+    out = io.StringIO()
+    assert show_list(mem, 40, out=out) == 2
+    text = out.getvalue()
+    assert "2 relationships across 1 person" in text
+    assert "1 person appears twice: once one-on-one, once in group chats" in text
 
 
 def test_the_detail_dates_each_change_and_quotes_what_was_said(faded):

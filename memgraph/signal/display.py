@@ -89,17 +89,28 @@ def show_list(conn: sqlite3.Connection, n: int, out=None) -> int:
               f" {MIN_ACTIVE_WEEKS}+ active weeks, and none here has both.", file=out)
         return 0
     first, last = _span(conn)
-    print(f"{len(rows)} relationships, busiest first. Each bar runs {first} → {last};"
-          " height is the share of weeks with any message, a blank is silence.\n", file=out)
+    people = len({pid for pid, *_ in rows})
+    plural = lambda n, one, many: f"{n} {one if n == 1 else many}"  # noqa: E731
+    print(f"{plural(len(rows), 'relationship', 'relationships')} across"
+          f" {plural(people, 'person', 'people')}, busiest first.", file=out)
+    if people < len(rows):
+        twice = len(rows) - people
+        print(f"  {plural(twice, 'person appears', 'people appear')} twice: once one-on-one,"
+              " once in group chats."
+              " The two are kept apart\n  on purpose — a busy group is not a close friendship.",
+              file=out)
+    print(f"  Sparklines run {first} → {last}; height is the share of weeks with any message,"
+          " a blank is silence.\n", file=out)
     print(f"{'#':>3}  {'who':<24} {'':6} {'msgs':>6}  {'shape':<11} {'':{COLUMNS}}", file=out)
     for i, (pid, kind, shape, why, weeks, msgs) in enumerate(rows, 1):
         bar = sparkline(_weekly(conn, pid, kind, weeks))
         print(f"{i:>3}  {_who(conn, pid)[:24]:<24} {kind:6} {msgs:>6,}  {shape:<11} {bar}",
               file=out)
         print(f"{'':>3}  {'':<24} {'':6} {'':>6}  {'':<11} {why.split(' (')[0]}", file=out)
-    print("\nFor each line: does the shape match what you remember? The bar for M4 is"
-          " 15 of your top 20.\nTell me the numbers that are wrong. Detail on any one:"
-          " `memgraph shape --person NAME`.", file=out)
+    print("\nThe test for M4 is the shape word, not the sparkline: of the first 20 lines, does"
+          " faded / new /\nsteady / reawakened / seasonal match what you remember for at least 15?"
+          " Tell me the numbers that\nare wrong. Detail on any one: `memgraph shape --person NAME`.",
+          file=out)
     return len(rows)
 
 
