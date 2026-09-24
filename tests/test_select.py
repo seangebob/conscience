@@ -526,3 +526,46 @@ def test_showing_before_selecting_says_what_to_run(story, tmp_path, monkeypatch,
     monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["retrieve", "--person", "6135550123"]) == 1
     assert "memgraph retrieve" in capsys.readouterr().err
+
+
+# --- the whole chain, twice ----------------------------------------------------------
+
+def test_the_whole_pipeline_runs_twice_with_retrieval_on_top(tmp_path):
+    """Ingest, resolve, graph, shape, retrieve — then all of it again. Every
+    teardown failure in this project has shown itself on the second run, with
+    the layers above already in place; and re-ingesting renumbers every
+    message, so the second run must also embed nothing."""
+    from memgraph.db import open_memory, open_snapshot
+    from memgraph.graph.build import build_graph
+    from memgraph.graph.ner import extract_places, load_model
+    from memgraph.ingest.pipeline import ingest
+    from memgraph.sources.imessage import STYLE_DIRECT, STYLE_GROUP, IMessageSource
+    from tests.fixtures.chatdb import ChatDB, ns
+
+    db = ChatDB(tmp_path / "chat.db")
+    db.handle(1, ADA)
+    db.handle(2, BOB)
+    db.chat(10, STYLE_DIRECT, [1])
+    db.chat(20, STYLE_GROUP, [1, 2])
+    for week in range(20):
+        for i in range(3):
+            db.message(chat=10, date=ns(MONDAY + week * WEEK + i * 60), handle=1,
+                       from_me=i == 1, text=f"{TOPICS[week % 8]} back in Toronto {week} {i}")
+            db.message(chat=20, date=ns(MONDAY + week * WEEK + 86_400 + i * 60), handle=2,
+                       text=f"group {TOPICS[week % 8]} {week} {i}")
+    path = db.done()
+    mem = open_memory(tmp_path / "memory.db")
+    nlp = load_model()
+    for run in range(2):
+        ingest(IMessageSource(open_snapshot(path)), mem)
+        resolve(mem)
+        extract_places(mem, nlp=nlp)
+        build_graph(mem)
+        build_series(mem)
+        build_shapes(mem)
+        build_windows(mem)
+        embedded = embed_windows(mem, FakeEmbedder())
+        selected = build_selections(mem, model_id=FAKE)
+        assert selected["selected"] == 2 and selected["windows"] > 0, f"run {run}"
+        assert embedded["embedded"] == (embedded["needed"] if run == 0 else 0), f"run {run}"
+    assert failing(mem) == set()
