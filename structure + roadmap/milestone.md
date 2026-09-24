@@ -406,6 +406,21 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - `retrieve/index.py` — flat NumPy matrix + cosine similarity. At tens of thousands of messages this beats adding a dependency.
 - `retrieve/select.py` — compose a candidate set: earliest exchanges + peak-frequency period + M4 changepoint neighborhoods + M3 event mentions, then diversify (MMR) so you don't return five phrasings of the same night.
 
+### Tasks
+
+| # | Task | Deliverable | Done when |
+|---|---|---|---|
+| **M5.1** ✅ | The model | `retrieve/model.py` (pin), `retrieve/wordpiece.py`, `retrieve/embed.py`, `scripts/fetch_model.py`, an advisory `doctor` check | **Done.** Pinned by revision and sha256, fetched once, verified on every load. Reproduces sentence-transformers to 5.6e-6 on 12 reference sentences and token for token on 30 tokenizer edge cases. **~470 windows/s** on this Mac's CPU |
+| **M5.2** | Windows + cache | `retrieve/windows.py`, the embedding cache, `memgraph retrieve` (counts + runtime) | Full pass timed on real data; a re-run embeds only windows that changed |
+| **M5.3** | Selection | `retrieve/index.py`, `retrieve/select.py`, `retrieve/verify.py` | Every eligible relationship has a selection whose every window is truthfully labelled with why it was picked |
+| **M5.4** | Owner check | `memgraph retrieve --person NAME` (shows text) | For 3 relationships, the windows are ones you'd have picked yourself |
+
+**M5.1 notes (built):**
+- **ONNX Runtime, not PyTorch.** The same network and the same weights, run by a ~15 MB inference library; the plan's model needed a training framework several hundred MB larger to do less. The reference output comes from real sentence-transformers, run once in a throwaway environment on made-up sentences (`tests/fixtures/make_minilm_reference.py`); the fixture it wrote is what the test suite holds this code to.
+- **The tokenizer is written here, ~100 lines.** Hugging Face's `tokenizers` depends on `huggingface-hub`, a client for their servers with its own native transfer library — now banned from the lockfile alongside the cloud SDKs. BERT's WordPiece is small and fixed, and it has to match the Rust implementation sentence-transformers actually runs, which differs from the Python original at the edges (a control character that is also whitespace is removed, not spaced). 16 of 17 deliberate breakages of it and the embedder fail a test; the 17th is equivalent to the original.
+- **Fetched once, never by the pipeline.** `scripts/fetch_model.py` is the only code that downloads, like `uv sync` for spaCy's model or `ollama pull` for M6: two public files at a pinned revision, checked against pinned sha256s before they are installed read-only. The loader checks them again every time, because a cached vector is only reusable if the model that made it is byte-for-byte the pinned one. The model lives in `~/Library/Caches/memgraph/models` — not personal data, so outside the data directory the tests are walled off from, and never cloud-synced.
+- **The int8 model is not worth it here.** A quarter of the size, but no faster on this CPU (411 vs 473 windows/s) and further from the reference (cosine 0.985).
+
 **Done when**
 - [ ] Full embed pass over your corpus completes on CPU and the runtime is recorded.
 - [ ] Re-running after adding messages only embeds the new ones.

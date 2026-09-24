@@ -319,6 +319,23 @@ def check_netguard() -> Check:
     return Check("Network guard active", True, "outside blocked, loopback allowed")
 
 
+def check_embedding_model() -> Check:
+    """M5's model: fetched once beforehand, because the pipeline never downloads.
+
+    Advisory — nothing before M5 needs it — but it is checked against its
+    pinned hashes, not just found, since a different file would make every
+    cached vector disagree with the ones computed after it.
+    """
+    from memgraph.retrieve import model
+
+    found = model.problems()
+    if found:
+        return Check("Embedding model (M5)", False, "; ".join(found),
+                     f"Run `{model.FETCH}` once — the one setup step that downloads",
+                     advisory=True)
+    return Check("Embedding model (M5)", True, f"{model.MODEL_ID}, hashes match")
+
+
 def run_checks() -> list[Check]:
     app = responsible_app()
     return [
@@ -332,6 +349,7 @@ def run_checks() -> list[Check]:
         check_snapshot_readonly(),
         check_snapshot_fresh(),
         check_memory_db_current(),
+        check_embedding_model(),
     ]
 
 
