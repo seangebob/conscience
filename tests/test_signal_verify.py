@@ -242,10 +242,14 @@ def test_building_shapes_prints_no_names(faded, tmp_path):
     assert ADA not in result.stdout and "see you soon" not in result.stdout
 
 
-def test_showing_before_building_names_the_step(tmp_path):
+def test_showing_before_building_names_the_step_that_can_run_next(tmp_path):
+    """M1's tables exist but nobody has been resolved: `shape` would fail on
+    that, so the advice is `resolve`. (This test once expected `shape` — the
+    old advice, which named the missing table's layer rather than the first
+    step not yet run.)"""
     env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path)}
     conn = memory_db(tmp_path / "memory.db")
     conn.close()
     result = run(env, "shape", "--list")
-    assert result.returncode == 1 and "memgraph shape" in result.stderr
+    assert result.returncode == 1 and "memgraph resolve" in result.stderr
     assert "Traceback" not in result.stderr

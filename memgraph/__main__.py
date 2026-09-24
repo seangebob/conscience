@@ -37,6 +37,35 @@ NEXT_STEP = {
 }
 
 
+# What each step needs to have run first, and a table that proves it has.
+# `graph` and `shape` are siblings: both stand on `resolve`, neither on the other.
+REQUIRES = {"ingest": (), "resolve": ("ingest",), "graph": ("ingest", "resolve"),
+            "shape": ("ingest", "resolve")}
+BUILDS = {"ingest": "messages", "resolve": "persons", "graph": "nodes", "shape": "shapes"}
+
+
+def first_missing(step: str) -> str:
+    """The earliest of `step`'s prerequisites that has not run, else `step`.
+
+    The missing table names the layer that builds it — but pointing a user at
+    `graph` when nothing has been ingested sends them to a step that fails at
+    once. Reads which tables exist through a read-only connection, so giving
+    advice can never create or change anything.
+    """
+    from memgraph.db import MEMORY_DB
+
+    try:
+        conn = sqlite3.connect(f"{MEMORY_DB.resolve().as_uri()}?mode=ro", uri=True)
+        present = {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+        conn.close()
+    except sqlite3.Error:
+        present = set()
+    for earlier in REQUIRES[step]:
+        if BUILDS[earlier] not in present:
+            return earlier
+    return step
+
+
 def missing_step(error: str) -> str | None:
     """The command that builds the table an error says is missing.
 
@@ -339,7 +368,7 @@ def main(argv=None) -> int:
             step = missing_step(str(error)) or (
                 "resolve" if args.command in ("people", "suggestions", "verify", "graph", "places")
                 else "ingest")
-            detail = NEXT_STEP[step]
+            detail = NEXT_STEP[first_missing(step)]
         else:
             detail = str(error)
         print(f"memgraph: {detail}", file=sys.stderr)

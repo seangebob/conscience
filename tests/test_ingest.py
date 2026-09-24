@@ -474,6 +474,38 @@ def test_places_after_resolve_points_at_graph_not_back_at_resolve(build, tmp_pat
     assert "Traceback" not in result.stderr
 
 
+@pytest.mark.parametrize("done, command, expected", [
+    ((), ["people"], "ingest"),
+    ((), ["places"], "ingest"),
+    ((), ["verify"], "ingest"),
+    ((), ["shape", "--list"], "ingest"),
+    (("ingest",), ["places"], "resolve"),
+    (("ingest",), ["shape", "--list"], "resolve"),
+    (("ingest",), ["shape"], "resolve"),
+    (("ingest", "resolve"), ["places"], "graph"),
+    (("ingest", "resolve"), ["shape", "--list"], "shape"),
+])
+def test_advice_names_the_first_step_not_yet_run(build, tmp_path, done, command, expected):
+    """The missing table names the layer that builds it, but that layer may
+    itself be missing its inputs. Pointing at `graph` when nothing has been
+    ingested sends the user to a step that fails at once."""
+    db, _ = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    db.message(chat=10, date=ns(T0), handle=ALICE, text="hi")
+    data = tmp_path / "data"
+    (data / "snapshots").mkdir(parents=True)
+    db.done().rename(data / "snapshots" / "chat.db")
+    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(data)}
+    repo = Path(__file__).resolve().parent.parent
+    for step in done:
+        subprocess.run([sys.executable, "-m", "memgraph", step], env=env,
+                       capture_output=True, text=True, cwd=repo, check=True)
+    result = subprocess.run([sys.executable, "-m", "memgraph", *command], env=env,
+                            capture_output=True, text=True, cwd=repo)
+    assert result.returncode == 1 and "Traceback" not in result.stderr
+    assert f"memgraph {expected}`" in result.stderr, result.stderr
+
+
 @pytest.mark.parametrize("attachment_only", [False, True], ids=["empty", "attachment-only"])
 def test_cli_ingest_without_textable_messages_is_success(tmp_path, attachment_only):
     data = tmp_path / "data"
