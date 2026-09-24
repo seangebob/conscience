@@ -374,18 +374,23 @@ def test_every_derived_table_is_also_torn_down():
     schema and not to that list breaks both of them with a foreign key error,
     which is how this went wrong four times — once per table added, and once
     more when this guard listed its schemas by hand and a new module was not
-    among them. It now finds every SCHEMA in the derived layers itself.
+    among them. It now finds every SCHEMA in the derived layers itself — every
+    package but the three underneath, so a new layer (M6's, say) is covered
+    the day it is created, not the day someone remembers to list it.
     """
     import importlib
     import pkgutil
     import re
 
-    import memgraph.graph
-    import memgraph.signal
+    import memgraph
     from memgraph.derived import DERIVED_OBJECTS
 
+    underneath = {"sources", "ingest", "resolve"}   # the layers that do the tearing down
     statements = []
-    for package in (memgraph.graph, memgraph.signal):
+    for layer in pkgutil.iter_modules(memgraph.__path__):
+        if not layer.ispkg or layer.name in underneath:
+            continue
+        package = importlib.import_module(f"memgraph.{layer.name}")
         for info in pkgutil.iter_modules(package.__path__):
             module = importlib.import_module(f"{package.__name__}.{info.name}")
             statements += getattr(module, "SCHEMA", [])

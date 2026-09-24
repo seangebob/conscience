@@ -6,14 +6,45 @@ megabytes of training framework that inference never uses. What
 sentence-transformers adds on top of the network is reproduced here — the
 average of the token vectors, ignoring padding, scaled to length 1 — and the
 test suite holds the result to the real sentence-transformers output.
+
+M5.2 adds the cache. A window's vector is stored under the model that made it
+and a hash of its text — never under a message or window id — so rebuilding
+M1 or M2, which renumbers everything, costs nothing for text that did not
+change, and re-running after new messages arrive embeds only the windows they
+landed in.
 """
 
+import sqlite3
+import time
+from datetime import datetime, timezone
 from pathlib import Path
 
 import numpy as np
 
-from memgraph.retrieve import model
+from memgraph.retrieve import model, windows
 from memgraph.retrieve.wordpiece import WordPiece
+
+CACHE_SCHEMA = [
+    """CREATE TABLE IF NOT EXISTS embedding_cache (
+        model     TEXT NOT NULL,      -- repo@revision: another model's vector is a miss
+        text_hash TEXT NOT NULL,      -- sha256 of the window's text, not of any id
+        tokens    INTEGER NOT NULL,   -- before the model's cut, to count what it cut
+        vector    BLOB NOT NULL,      -- little-endian float32, unit length
+        PRIMARY KEY (model, text_hash)
+    )""",
+    # One row per run: how long a full pass takes, and that a re-run only
+    # embeds what changed. Counts and timings only.
+    """CREATE TABLE IF NOT EXISTS embedding_runs (
+        run_at   TEXT NOT NULL,
+        model    TEXT NOT NULL,
+        needed   INTEGER NOT NULL,    -- distinct window texts
+        embedded INTEGER NOT NULL,    -- computed by this run
+        reused   INTEGER NOT NULL,    -- found in the cache
+        pruned   INTEGER NOT NULL,    -- cached vectors no window needs any more
+        seconds  REAL NOT NULL        -- wall time spent embedding
+    )""",
+]
+BATCH = 256   # committed as it goes: an interrupted run keeps what it finished
 
 
 class Embedder:
@@ -22,6 +53,7 @@ class Embedder:
 
     model_id = model.MODEL_ID
     dim = model.DIM
+    max_tokens = model.MAX_TOKENS
 
     def __init__(self, path: Path | None = None, *, threads: int = 0):
         import onnxruntime as ort   # imported late: only this class needs it
@@ -35,16 +67,18 @@ class Embedder:
             str(path / "model.onnx"), options, providers=["CPUExecutionProvider"])
         self.inputs = {i.name for i in self.session.get_inputs()}
 
-    def encode(self, texts: list[str], batch_size: int = 32) -> np.ndarray:
-        """One unit-length float32 row per text, in the order given."""
-        ids = [self.tokenizer.encode(t, model.MAX_TOKENS) for t in texts]
+    def encode(self, texts: list[str], batch_size: int = 32, *, return_tokens: bool = False):
+        """One unit-length float32 row per text, in the order given — and, if
+        asked, each text's length in tokens before the model's cut."""
+        raw = [self.tokenizer.ids(t) for t in texts]
+        ids = [self.tokenizer.frame(r, self.max_tokens) for r in raw]
         out = np.zeros((len(texts), self.dim), dtype=np.float32)
         # Similar lengths batched together, so little of each batch is padding.
         order = sorted(range(len(ids)), key=lambda i: len(ids[i]))
         for start in range(0, len(order), batch_size):
             batch = order[start:start + batch_size]
             out[batch] = self._run([ids[i] for i in batch])
-        return out
+        return (out, [len(r) + 2 for r in raw]) if return_tokens else out
 
     def _run(self, batch: list[list[int]]) -> np.ndarray:
         width = max(len(ids) for ids in batch)
@@ -60,3 +94,78 @@ class Embedder:
         weights = mask[:, :, None].astype(np.float32)
         mean = (tokens * weights).sum(axis=1) / np.maximum(weights.sum(axis=1), 1e-9)
         return mean / np.maximum(np.linalg.norm(mean, axis=1, keepdims=True), 1e-12)
+
+
+def to_blob(vector: np.ndarray) -> bytes:
+    return np.asarray(vector, dtype="<f4").tobytes()
+
+
+def from_blob(blob: bytes) -> np.ndarray:
+    return np.frombuffer(blob, dtype="<f4")
+
+
+def embed_windows(conn: sqlite3.Connection, embedder) -> dict:
+    """Embed every window whose text the cache does not already hold."""
+    conn.isolation_level = None
+    for stmt in CACHE_SCHEMA:
+        conn.execute(stmt)
+    needed = windows.texts(conn)
+    have = {h for (h,) in conn.execute(
+        "SELECT text_hash FROM embedding_cache WHERE model = ?", (embedder.model_id,))}
+    missing = sorted(h for h in needed if h not in have)
+
+    started = time.perf_counter()
+    for start in range(0, len(missing), BATCH):
+        chunk = missing[start:start + BATCH]
+        vectors, tokens = embedder.encode([needed[h] for h in chunk], return_tokens=True)
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            conn.executemany(
+                "INSERT INTO embedding_cache (model, text_hash, tokens, vector) VALUES (?, ?, ?, ?)",
+                [(embedder.model_id, h, n, to_blob(v)) for h, n, v in zip(chunk, tokens, vectors)])
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+    seconds = time.perf_counter() - started
+
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        # Nothing about a message outlives it here: a vector no window needs —
+        # its messages deleted, or made by a model no longer pinned — goes.
+        pruned = conn.execute(
+            "DELETE FROM embedding_cache WHERE model != ?"
+            " OR text_hash NOT IN (SELECT text_hash FROM windows)",
+            (embedder.model_id,)).rowcount
+        conn.execute(
+            "INSERT INTO embedding_runs (run_at, model, needed, embedded, reused, pruned, seconds)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), embedder.model_id,
+             len(needed), len(missing), len(needed) - len(missing), pruned, round(seconds, 3)))
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+
+    cut, = conn.execute(
+        "SELECT count(*) FROM embedding_cache WHERE model = ? AND tokens > ?",
+        (embedder.model_id, embedder.max_tokens)).fetchone()
+    return {"model": embedder.model_id, "windows": conn.execute(
+                "SELECT count(*) FROM windows").fetchone()[0],
+            "needed": len(needed), "embedded": len(missing),
+            "reused": len(needed) - len(missing), "pruned": pruned,
+            "seconds": seconds, "cut_short": cut, "max_tokens": embedder.max_tokens}
+
+
+def format_report(r: dict) -> str:
+    rate = f"   ({r['embedded'] / r['seconds']:,.0f} a second)" if r["embedded"] and r["seconds"] else ""
+    lines = [
+        f"model                      {r['model']}",
+        f"distinct window texts      {r['needed']:>6,}   (of {r['windows']:,} windows)",
+        f"  embedded now             {r['embedded']:>6,}   in {r['seconds']:.1f}s{rate}",
+        f"  reused from the cache    {r['reused']:>6,}",
+        f"  longer than it reads     {r['cut_short']:>6,}   (only the first {r['max_tokens']} tokens count)",
+    ]
+    if r["pruned"]:
+        lines.append(f"cached vectors removed     {r['pruned']:>6,}   (no window needs them any more)")
+    return "\n".join(lines)

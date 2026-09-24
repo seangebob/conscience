@@ -120,6 +120,9 @@ class WordPiece:
     def _text(self, text: str) -> list[int]:
         return [i for word in pre_tokenize(normalize(text)) for i in self._word(word)]
 
+    def frame(self, ids: list[int], max_tokens: int) -> list[int]:
+        """[CLS] ids [SEP], cut to `max_tokens` in all — the model's input."""
+        return [self.cls, *ids[:max_tokens - 2], self.sep]
+
     def encode(self, text: str, max_tokens: int) -> list[int]:
-        """[CLS] text [SEP], cut to `max_tokens` in all — the model's input."""
-        return [self.cls, *self.ids(text)[:max_tokens - 2], self.sep]
+        return self.frame(self.ids(text), max_tokens)

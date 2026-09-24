@@ -10,6 +10,7 @@ Usage:
   uv run python -m memgraph shape                  # M4: how each relationship changed (counts only)
   uv run python -m memgraph shape --list           # each shape, for you to judge: shows names
   uv run python -m memgraph shape --person NAME    # one person in detail: shows message text
+  uv run python -m memgraph retrieve               # M5: windows + embeddings (counts only)
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -25,6 +26,7 @@ from datetime import datetime
 from memgraph import doctor, netguard
 from memgraph.db import SyncedLocationError
 from memgraph.resolve.overrides import OverridesError
+from memgraph.retrieve.model import ModelMissing
 
 
 NEXT_STEP = {
@@ -34,14 +36,18 @@ NEXT_STEP = {
              " `ingest` clear it, because it is built from what they produce.",
     "shape": "No relationship shapes built. Run `uv run python -m memgraph shape` first —"
              " `resolve` and `ingest` clear them, because they are built from what those produce.",
+    "retrieve": "No conversation windows built. Run `uv run python -m memgraph retrieve` first —"
+                " `resolve` and `ingest` clear them, because they are built from what those"
+                " produce. Embeddings are kept, so the rebuild is quick.",
 }
 
 
 # What each step needs to have run first, and a table that proves it has.
 # `graph` and `shape` are siblings: both stand on `resolve`, neither on the other.
 REQUIRES = {"ingest": (), "resolve": ("ingest",), "graph": ("ingest", "resolve"),
-            "shape": ("ingest", "resolve")}
-BUILDS = {"ingest": "messages", "resolve": "persons", "graph": "nodes", "shape": "shapes"}
+            "shape": ("ingest", "resolve"), "retrieve": ("ingest", "resolve")}
+BUILDS = {"ingest": "messages", "resolve": "persons", "graph": "nodes", "shape": "shapes",
+          "retrieve": "windows"}
 
 
 def first_missing(step: str) -> str:
@@ -77,12 +83,15 @@ def missing_step(error: str) -> str | None:
 
     from memgraph.graph import ALL_OBJECTS as GRAPH
     from memgraph.resolve import M2_OBJECTS
+    from memgraph.retrieve import RETRIEVE_OBJECTS
     from memgraph.signal import SIGNAL_OBJECTS
 
     found = re.search(r"no such table: (?:\w+\.)?(\w+)", error)
     if not found:
         return None   # a missing column: an older schema, left to the caller
     table = found.group(1)
+    if table in {name for _, name in RETRIEVE_OBJECTS}:
+        return "retrieve"
     if table in {name for _, name in SIGNAL_OBJECTS}:
         return "shape"
     if table in {name for _, name in GRAPH}:
@@ -199,6 +208,21 @@ def cmd_shape(show_list: bool, person: str | None, n: int) -> int:
     print(shapes.format_report(shapes.build_shapes(mem)))
     print()
     return 0 if verify_signal.report(verify_signal.run_checks(mem)) else 1
+
+
+def cmd_retrieve() -> int:
+    """Windows and their embeddings. Counts and timings only."""
+    from memgraph.db import MEMORY_DB, open_memory
+    from memgraph.retrieve import embed, windows
+
+    # Loaded, and its hashes checked, before anything is rebuilt: a missing
+    # model should cost nothing but the message saying how to fetch it.
+    embedder = embed.Embedder()
+    mem = open_memory(MEMORY_DB)
+    print(windows.format_report(windows.build_windows(mem)))
+    print()
+    print(embed.format_report(embed.embed_windows(mem, embedder)))
+    return 0
 
 
 def cmd_places(n: int, rejected: bool) -> int:
@@ -325,6 +349,7 @@ def main(argv=None) -> int:
     sh.add_argument("--person", metavar="NAME",
                     help="one person in detail, changes dated and bracketed (shows message text)")
     sh.add_argument("-n", type=int, default=40)
+    sub.add_parser("retrieve", help="M5: conversation windows and their embeddings (counts only)")
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
@@ -354,6 +379,8 @@ def main(argv=None) -> int:
             return cmd_graph(not args.no_places)
         if args.command == "shape":
             return cmd_shape(args.show_list, args.person, args.n)
+        if args.command == "retrieve":
+            return cmd_retrieve()
         if args.command == "places":
             return cmd_places(args.n, args.rejected)
         if args.command == "suggestions":
@@ -363,7 +390,7 @@ def main(argv=None) -> int:
         if args.command == "spot-check":
             return cmd_spot_check(args.n, args.seed)
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
-            OverridesError) as error:
+            OverridesError, ModelMissing) as error:
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):
             step = missing_step(str(error)) or (
