@@ -94,3 +94,55 @@ def test_optional_columns_are_not_required(chat_db, tmp_path):
     assert missing_schema(sqlite3.connect(chat_db)) == []
     report = ingest(IMessageSource(open_snapshot(chat_db)), open_memory(tmp_path / "memory.db"))
     assert report["messages"] == 1
+
+
+# --- the source contract and the database agree, because they are one list ----
+
+import sqlite3 as _sqlite3
+
+from memgraph.ingest.pipeline import SCHEMA as _M1_SCHEMA
+from memgraph.sources.base import CHAT_LINKS, MISS_REASONS, TEXT_SOURCES
+
+
+def _m1(tmp_path):
+    conn = _sqlite3.connect(tmp_path / "contract.db")
+    for stmt in _M1_SCHEMA:
+        conn.execute(stmt)
+    return conn
+
+
+@pytest.mark.parametrize("reason", MISS_REASONS)
+def test_every_miss_reason_the_contract_allows_can_be_stored(tmp_path, reason):
+    """A source reporting a reason its own contract lists must not then fail
+    ingest on a constraint that kept a separate, older copy of the list."""
+    conn = _m1(tmp_path)
+    conn.execute("INSERT INTO ingest_misses (source, source_id, reason) VALUES ('s', '1', ?)",
+                  (reason,))
+
+
+def test_a_reason_outside_the_contract_is_refused(tmp_path):
+    with pytest.raises(_sqlite3.IntegrityError):
+        _m1(tmp_path).execute(
+            "INSERT INTO ingest_misses (source, source_id, reason) VALUES ('s', '1', 'made_up')")
+
+
+@pytest.mark.parametrize("link, text_source", [(l, t) for l in CHAT_LINKS for t in TEXT_SOURCES])
+def test_every_link_and_text_source_the_contract_allows_can_be_stored(tmp_path, link, text_source):
+    _m1(tmp_path).execute(
+        "INSERT INTO messages (source, source_id, chat_kind, chat_link, is_from_me, sender,"
+        " ts_unix, ts_utc, text_source, has_attachment)"
+        " VALUES ('s', '1', 'direct', ?, 0, '+1', 0, 'x', ?, 0)", (link, text_source))
+
+
+def test_every_edge_type_the_graph_declares_can_be_stored():
+    from memgraph.graph.schema import EDGE_TYPES, SCHEMA as GRAPH_SCHEMA
+
+    conn = _sqlite3.connect(":memory:")
+    conn.execute("CREATE TABLE persons (id INTEGER PRIMARY KEY)")
+    for stmt in GRAPH_SCHEMA:
+        conn.execute(stmt)
+    conn.executemany("INSERT INTO nodes (id, kind, label) VALUES (?, 'place', ?)",
+                     [(1, "a"), (2, "b")])
+    for type_ in EDGE_TYPES:
+        conn.execute("INSERT INTO edges (source_id, target_id, type, weight, first_ts, last_ts,"
+                     " evidence, evidence_count) VALUES (1, 2, ?, 1, 0, 0, '[1]', 1)", (type_,))

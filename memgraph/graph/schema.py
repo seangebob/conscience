@@ -18,6 +18,8 @@ real total, `evidence` carries IDs spread across the relationship's span so a
 reader can check the beginning, the middle and the end.
 """
 
+from memgraph.db import sql_values
+
 EVIDENCE_SAMPLE = 20       # IDs stored per edge; evidence_count holds the truth
 
 NODE_KINDS = ("person", "place", "event")
@@ -30,9 +32,9 @@ EDGE_TYPES = {
 GAP_KINDS = ("sent_side_lost",)
 
 SCHEMA = [
-    """CREATE TABLE nodes (
+    f"""CREATE TABLE nodes (
         id        INTEGER PRIMARY KEY,
-        kind      TEXT NOT NULL CHECK (kind IN ('person', 'place', 'event')),
+        kind      TEXT NOT NULL CHECK (kind IN {sql_values(NODE_KINDS)}),
         person_id INTEGER REFERENCES persons(id),   -- person nodes only
         label     TEXT NOT NULL,       -- what to show: a name, a handle, a place
         is_self   INTEGER NOT NULL DEFAULT 0 CHECK (is_self IN (0, 1)),
@@ -42,11 +44,11 @@ SCHEMA = [
     # of the contacts here share a name. Places and events are the label.
     "CREATE UNIQUE INDEX nodes_person ON nodes (person_id) WHERE person_id IS NOT NULL",
     "CREATE UNIQUE INDEX nodes_label ON nodes (kind, label) WHERE person_id IS NULL",
-    """CREATE TABLE edges (
+    f"""CREATE TABLE edges (
         id             INTEGER PRIMARY KEY,
         source_id      INTEGER NOT NULL REFERENCES nodes(id),
         target_id      INTEGER NOT NULL REFERENCES nodes(id),
-        type           TEXT NOT NULL CHECK (type IN ('messaged', 'co_present', 'mentions')),
+        type           TEXT NOT NULL CHECK (type IN {sql_values(EDGE_TYPES)}),
         weight         INTEGER NOT NULL CHECK (weight > 0),
         first_ts       INTEGER NOT NULL,
         last_ts        INTEGER NOT NULL,
@@ -59,16 +61,17 @@ SCHEMA = [
         CHECK (first_ts <= last_ts),
         -- Undirected edges exist once, in one order, or every relationship
         -- using them is counted twice.
-        CHECK (type != 'co_present' OR source_id < target_id)
+        CHECK (type NOT IN {sql_values(t for t, d in EDGE_TYPES.items() if d == 'undirected')}
+               OR source_id < target_id)
     )""",
     "CREATE INDEX edges_source ON edges (source_id, type)",
     "CREATE INDEX edges_target ON edges (target_id, type)",
     # What the source is known to have lost. An edge that is absent because the
     # data never recorded it must not read as an absence of contact, so the
     # absence is written down, with the messages that prove something is gone.
-    """CREATE TABLE graph_gaps (
+    f"""CREATE TABLE graph_gaps (
         node_id  INTEGER NOT NULL REFERENCES nodes(id),
-        kind     TEXT NOT NULL CHECK (kind IN ('sent_side_lost')),
+        kind     TEXT NOT NULL CHECK (kind IN {sql_values(GAP_KINDS)}),
         detail   TEXT NOT NULL,
         evidence TEXT NOT NULL,          -- JSON array of the lost message ids
         PRIMARY KEY (node_id, kind),

@@ -89,3 +89,14 @@ def open_memory(path: Path = MEMORY_DB) -> sqlite3.Connection:
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
     return conn
+
+
+def sql_values(values) -> str:
+    """('a', 'b') for a CHECK constraint, from the tuple that declares them.
+
+    Every CHECK that restricts a column to a set of words builds its list from
+    the Python constant naming that set. Two copies of a list drift, and a
+    source emitting a value its own contract allows would then fail ingest on a
+    constraint written somewhere else.
+    """
+    return "(" + ", ".join("'" + str(v).replace("'", "''") + "'" for v in values) + ")"

@@ -15,8 +15,11 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Iterable
 
+from memgraph.db import sql_values
 from memgraph.derived import DERIVED_OBJECTS
-from memgraph.sources.base import Source
+from memgraph.sources.base import (
+    CHAT_KINDS, CHAT_LINKS, MISS_REASONS, TEXT_SOURCES, Source,
+)
 
 # Bump whenever the tables below change shape. memory.db is entirely derived,
 # so an older layout is dropped and rebuilt rather than migrated.
@@ -45,13 +48,13 @@ SCHEMA = [
     "DROP TABLE IF EXISTS messages",
     "DROP TABLE IF EXISTS chat_members",
     "DROP TABLE IF EXISTS chats",
-    """CREATE TABLE chats (
+    f"""CREATE TABLE chats (
         id          INTEGER PRIMARY KEY,   -- ours, stable within memory.db
         source      TEXT NOT NULL,         -- which reader produced this
         source_id   TEXT NOT NULL,         -- the source's own id for the chat
         guid        TEXT,
         identifier  TEXT,
-        kind        TEXT NOT NULL CHECK (kind IN ('direct', 'group')),
+        kind        TEXT NOT NULL CHECK (kind IN {sql_values(CHAT_KINDS)}),
         name        TEXT,                  -- group display name, if set
         transport   TEXT,                  -- iMessage, SMS, RCS, ...
         UNIQUE (source, source_id)
@@ -71,13 +74,13 @@ SCHEMA = [
         is_self   INTEGER NOT NULL DEFAULT 0 CHECK (is_self IN (0, 1)),  -- the owner's own
         UNIQUE (source, raw)
     )""",
-    """CREATE TABLE messages (
+    f"""CREATE TABLE messages (
         id            INTEGER PRIMARY KEY,
         source        TEXT NOT NULL,
         source_id     TEXT NOT NULL,
         chat_id       INTEGER REFERENCES chats(id),
-        chat_kind     TEXT NOT NULL CHECK (chat_kind IN ('direct', 'group')),
-        chat_link     TEXT NOT NULL CHECK (chat_link IN ('linked', 'inferred', 'unlinked')),
+        chat_kind     TEXT NOT NULL CHECK (chat_kind IN {sql_values(CHAT_KINDS)}),
+        chat_link     TEXT NOT NULL CHECK (chat_link IN {sql_values(CHAT_LINKS)}),
         is_from_me    INTEGER NOT NULL CHECK (is_from_me IN (0, 1)),
         sender        TEXT,                -- NULL when sent by me
         counterpart   TEXT,                -- direct only: the other person's handle
@@ -85,7 +88,7 @@ SCHEMA = [
         ts_utc        TEXT NOT NULL,
         transport     TEXT,
         text          TEXT,                -- NULL when the message has no text
-        text_source   TEXT NOT NULL CHECK (text_source IN ('text', 'attributedBody', 'none')),
+        text_source   TEXT NOT NULL CHECK (text_source IN {sql_values(TEXT_SOURCES)}),
         has_attachment INTEGER NOT NULL CHECK (has_attachment IN (0, 1)),
         UNIQUE (source, source_id),
         CHECK (is_from_me = 1 OR sender IS NOT NULL),
@@ -94,12 +97,11 @@ SCHEMA = [
     "CREATE INDEX messages_ts ON messages (ts_unix)",
     "CREATE INDEX messages_counterpart ON messages (counterpart, ts_unix)",
     "CREATE INDEX messages_chat ON messages (chat_id, ts_unix)",
-    """CREATE TABLE ingest_misses (
+    f"""CREATE TABLE ingest_misses (
         source     TEXT NOT NULL,
         source_id  TEXT NOT NULL,          -- set even for rows that were skipped
         message_id INTEGER REFERENCES messages(id),   -- NULL when skipped
-        reason     TEXT NOT NULL CHECK (reason IN
-                   ('no_text', 'decode_failed', 'unknown_recipient', 'unknown_sender', 'multi_chat')),
+        reason     TEXT NOT NULL CHECK (reason IN {sql_values(MISS_REASONS)}),
         PRIMARY KEY (source, source_id, reason)
     )""",
     """CREATE TABLE IF NOT EXISTS ingest_runs (

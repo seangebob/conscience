@@ -25,7 +25,9 @@ import sqlite3
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
+from memgraph.db import sql_values
 from memgraph.signal import drop_signal
+from memgraph.sources.base import CHAT_KINDS
 
 WEEK = 604_800
 MIN_MESSAGES = 50        # below this there is no pace, only events
@@ -34,9 +36,9 @@ MIN_ACTIVE_WEEKS = 12    # 50 messages in a fortnight is a burst, not a shape
 DIRECT, GROUP = "direct", "group"
 
 SCHEMA = [
-    """CREATE TABLE relationships (
+    f"""CREATE TABLE relationships (
         person_id       INTEGER NOT NULL REFERENCES persons(id),
-        chat_kind       TEXT NOT NULL CHECK (chat_kind IN ('direct', 'group')),
+        chat_kind       TEXT NOT NULL CHECK (chat_kind IN {sql_values(CHAT_KINDS)}),
         messages        INTEGER NOT NULL,
         from_me         INTEGER NOT NULL,   -- always 0 for group: see the module docstring
         active_weeks    INTEGER NOT NULL,
