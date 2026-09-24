@@ -444,6 +444,8 @@ def test_cli_spot_check_before_ingest_has_friendly_error(tmp_path):
     ("no such table: place_candidates", "graph"),
     ("no such table: nodes", "graph"),
     ("no such table: main.edges", "graph"),
+    ("no such table: relationships", "shape"),
+    ("no such table: changepoints", "shape"),
 ])
 def test_a_missing_table_names_the_step_that_builds_it(error, step):
     from memgraph.__main__ import missing_step

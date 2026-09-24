@@ -1,0 +1,173 @@
+"""M4.2: where a relationship's pace changed, and what shape that makes.
+
+Weekly counts here are extremely bursty — the variance of an active week's
+count is ~20x its mean — so a changepoint detector run on raw counts finds one
+at every burst. Three decisions follow from that, each chosen by measuring
+against synthetic series with the same statistics as the real ones
+(tests/fixtures/series.py), since tuning on the real relationships would mean
+reading them:
+
+  signal   whether a week had any message at all, not how many. A friendship
+           is not closer in a week someone sent forty photos.
+  penalty  scaled by each series' own variance, so a quiet relationship and a
+           chatty one are judged against their own noise.
+  meaning  segments are then read as "on" or "off" from the raw data, and only
+           a switch between the two counts as a change of shape.
+"""
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+# Chosen by calibration sweeps against synthetic series with the real data's
+# statistics; the tables are in the M4.2 notes in milestone.md.
+SIGNAL = "active"        # 'active' | 'log1p' | 'anscombe' — active won by 6 points
+COST = "l2"              # beat the milestone's suggested 'rbf' by 6 points
+PENALTY = 1.2            # x series variance x log(n)
+MIN_SIZE = 4             # weeks: nothing shorter is a regime
+OFF_RATE = 0.08          # a segment active in fewer weeks than this is "off"
+MIN_ACTIVE = 2           # active weeks before a segment is a regime: one message is not
+MIN_QUIET = 12           # weeks of silence at the end before a relationship has faded
+MIN_LEAD = 12            # weeks of silence at the start before one is new
+SEASON = 52
+SEASON_SLACK = 6
+MAX_BURST = 13           # a seasonal burst is a stretch of weeks, not a season
+SEASON_WINDOW = 8        # weeks: the same stretch of the year...
+SEASON_SHARE = 0.7       # ...holding this share of all activity, every year
+
+@dataclass
+class Segment:
+    start: int           # first week, inclusive
+    end: int             # last week, exclusive
+    active_rate: float   # share of weeks with any message
+    rate: float          # messages per week
+    on: bool
+
+    @property
+    def length(self) -> int:
+        return self.end - self.start
+
+
+def transform(counts: np.ndarray, how: str = SIGNAL) -> np.ndarray:
+    if how == "active":
+        return (counts > 0).astype(float)
+    if how == "log1p":
+        return np.log1p(counts)
+    if how == "anscombe":
+        return 2 * np.sqrt(counts + 3 / 8)
+    raise ValueError(how)
+
+
+def detect(counts: np.ndarray, *, signal: str = SIGNAL, cost: str = COST,
+           penalty: float = PENALTY, min_size: int = MIN_SIZE) -> list[int]:
+    """Week indices where a new regime begins (never 0 or len)."""
+    import ruptures
+
+    y = transform(counts, signal)
+    # l2 is measured in the signal's own units, so its penalty is scaled by
+    # the series' variance; rbf's kernel cost is already unit-free.
+    scale = y.var() if cost == "l2" else 1.0
+    if y.var() == 0 or len(y) < 2 * min_size:
+        return []
+    algo = ruptures.Pelt(model=cost, min_size=min_size, jump=1).fit(y.reshape(-1, 1))
+    return algo.predict(pen=penalty * scale * math.log(len(y)))[:-1]
+
+
+def segments(counts: np.ndarray, breaks: list[int], *, off_rate: float = OFF_RATE,
+             min_active: int = MIN_ACTIVE) -> list[Segment]:
+    """Read each regime off the raw counts, then merge neighbours in the same state.
+
+    A segment is "on" only if it has enough active weeks in absolute terms as
+    well as in proportion: a lone message inside a short segment is 25% active
+    and still not a regime. Without that, one stray text in a long silence
+    turned "new" into "reawakened" 23 times in 60 on the calibration set.
+    """
+    edges = [0, *breaks, len(counts)]
+    raw = []
+    for start, end in zip(edges, edges[1:]):
+        window = counts[start:end]
+        active_weeks = int((window > 0).sum())
+        active = active_weeks / len(window)
+        raw.append(Segment(start, end, active, float(window.mean()),
+                           active >= off_rate and active_weeks >= min_active))
+    merged: list[Segment] = []
+    for seg in raw:
+        if merged and merged[-1].on == seg.on:
+            prev = merged[-1]
+            window = counts[prev.start:seg.end]
+            merged[-1] = Segment(prev.start, seg.end, float((window > 0).mean()),
+                                 float(window.mean()), seg.on)
+        else:
+            merged.append(seg)
+    return merged
+
+
+def _seasonal(segs: list[Segment]) -> bool:
+    """Three short bursts, a year apart. Three years of data allow no fewer."""
+    bursts = [s for s in segs if s.on and s.length <= MAX_BURST]
+    if len(bursts) < 3 or len(bursts) != sum(s.on for s in segs):
+        return False
+    centres = [(s.start + s.end) / 2 for s in bursts]
+    gaps = [b - a for a, b in zip(centres, centres[1:])]
+    return all(abs(g - SEASON) <= SEASON_SLACK for g in gaps)
+
+
+def classify(segs: list[Segment], weeks: int) -> tuple[str, str]:
+    """(shape, why). Where the relationship is now decides first."""
+    on = [s for s in segs if s.on]
+    if not on:
+        return "steady", "no regime clear of the noise"
+    pattern = "-".join("on" if s.on else "off" for s in segs)
+    if _seasonal(segs):
+        return "seasonal", f"{len(on)} bursts about a year apart ({pattern})"
+    last, first = segs[-1], segs[0]
+    if not last.on and last.length >= MIN_QUIET:
+        return "faded", f"silent for the last {last.length} weeks ({pattern})"
+    gaps = [s for s in segs[1:-1] if not s.on]
+    if gaps:
+        return "reawakened", f"returned after {max(g.length for g in gaps)} quiet weeks ({pattern})"
+    if not first.on and first.length >= MIN_LEAD:
+        return "new", f"began in week {first.end} of {weeks} ({pattern})"
+    return "steady", f"no lasting silence ({pattern})"
+
+
+def seasonal_by_year(counts: np.ndarray, *, width: int = SEASON_WINDOW,
+                     share: float = SEASON_SHARE) -> str | None:
+    """Active in the same stretch of every year, and mostly only then.
+
+    Checked on the raw weeks rather than on the segments, because a seasonal
+    burst is often only one or two active weeks and the segmentation drops the
+    sparsest of them. Reading segments alone caught 25% of seasonal
+    relationships and called the rest "faded" — they are quiet between seasons,
+    which is true and misleading. Folding by year catches 75%, and on the
+    calibration series it never once called a relationship seasonal that was
+    not.
+    """
+    active = counts > 0
+    total = int(active.sum())
+    cycles = (len(counts) - width) // SEASON + 1
+    if total < 3 or cycles < 3:
+        return None
+    for phase in range(SEASON):
+        if phase + (cycles - 1) * SEASON + width > len(counts):
+            break
+        per_year = [int(active[phase + k * SEASON: phase + k * SEASON + width].sum())
+                    for k in range(cycles)]
+        if min(per_year) >= 1 and sum(per_year) / total >= share:
+            return (f"{sum(per_year)} of {total} active weeks fall in the same {width} weeks"
+                    f" of the year, {cycles} years running")
+    return None
+
+
+def shape_of(counts: np.ndarray, **knobs) -> tuple[str, str, list[Segment]]:
+    breaks = detect(counts, **{k: v for k, v in knobs.items()
+                               if k in ("signal", "cost", "penalty", "min_size")})
+    segs = segments(counts, breaks, **{k: v for k, v in knobs.items()
+                                       if k in ("off_rate", "min_active")})
+    pattern = "-".join("on" if s.on else "off" for s in segs)
+    yearly = seasonal_by_year(counts)
+    if yearly:
+        return "seasonal", f"{yearly} ({pattern})", segs
+    shape, why = classify(segs, len(counts))
+    return shape, why, segs

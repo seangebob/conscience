@@ -322,12 +322,12 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 | # | Task | Deliverable | Done when |
 |---|---|---|---|
 | **M4.1** ✅ | Weekly series | `signal/frequency.py` — `relationships` (with the eligibility gate and its reasons) and `relationship_weeks`, zero-filled across the corpus | **Done.** 153-week corpus, 161 relationships, **25 with a shape to read** (9 direct, 16 group) across 21 people; 3,825 zero-filled weekly rows, **81% of them empty** |
-| **M4.2** | Changepoints + shapes | `signal/changepoints.py` — `ruptures` Pelt over each series; `steady`, `faded`, `reawakened`, `seasonal`, `new` | Every changepoint reports a date and the messages bracketing it; the penalty is tuned on real data, not left at its default |
+| **M4.2** ✅ | Changepoints + shapes | `signal/changepoints.py` (detector), `signal/shapes.py` (storage), `memgraph shape` (counts only) | **Done.** On your data: 25 relationships → **17 faded, 5 new, 2 reawakened, 1 steady, 0 seasonal**; 51 changepoints, each dated with the messages either side. Tuned against synthetic series matched to the real data's statistics rather than the real relationships, which would mean reading them: **82% balanced accuracy on 500 held-out series**, seasonal never falsely claimed |
 | **M4.3** | CLI + verify | `memgraph shape` (owner-run: shows names), `signal/verify.py` | Invariants hold; a relationship whose direction M2 lost is never given a direction-dependent shape |
 
 **Done when**
 - [~] For your top 20 contacts, the assigned shape **matches your own memory for ≥15 of them.** This is the honest test. **21 people qualify**, so the check covers those — owner-run once M4.2 lands.
-- [ ] Every detected changepoint reports a date and the messages bracketing it.
+- [x] Every detected changepoint reports a date and the messages bracketing it. 51 on real data; `first_after` is NULL only for the 6 that stopped with nothing said since, and the schema refuses a changepoint with neither side.
 - [x] People below a volume floor are excluded, not classified from noise. Two gates, not one: **50+ messages and 12+ active weeks.** The second matters — 13 people clear the message floor, only 9 clear both, and the 4 it removes are bursts rather than relationships with a pace.
 
 **M4.1 notes (built):**
@@ -336,6 +336,39 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - Direct and group are separate series and are never summed, carrying M3's rule forward: a group message is addressed to the room, and adding the two would let a busy group chat make an acquaintance look close.
 - `direction_known` is NULL for a group and 0 for a direct relationship whose sent side M2 lost. The two are different facts — not applicable, versus applied and lost — and one relationship here is in the second state.
 - Eligibility is a gate, not a filter: all 161 relationships get a row saying whether they qualify and why not, the same way `place_candidates` keeps its rejects. 130 are excluded for volume, 6 for being bursts.
+
+**M4.2 notes (built):**
+- **The penalty could not be tuned on the real data** — that would mean reading who each relationship is with. It was tuned instead on synthetic series whose statistics match the real ones, measured as counts only (`tests/fixtures/series.py`). The one number that decided everything: an active week's count has **variance ~20x its mean** (p90: 114x). A detector tuned on well-behaved data finds a changepoint at every burst.
+- **Signal and cost were chosen by measurement, not taken from the plan.** Sweeping three signals x two costs x ten penalties over 300 series with planted changepoints:
+
+  | signal | cost | best balanced accuracy |
+  |---|---|---|
+  | **week active at all** | **l2** | **67%** |
+  | week active at all | rbf | 61% |
+  | log(1 + count) | l2 | 61% |
+  | Anscombe (variance-stabilised count) | l2 | 54% |
+
+  Whether a week had any message beats how many it had: a friendship is not closer in a week someone sent forty photos. `rbf`, the milestone's suggestion, loses by 6 points.
+- **The confusion matrix found three different failures**, and only two were fixable:
+  - *new read as reawakened* — a stray message inside the silence before a relationship began made a spurious on-off-on. A stricter "off" threshold (8%, from 5%) fixed most of it.
+  - *seasonal read as faded*, 39 times in 60 — the sparsest yearly bursts fell below the segmentation. A second test that folds the series by year (**same 8 weeks, 3 years running, 70%+ of all activity**) raised seasonal recall 25% → 75% and "faded" precision 57% → 77%, without once calling anything seasonal that was not.
+  - *reawakened read as steady* — partly **unfixable, and worth knowing**: for a relationship active in 20% of weeks, a 20-week silence happens by chance about a third of the time. Some quiet spells are indistinguishable from how often two people talk.
+- **Held-out result**, on 500 series no sweep ever saw:
+
+  | truth \ called | steady | faded | new | reawakened | seasonal | recall |
+  |---|---|---|---|---|---|---|
+  | steady | 97 | 0 | 1 | 2 | 0 | 97% |
+  | faded | 3 | 96 | 0 | 1 | 0 | 96% |
+  | new | 2 | 2 | 70 | 26 | 0 | 70% |
+  | reawakened | 17 | 1 | 2 | 80 | 0 | 80% |
+  | seasonal | 8 | 22 | 0 | 2 | 68 | 68% |
+  | **precision** | 76% | 79% | 96% | 72% | **100%** | |
+
+  82% balanced, against 83% on the tuning set — not overfit. The synthetic data's burstiness tail is milder than the real one (p90 dispersion 55 vs 114), so treat 82% as an upper bound. **The real test is still yours** (M4.3): ≥15 of your top 20 matching your own memory.
+- **"17 of 25 faded" was checked against a plain fact.** 16 relationships have had no messages at all for 12+ weeks, and the detector calls every one of them faded. The 17th had a single brief exchange (2 messages, one week) in three months of otherwise dormant relationship — faded by the rule that one exchange is not a regime. Group chats account for 13 of the 17, which fits: group chats tend to be about something, and end with it.
+- **The current week is left out.** The snapshot is taken part-way through it; counted as a full week it would make every relationship drop off at the moment it was measured.
+- A changepoint is a switch between "on" and "off" only. A relationship that cooled from daily to weekly without ever going quiet reads as steady — a deliberate limit: level shifts inside "on" were noise at the burstiness measured here.
+- `direction_known` is carried onto each shape. None of the five shapes depends on direction, but the one relationship whose sent side M2 lost must never be narrated as "you stopped replying".
 
 **Gotchas**
 - Zero-fill before smoothing, or gaps vanish and "reawakened" becomes undetectable.

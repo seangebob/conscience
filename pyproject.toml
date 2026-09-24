@@ -8,6 +8,7 @@ dependencies = [
     "en-core-web-sm",
     "phonenumbers>=9.0.39",
     "pytypedstream>=0.1.0",
+    "ruptures>=1.1.10",
     "spacy>=3.8.16",
 ]
 

@@ -6,8 +6,10 @@ cannot outlive what it was derived from, so the layers underneath drop it.
 
 import sqlite3
 
-# Children first: a week belongs to a relationship.
+# Children first: shapes, changepoints and weeks all belong to a relationship.
 SIGNAL_OBJECTS = [
+    ("table", "changepoints"),
+    ("table", "shapes"),
     ("table", "relationship_weeks"),
     ("table", "relationships"),
 ]

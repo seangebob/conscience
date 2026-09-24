@@ -373,16 +373,24 @@ def test_every_derived_table_is_also_torn_down():
     """M1 and M2 drop everything above them by name. A table added to a layer's
     schema and not to that list breaks both of them with a foreign key error,
     which is how this went wrong four times — once per table added, and once
-    more when the guard covered only the layer it was written for.
+    more when this guard listed its schemas by hand and a new module was not
+    among them. It now finds every SCHEMA in the derived layers itself.
     """
+    import importlib
+    import pkgutil
     import re
 
+    import memgraph.graph
+    import memgraph.signal
     from memgraph.derived import DERIVED_OBJECTS
-    from memgraph.graph.ner import SCHEMA as PLACE_SCHEMA
-    from memgraph.graph.schema import SCHEMA as GRAPH_SCHEMA
-    from memgraph.signal.frequency import SCHEMA as SIGNAL_SCHEMA
 
-    created = {m.group(2) for stmt in GRAPH_SCHEMA + PLACE_SCHEMA + SIGNAL_SCHEMA
+    statements = []
+    for package in (memgraph.graph, memgraph.signal):
+        for info in pkgutil.iter_modules(package.__path__):
+            module = importlib.import_module(f"{package.__name__}.{info.name}")
+            statements += getattr(module, "SCHEMA", [])
+    assert statements, "found no schemas at all — the discovery is broken, not the list"
+    created = {m.group(2) for stmt in statements
                for m in [re.match(r"\s*CREATE (TABLE|VIEW)\s+(\w+)", stmt)] if m}
     missing = created - {name for _, name in DERIVED_OBJECTS}
     assert not missing, f"not in memgraph.derived.DERIVED_OBJECTS: {sorted(missing)}"

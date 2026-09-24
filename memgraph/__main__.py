@@ -7,6 +7,7 @@ Usage:
   uv run python -m memgraph verify                 # M2.8: check the resolution (counts only)
   uv run python -m memgraph graph                  # M3: build the graph (counts only)
   uv run python -m memgraph places [-n 20]         # extracted places: shows text, run it yourself
+  uv run python -m memgraph shape                  # M4: how each relationship changed (counts only)
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -29,6 +30,8 @@ NEXT_STEP = {
     "resolve": "No resolved people found. Run `uv run python -m memgraph resolve` first.",
     "graph": "No graph built. Run `uv run python -m memgraph graph` first — `resolve` and"
              " `ingest` clear it, because it is built from what they produce.",
+    "shape": "No relationship shapes built. Run `uv run python -m memgraph shape` first —"
+             " `resolve` and `ingest` clear them, because they are built from what those produce.",
 }
 
 
@@ -50,7 +53,7 @@ def missing_step(error: str) -> str | None:
         return None   # a missing column: an older schema, left to the caller
     table = found.group(1)
     if table in {name for _, name in SIGNAL_OBJECTS}:
-        return None   # M4 has no command of its own yet
+        return "shape"
     if table in {name for _, name in GRAPH}:
         return "graph"
     if table in {name for _, name in M2_OBJECTS}:
@@ -141,6 +144,17 @@ def cmd_graph(extract: bool) -> int:
     print(build.format_report(build.build_graph(mem)))
     print()
     return 0 if verify_graph.report(verify_graph.run_checks(mem)) else 1
+
+
+def cmd_shape() -> int:
+    from memgraph.db import MEMORY_DB, open_memory
+    from memgraph.signal import frequency, shapes
+
+    mem = open_memory(MEMORY_DB)
+    print(frequency.format_report(frequency.build_series(mem)))
+    print()
+    print(shapes.format_report(shapes.build_shapes(mem)))
+    return 0
 
 
 def cmd_places(n: int, rejected: bool) -> int:
@@ -261,6 +275,7 @@ def main(argv=None) -> int:
     gr = sub.add_parser("graph", help="M3: build people, places and evidence-bearing edges")
     gr.add_argument("--no-places", action="store_true",
                     help="skip the slow place extraction and keep the existing one")
+    sub.add_parser("shape", help="M4: how each relationship's pace changed (counts only)")
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
@@ -288,6 +303,8 @@ def main(argv=None) -> int:
             return cmd_verify()
         if args.command == "graph":
             return cmd_graph(not args.no_places)
+        if args.command == "shape":
+            return cmd_shape()
         if args.command == "places":
             return cmd_places(args.n, args.rejected)
         if args.command == "suggestions":
