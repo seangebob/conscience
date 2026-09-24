@@ -10,7 +10,7 @@ Usage:
   uv run python -m memgraph shape                  # M4: how each relationship changed (counts only)
   uv run python -m memgraph shape --list           # each shape, for you to judge: shows names
   uv run python -m memgraph shape --person NAME    # one person in detail: shows message text
-  uv run python -m memgraph retrieve               # M5: windows + embeddings (counts only)
+  uv run python -m memgraph retrieve               # M5: windows, embeddings, selections (counts only)
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -45,7 +45,9 @@ NEXT_STEP = {
 # What each step needs to have run first, and a table that proves it has.
 # `graph` and `shape` are siblings: both stand on `resolve`, neither on the other.
 REQUIRES = {"ingest": (), "resolve": ("ingest",), "graph": ("ingest", "resolve"),
-            "shape": ("ingest", "resolve"), "retrieve": ("ingest", "resolve")}
+            "shape": ("ingest", "resolve"),
+            # Windows need only M2; picking from them reads M3's places and M4's changes.
+            "retrieve": ("ingest", "resolve", "graph", "shape")}
 BUILDS = {"ingest": "messages", "resolve": "persons", "graph": "nodes", "shape": "shapes",
           "retrieve": "windows"}
 
@@ -159,6 +161,7 @@ def cmd_verify() -> int:
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.graph import verify as verify_graph
     from memgraph.resolve.verify import coverage, report, run_checks
+    from memgraph.retrieve import verify as verify_retrieve
     from memgraph.signal import verify as verify_signal
 
     mem = open_memory(MEMORY_DB)
@@ -167,7 +170,9 @@ def cmd_verify() -> int:
     graph_ok = verify_graph.report(verify_graph.run_checks(mem))
     print("\nRelationship shapes (M4):")
     shapes_ok = verify_signal.report(verify_signal.run_checks(mem))
-    return 0 if people_ok and graph_ok and shapes_ok else 1
+    print("\nRetrieval (M5):")
+    retrieve_ok = verify_retrieve.report(verify_retrieve.run_checks(mem))
+    return 0 if people_ok and graph_ok and shapes_ok and retrieve_ok else 1
 
 
 def cmd_graph(extract: bool) -> int:
@@ -211,9 +216,10 @@ def cmd_shape(show_list: bool, person: str | None, n: int) -> int:
 
 
 def cmd_retrieve() -> int:
-    """Windows and their embeddings. Counts and timings only."""
+    """Windows, their embeddings, and the picks. Counts and timings only."""
     from memgraph.db import MEMORY_DB, open_memory
-    from memgraph.retrieve import embed, windows
+    from memgraph.retrieve import embed, select, windows
+    from memgraph.retrieve import verify as verify_retrieve
 
     # Loaded, and its hashes checked, before anything is rebuilt: a missing
     # model should cost nothing but the message saying how to fetch it.
@@ -222,7 +228,12 @@ def cmd_retrieve() -> int:
     print(windows.format_report(windows.build_windows(mem)))
     print()
     print(embed.format_report(embed.embed_windows(mem, embedder)))
-    return 0
+    print()
+    print(select.format_report(select.build_selections(mem, model_id=embedder.model_id)))
+    print()
+    ok = verify_retrieve.report(verify_retrieve.run_checks(
+        mem, model_id=embedder.model_id, dim=embedder.dim))
+    return 0 if ok else 1
 
 
 def cmd_places(n: int, rejected: bool) -> int:
@@ -349,7 +360,7 @@ def main(argv=None) -> int:
     sh.add_argument("--person", metavar="NAME",
                     help="one person in detail, changes dated and bracketed (shows message text)")
     sh.add_argument("-n", type=int, default=40)
-    sub.add_parser("retrieve", help="M5: conversation windows and their embeddings (counts only)")
+    sub.add_parser("retrieve", help="M5: windows, embeddings, and the moments picked (counts only)")
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")

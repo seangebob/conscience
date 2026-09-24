@@ -6,6 +6,8 @@ cannot outlive what it was derived from, so the layers underneath drop it.
 
 import sqlite3
 
+from memgraph.retrieve import drop_selections
+
 # Children first: shapes, changepoints and weeks all belong to a relationship.
 SIGNAL_OBJECTS = [
     ("table", "changepoints"),
@@ -16,5 +18,6 @@ SIGNAL_OBJECTS = [
 
 
 def drop_signal(conn: sqlite3.Connection) -> None:
+    drop_selections(conn)   # M5 picks from these relationships: it goes first
     for kind, name in SIGNAL_OBJECTS:
         conn.execute(f"DROP {kind.upper()} IF EXISTS {name}")

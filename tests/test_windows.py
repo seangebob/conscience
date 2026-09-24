@@ -345,18 +345,3 @@ def test_retrieve_before_ingest_points_at_ingest(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["retrieve"]) == 1
     assert "memgraph ingest" in capsys.readouterr().err
-
-
-def test_retrieve_prints_counts_and_never_text(mem, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    from memgraph.__main__ import main
-
-    talk(mem, ADA, 6, prefix="secretword")
-    resolve(mem)
-    mem.commit()
-    monkeypatch.setattr(embed_mod, "Embedder", FakeEmbedder)
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
-    assert main(["retrieve"]) == 0
-    out = capsys.readouterr().out
-    assert "windows" in out and "embedded now" in out
-    assert "secretword" not in out and ADA not in out

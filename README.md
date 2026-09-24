@@ -78,7 +78,9 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python scripts/fetch_model.py      # once: the only step that downloads
    uv run python -m memgraph retrieve
    ```
-   The fetch installs a small local embedding model (all-MiniLM-L6-v2, 90 MB) at a pinned revision, checked against pinned hashes. It downloads two public files and sends nothing about you. `retrieve` then cuts every conversation into windows of a few messages and embeds each one on your CPU: about 4,300 windows in 6 seconds here. Embeddings are cached by what a window says, so a re-run, even after `ingest` and `resolve`, only embeds windows that new messages landed in. Counts only.
+   The fetch installs a small local embedding model (all-MiniLM-L6-v2, 90 MB) at a pinned revision, checked against pinned hashes. It downloads two public files and sends nothing about you. `retrieve` then cuts every conversation into windows of a few messages and embeds each one on your CPU: about 4,300 windows in 6 seconds here. Embeddings are cached by what a window says, so a re-run, even after `ingest` and `resolve`, only embeds windows that new messages landed in.
+
+   Then, for every relationship with a shape, it picks 8 windows worth narrating: the first exchanges on record, the busiest stretch, either side of each change `shape` found, the most recent, and places that came up. Each window is labelled with the moment it stands for, and every label is checked. Within each moment it prefers windows that say something over a lone "lol", and passes over near-copies of what it already picked. Counts only.
 9. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
@@ -86,7 +88,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    Prints 10 messages spread across years, **including their text** — run it in your own terminal. Pass `--seed` to see the same 10 again.
 9. Run the tests: `uv run pytest`
 
-Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M4 are done: all 20 of the owner's top 20 relationship shapes match what they remember. M5 (local retrieval) is in progress: the model and the embedding pass are built; selecting the windows is next.
+Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M4 are done: all 20 of the owner's top 20 relationship shapes match what they remember. M5 (local retrieval) is in progress: windows, embeddings and selection are built; the view for judging the picks yourself is next.
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 

@@ -19,6 +19,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from memgraph.db import sql_values
+from memgraph.retrieve import drop_selections
 from memgraph.signal.changepoints import shape_of
 
 SHAPES = ("steady", "faded", "new", "reawakened", "seasonal")
@@ -69,6 +70,7 @@ def _month(week_start: int) -> str:
 
 
 def _drop(conn: sqlite3.Connection) -> None:
+    drop_selections(conn)   # anchored to these changepoints
     conn.execute("DROP TABLE IF EXISTS changepoints")
     conn.execute("DROP TABLE IF EXISTS shapes")
 

@@ -18,6 +18,8 @@ import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
+from memgraph.retrieve import drop_selections
+
 MODEL = "en_core_web_sm"
 # GPE is a country/city/state, LOC a non-political region, FAC a building or
 # airport. ORG is excluded on purpose: it catches every brand and app people
@@ -228,6 +230,7 @@ def extract_places(conn: sqlite3.Connection, nlp=None, *,
         conn.isolation_level = None
         conn.execute("BEGIN IMMEDIATE")
     try:
+        drop_selections(conn)   # M5 anchors windows to these places
         conn.execute("DROP TABLE IF EXISTS place_mentions")
         conn.execute("DROP TABLE IF EXISTS place_candidates")
         for stmt in SCHEMA:
