@@ -41,16 +41,18 @@ Each milestone writes into `memory.db` and reads only from the milestone before 
 
 | ID | Component | Outcome | Depends on | Demoable alone? |
 |----|-----------|---------|-----------|-----------------|
-| M0 | Foundation | Snapshot + offline harness | — | No |
-| M1 | Ingestion | Clean `messages` table | M0 | Yes (counts) |
-| M2 | Entity resolution | `person` table, handles merged | M1 | Yes |
-| M3 | Graph schema | Nodes + evidence-bearing edges | M2 | Yes |
-| M4 | Frequency shape | Per-relationship time series + changepoints | M2 | **Yes — first real "wow"** |
+| M0 ✅ | Foundation | Snapshot + offline harness | — | No |
+| M1 ✅ | Ingestion | Clean `messages` table | M0 | Yes (counts) |
+| M2 ✅ | Entity resolution | `person` table, handles merged | M1 | Yes |
+| M3 ✅ | Graph schema | Nodes + evidence-bearing edges | M2 | Yes |
+| M4 ✅ | Frequency shape | Per-relationship time series + changepoints | M2 | **Yes — first real "wow"** |
 | M5 | Retrieval | Local embeddings + top-k selection | M2 | No |
 | M6 | Narration | Cited sentences from local LLM | M5 | Yes |
 | M7 | Verification | Groundedness rate — **the deliverable** | M6 | **Yes — the headline number** |
 | M8 | Visualization | Force graph + timeline scrubber | M3, M4, M7 | Yes |
 | M9 | Proof & packaging | Offline recording, README, repro | M7 | — |
+
+M0–M4 done as of 2026-09-24. Two owner-run checks stay open, neither blocking: M1's timestamps against the Messages app (`memgraph spot-check`), and M2's confirmation that each of the top 20 is one human with nobody merged wrongly (`memgraph people`) — the structure behind that one is verified, and the M4 check touched the same people without finding a wrong one.
 
 ```mermaid
 graph LR
@@ -323,10 +325,10 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 |---|---|---|---|
 | **M4.1** ✅ | Weekly series | `signal/frequency.py` — `relationships` (with the eligibility gate and its reasons) and `relationship_weeks`, zero-filled across the corpus | **Done.** 153-week corpus, 161 relationships, **25 with a shape to read** (9 direct, 16 group) across 21 people; 3,825 zero-filled weekly rows, **81% of them empty** |
 | **M4.2** ✅ | Changepoints + shapes | `signal/changepoints.py` (detector), `signal/shapes.py` (storage), `memgraph shape` (counts only) | **Done.** On your data: 25 relationships → **17 faded, 6 new, 2 steady, 0 reawakened, 0 seasonal**; 35 changepoints, each dated with the messages either side. Tuned against synthetic series matched to the real data's statistics rather than the real relationships, which would mean reading them: **86% balanced accuracy on 500 held-out series**, seasonal never falsely claimed |
-| **M4.3** ✅ | CLI + verify | `signal/verify.py` — 6 invariants + 2 reviews, run by `shape` and `verify`; `signal/display.py` — `shape --list` and `shape --person NAME` (owner-run) | **Built.** All six hold on real data. The list numbers each relationship with a sparkline of the signal the detector reads; the detail dates every change and quotes the message either side. **Waiting on you**: how many of your top 20 ring true |
+| **M4.3** ✅ | CLI + verify | `signal/verify.py` — 6 invariants + 2 reviews, run by `shape` and `verify`; `signal/display.py` — `shape --list` and `shape --person NAME` (owner-run) | **Done.** All six hold on real data. **20 of your top 20 shapes match your memory** (bar: 15). The list numbers each relationship with a sparkline of the signal the detector reads; the detail gives the months they were active, which chat, and every change dated with the message either side |
 
 **Done when**
-- [ ] For your top 20 contacts, the assigned shape **matches your own memory for ≥15 of them.** This is the honest test. **21 people qualify.** Run `uv run python -m memgraph shape --list` and report the numbers that are wrong.
+- [x] For your top 20 contacts, the assigned shape **matches your own memory for ≥15 of them.** This is the honest test. **Owner-confirmed 2026-09-24: 20 of 20** — no line of the first 20 wrong. Judged on the list after the three fixes the owner's own output prompted (pauses no longer read as reawakening, "quiet" instead of a false "silent", dates instead of week numbers); two earlier readings of the list found those, not a wrong shape.
 - [x] Every detected changepoint reports a date and the messages bracketing it. 51 on real data; `first_after` is NULL only for the 6 that stopped with nothing said since, and the schema refuses a changepoint with neither side.
 - [x] People below a volume floor are excluded, not classified from noise. Two gates, not one: **50+ messages and 12+ active weeks.** The second matters — 13 people clear the message floor, only 9 clear both, and the 4 it removes are bursts rather than relationships with a pace.
 
