@@ -73,14 +73,20 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python -m memgraph shape --person NAME     # one person: each change dated, with what was said either side
    ```
    The detector was tuned on synthetic series matched to your data's statistics rather than on your relationships themselves: 86% balanced accuracy on 500 held-out series, and it has never called a relationship seasonal that was not.
-8. Verify timestamps against the Messages app:
+8. Find the moments worth narrating (M5):
+   ```sh
+   uv run python scripts/fetch_model.py      # once: the only step that downloads
+   uv run python -m memgraph retrieve
+   ```
+   The fetch installs a small local embedding model (all-MiniLM-L6-v2, 90 MB) at a pinned revision, checked against pinned hashes. It downloads two public files and sends nothing about you. `retrieve` then cuts every conversation into windows of a few messages and embeds each one on your CPU: about 4,300 windows in 6 seconds here. Embeddings are cached by what a window says, so a re-run, even after `ingest` and `resolve`, only embeds windows that new messages landed in. Counts only.
+9. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
    ```
    Prints 10 messages spread across years, **including their text** — run it in your own terminal. Pass `--seed` to see the same 10 again.
 9. Run the tests: `uv run pytest`
 
-Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M4 are done: all 20 of the owner's top 20 relationship shapes match what they remember. M5 (local retrieval) is next.
+Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M4 are done: all 20 of the owner's top 20 relationship shapes match what they remember. M5 (local retrieval) is in progress: the model and the embedding pass are built; selecting the windows is next.
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 

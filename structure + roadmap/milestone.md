@@ -411,7 +411,7 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 | # | Task | Deliverable | Done when |
 |---|---|---|---|
 | **M5.1** ✅ | The model | `retrieve/model.py` (pin), `retrieve/wordpiece.py`, `retrieve/embed.py`, `scripts/fetch_model.py`, an advisory `doctor` check | **Done.** Pinned by revision and sha256, fetched once, verified on every load. Reproduces sentence-transformers to 5.6e-6 on 12 reference sentences and token for token on 30 tokenizer edge cases. **~470 windows/s** on this Mac's CPU |
-| **M5.2** | Windows + cache | `retrieve/windows.py`, the embedding cache, `memgraph retrieve` (counts + runtime) | Full pass timed on real data; a re-run embeds only windows that changed |
+| **M5.2** ✅ | Windows + cache | `retrieve/windows.py`, the embedding cache, `memgraph retrieve` (counts + runtime) | **Done.** 17,153 messages → 2,077 conversations → **4,550 windows**, 4,313 distinct texts. **Full pass: 6.1 s on CPU** (710 windows/s), logged in `embedding_runs`. **Re-run: 0 embedded, 0.5 s.** Every one of the 25 eligible relationships has windows |
 | **M5.3** | Selection | `retrieve/index.py`, `retrieve/select.py`, `retrieve/verify.py` | Every eligible relationship has a selection whose every window is truthfully labelled with why it was picked |
 | **M5.4** | Owner check | `memgraph retrieve --person NAME` (shows text) | For 3 relationships, the windows are ones you'd have picked yourself |
 
@@ -421,9 +421,17 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - **Fetched once, never by the pipeline.** `scripts/fetch_model.py` is the only code that downloads, like `uv sync` for spaCy's model or `ollama pull` for M6: two public files at a pinned revision, checked against pinned sha256s before they are installed read-only. The loader checks them again every time, because a cached vector is only reusable if the model that made it is byte-for-byte the pinned one. The model lives in `~/Library/Caches/memgraph/models` — not personal data, so outside the data directory the tests are walled off from, and never cloud-synced.
 - **The int8 model is not worth it here.** A quarter of the size, but no faster on this CPU (411 vs 473 windows/s) and further from the reference (cosine 0.985).
 
+**M5.2 notes (built):**
+- **A conversation ends after an hour of silence** — measured, not assumed. The gaps between consecutive messages are bimodal: median 18 seconds, 88% within the hour, and then almost nothing until days: stretching the cut to 12 hours reaches only 93% and changes the window count by under 10%.
+- **A direct conversation is keyed by person, not by chat.** 434 direct messages have no chat at all, and six people exist only in that form; keying by chat would have split them off or lost them. A group conversation is the room, you included.
+- **Windows hold up to five messages; the last two of a conversation are balanced** (7 → 4 + 3, never 5 + 2), so appending messages changes at most those two and every earlier window keeps its text — and its cached vector. 651 conversations are a single message whatever the cut: the lone texts the plan warns embed to noise. They are kept, and left for selection to weigh.
+- **The cache is keyed by model and the hash of a window's text, never by an id.** It is the one derived store deliberately left out of every teardown — M1 renumbers every message, and a cache keyed by id would re-embed everything after each ingest. Batches commit as they go, so an interrupted run keeps what it finished; vectors no window needs any more, or made by a model no longer pinned, are removed, so nothing about a deleted message outlives it here.
+- 388 messages with text are not windowed, with the reason counted: 140 direct messages whose recipient the source lost, and 248 to services or yourself. 3 windows are longer than the model's 256 tokens; only their start counts.
+- **Two of the first tests passed for the wrong reason**, found by breaking the code on purpose: nothing checked that another model's vector for the same text is a miss (the exact failure the pin exists to prevent), and the "too long" test's long message shared a window with short ones. Both fixed before commit.
+
 **Done when**
-- [ ] Full embed pass over your corpus completes on CPU and the runtime is recorded.
-- [ ] Re-running after adding messages only embeds the new ones.
+- [x] Full embed pass over your corpus completes on CPU and the runtime is recorded. **6.1 s for 4,313 windows** (2026-09-24), in `embedding_runs` with every later run.
+- [x] Re-running after adding messages only embeds the new ones. A re-run embeds 0; tests show new messages re-embed only the (at most two) windows they change, plus any new conversation — and that a re-ingest, which renumbers every message, re-embeds nothing.
 - [ ] For 3 relationships, the selected windows are ones you'd have picked yourself.
 
 **Gotchas**
