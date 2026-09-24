@@ -23,6 +23,11 @@ from memgraph.signal.frequency import WEEK
 
 SHAPES = ("steady", "faded", "new", "reawakened", "seasonal")
 CHANGES = ("start", "stop")
+# Shapes that make a claim about who stopped talking to whom. None of the five
+# above do — they are read from volume alone — so this is empty. It exists so
+# that adding one ("one-sided", say) is guarded from the first commit: M4.3's
+# invariant refuses any of these where M2 lost your side of the conversation.
+DIRECTION_DEPENDENT: tuple[str, ...] = ()
 
 SCHEMA = [
     f"""CREATE TABLE shapes (

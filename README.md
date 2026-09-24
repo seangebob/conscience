@@ -61,14 +61,26 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    `resolve` and `ingest` clear the graph, because it is built from what they produce — re-run `graph` after either. `verify` checks the graph's invariants alongside M2's.
 
    `event` nodes are deliberately not built: 60% of the dates in these messages are words like "tomorrow" with no calendar anchor, and a date is not an event. The measurement is in `structure + roadmap/milestone.md`.
-7. Verify timestamps against the Messages app:
+7. Read how each relationship changed (M4):
+   ```sh
+   uv run python -m memgraph shape
+   ```
+   Weekly activity per relationship across the whole history — empty weeks included, because the silences are the signal — segmented into regimes and read as one of five shapes: steady, faded, new, reawakened, seasonal. Every change is dated and bracketed by the last message before it and the first after. Counts only.
+
+   Whether a shape is right is something only you can judge, so these show names and are for your own terminal:
+   ```sh
+   uv run python -m memgraph shape --list            # every relationship, numbered, with a sparkline
+   uv run python -m memgraph shape --person NAME     # one person: each change dated, with what was said either side
+   ```
+   The detector was tuned on synthetic series matched to your data's statistics rather than on your relationships themselves: 82% balanced accuracy on 500 held-out series, and it has never called a relationship seasonal that was not.
+8. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
    ```
    Prints 10 messages spread across years, **including their text** — run it in your own terminal. Pass `--seed` to see the same 10 again.
-8. Run the tests: `uv run pytest`
+9. Run the tests: `uv run pytest`
 
-Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M3 are done; M4 (the shape of each relationship over time) is in progress.
+Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M4 are built; M4's last box is yours — whether 15 of your top 20 shapes match what you remember.
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 

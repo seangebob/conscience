@@ -8,6 +8,8 @@ Usage:
   uv run python -m memgraph graph                  # M3: build the graph (counts only)
   uv run python -m memgraph places [-n 20]         # extracted places: shows text, run it yourself
   uv run python -m memgraph shape                  # M4: how each relationship changed (counts only)
+  uv run python -m memgraph shape --list           # each shape, for you to judge: shows names
+  uv run python -m memgraph shape --person NAME    # one person in detail: shows message text
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -119,12 +121,15 @@ def cmd_verify() -> int:
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.graph import verify as verify_graph
     from memgraph.resolve.verify import coverage, report, run_checks
+    from memgraph.signal import verify as verify_signal
 
     mem = open_memory(MEMORY_DB)
     people_ok = report(run_checks(mem), coverage(mem))
     print("\nGraph (M3):")
     graph_ok = verify_graph.report(verify_graph.run_checks(mem))
-    return 0 if people_ok and graph_ok else 1
+    print("\nRelationship shapes (M4):")
+    shapes_ok = verify_signal.report(verify_signal.run_checks(mem))
+    return 0 if people_ok and graph_ok and shapes_ok else 1
 
 
 def cmd_graph(extract: bool) -> int:
@@ -146,15 +151,24 @@ def cmd_graph(extract: bool) -> int:
     return 0 if verify_graph.report(verify_graph.run_checks(mem)) else 1
 
 
-def cmd_shape() -> int:
+def cmd_shape(show_list: bool, person: str | None, n: int) -> int:
+    """Builds and prints counts — unless asked to show, which prints names."""
     from memgraph.db import MEMORY_DB, open_memory
-    from memgraph.signal import frequency, shapes
+    from memgraph.signal import display, frequency, shapes
+    from memgraph.signal import verify as verify_signal
 
     mem = open_memory(MEMORY_DB)
+    if show_list or person:
+        # Read what was built; never rebuild on the way to showing it.
+        mem.execute("SELECT 1 FROM shapes LIMIT 1")
+        if person:
+            return 0 if display.show_person(mem, person) else 1
+        return 0 if display.show_list(mem, n) else 1
     print(frequency.format_report(frequency.build_series(mem)))
     print()
     print(shapes.format_report(shapes.build_shapes(mem)))
-    return 0
+    print()
+    return 0 if verify_signal.report(verify_signal.run_checks(mem)) else 1
 
 
 def cmd_places(n: int, rejected: bool) -> int:
@@ -275,7 +289,12 @@ def main(argv=None) -> int:
     gr = sub.add_parser("graph", help="M3: build people, places and evidence-bearing edges")
     gr.add_argument("--no-places", action="store_true",
                     help="skip the slow place extraction and keep the existing one")
-    sub.add_parser("shape", help="M4: how each relationship's pace changed (counts only)")
+    sh = sub.add_parser("shape", help="M4: how each relationship's pace changed (counts only)")
+    sh.add_argument("--list", action="store_true", dest="show_list",
+                    help="each relationship's shape, for you to judge (shows names)")
+    sh.add_argument("--person", metavar="NAME",
+                    help="one person in detail, changes dated and bracketed (shows message text)")
+    sh.add_argument("-n", type=int, default=40)
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
@@ -304,7 +323,7 @@ def main(argv=None) -> int:
         if args.command == "graph":
             return cmd_graph(not args.no_places)
         if args.command == "shape":
-            return cmd_shape()
+            return cmd_shape(args.show_list, args.person, args.n)
         if args.command == "places":
             return cmd_places(args.n, args.rejected)
         if args.command == "suggestions":

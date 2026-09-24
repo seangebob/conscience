@@ -323,10 +323,10 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 |---|---|---|---|
 | **M4.1** ✅ | Weekly series | `signal/frequency.py` — `relationships` (with the eligibility gate and its reasons) and `relationship_weeks`, zero-filled across the corpus | **Done.** 153-week corpus, 161 relationships, **25 with a shape to read** (9 direct, 16 group) across 21 people; 3,825 zero-filled weekly rows, **81% of them empty** |
 | **M4.2** ✅ | Changepoints + shapes | `signal/changepoints.py` (detector), `signal/shapes.py` (storage), `memgraph shape` (counts only) | **Done.** On your data: 25 relationships → **17 faded, 5 new, 2 reawakened, 1 steady, 0 seasonal**; 51 changepoints, each dated with the messages either side. Tuned against synthetic series matched to the real data's statistics rather than the real relationships, which would mean reading them: **82% balanced accuracy on 500 held-out series**, seasonal never falsely claimed |
-| **M4.3** | CLI + verify | `memgraph shape` (owner-run: shows names), `signal/verify.py` | Invariants hold; a relationship whose direction M2 lost is never given a direction-dependent shape |
+| **M4.3** ✅ | CLI + verify | `signal/verify.py` — 6 invariants + 2 reviews, run by `shape` and `verify`; `signal/display.py` — `shape --list` and `shape --person NAME` (owner-run) | **Built.** All six hold on real data. The list numbers each relationship with a sparkline of the signal the detector reads; the detail dates every change and quotes the message either side. **Waiting on you**: how many of your top 20 ring true |
 
 **Done when**
-- [~] For your top 20 contacts, the assigned shape **matches your own memory for ≥15 of them.** This is the honest test. **21 people qualify**, so the check covers those — owner-run once M4.2 lands.
+- [ ] For your top 20 contacts, the assigned shape **matches your own memory for ≥15 of them.** This is the honest test. **21 people qualify.** Run `uv run python -m memgraph shape --list` and report the numbers that are wrong.
 - [x] Every detected changepoint reports a date and the messages bracketing it. 51 on real data; `first_after` is NULL only for the 6 that stopped with nothing said since, and the schema refuses a changepoint with neither side.
 - [x] People below a volume floor are excluded, not classified from noise. Two gates, not one: **50+ messages and 12+ active weeks.** The second matters — 13 people clear the message floor, only 9 clear both, and the 4 it removes are bursts rather than relationships with a pace.
 
@@ -369,6 +369,14 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - **The current week is left out.** The snapshot is taken part-way through it; counted as a full week it would make every relationship drop off at the moment it was measured.
 - A changepoint is a switch between "on" and "off" only. A relationship that cooled from daily to weekly without ever going quiet reads as steady — a deliberate limit: level shifts inside "on" were noise at the burstiness measured here.
 - `direction_known` is carried onto each shape. None of the five shapes depends on direction, but the one relationship whose sent side M2 lost must never be narrated as "you stopped replying".
+
+**M4.3 notes (built):**
+- The invariants each guard a way M4 could be wrong without anyone noticing: a relationship past the gate with no shape; a series missing its empty weeks (which hides precisely the silences M4 reads); weekly counts that disagree with M2; a bracket citing a message from the wrong relationship or the wrong side, or claiming silence where something was said; a shape contradicting its own on/off pattern; and a lost direction carried wrongly onto a shape.
+- **One of them was wrong as first written, and a test caught it.** The zero-fill check took the expected number of weeks from the table it was checking — so if every series lost its empty weeks at once, the expectation shrank to match and it reported "all 30 weeks, empty ones included". The span now comes from the messages' own timestamps. A check that compares a table with itself cannot see a loss that happens everywhere.
+- Mutation testing then found **two of the new tests passing for the wrong reason**: one nulled a bracket and filled the other with someone else's message, so it failed on the wrong clause; the other tested a 10%-active stretch, which rounds to a visible bar anyway, so it never exercised a sliver rounding down to blank. Both rewritten; all five mutations now fail a test.
+- `DIRECTION_DEPENDENT` is empty — none of the five shapes says who went quiet — so that half of the direction invariant is vacuous today. It is there for the first shape that would need it; the other half (the flag copied faithfully from `relationships`) is not vacuous and is tested.
+- The bare `memgraph shape` prints counts only, with a test that runs it through the real CLI and asserts no name, handle or message text appears. Showing never rebuilds.
+- Week labels are the calendar date the week starts on; message times are local. Weeks begin Monday 00:00 UTC, so in Eastern time a Sunday-evening message sits in the next week — the label says which Monday, and the bracketing messages show the real moment.
 
 **Gotchas**
 - Zero-fill before smoothing, or gaps vanish and "reawakened" becomes undetectable.
