@@ -452,3 +452,77 @@ def test_index_is_a_matrix_of_unit_vectors(story):
 def test_session_gap_and_week_are_consistent_with_the_fixture():
     # The story's days are a day apart: each day is its own conversation.
     assert 86_400 > SESSION_GAP
+
+
+# --- the owner's view ------------------------------------------------------------
+
+def shown(conn, query):
+    import io
+
+    from memgraph.retrieve.display import show_person
+
+    out = io.StringIO()
+    found = show_person(conn, query, out)
+    return found, out.getvalue()
+
+
+def test_the_view_shows_each_window_whole_with_why_oldest_first(story):
+    build_selections(story, model_id=FAKE)
+    found, text = shown(story, "6135550123")         # Ada, by her number
+    assert found == 1
+    assert f"direct — faded: {K} windows picked" in text
+    assert "among the first on record" in text and "last before it went quiet" in text
+    assert "a place comes up" in text
+    numbered = [line for line in text.splitlines() if line.startswith("  ") and ". 20" in line]
+    stamps = [line.split(". ", 1)[1][:16] for line in numbered]
+    assert len(stamps) == K and stamps == sorted(stamps)
+    assert "you: " in text and "them: " in text
+    assert "dinner plans" in text or "new job" in text   # the messages themselves
+
+
+def test_in_a_group_everyone_but_you_is_named(story):
+    build_selections(story, model_id=FAKE)
+    _, text = shown(story, "6135550124")             # Bob
+    assert "group — " in text and "in an unnamed group" in text
+    assert "them: " not in text
+    assert "+16135550124: " in text                  # not in Contacts: shown by number
+
+
+def test_a_relationship_without_a_shape_says_why_nothing_was_picked(story):
+    build_selections(story, model_id=FAKE)
+    _, text = shown(story, "6135550123")
+    assert "group: nothing picked — no shape (too few messages)" in text
+
+
+def test_the_view_says_when_no_one_or_too_many_match(story):
+    build_selections(story, model_id=FAKE)
+    assert shown(story, "nobody-like-this")[0] == 0
+    found, text = shown(story, "61355501")           # Ada and Bob; never you
+    assert found == 2 and "be more specific" in text
+
+
+def test_showing_needs_no_model_and_rebuilds_nothing(story, tmp_path, monkeypatch, capsys):
+    import memgraph.db
+    from memgraph.__main__ import main
+    from memgraph.retrieve import model
+
+    build_selections(story, model_id=FAKE)
+    story.commit()
+    before = story.execute("SELECT count(*) FROM embedding_runs").fetchone()[0]
+    monkeypatch.setattr(model, "MODEL_DIR", tmp_path / "no-model")
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    assert main(["retrieve", "--person", "6135550123"]) == 0
+    assert "windows picked" in capsys.readouterr().out
+    assert story.execute("SELECT count(*) FROM embedding_runs").fetchone()[0] == before
+
+
+def test_showing_before_selecting_says_what_to_run(story, tmp_path, monkeypatch, capsys):
+    import memgraph.db
+    from memgraph.__main__ import main
+
+    story.execute("DROP TABLE IF EXISTS selections")
+    story.execute("CREATE TABLE nodes (x)")       # `graph` has run: retrieve is what is missing
+    story.commit()
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    assert main(["retrieve", "--person", "6135550123"]) == 1
+    assert "memgraph retrieve" in capsys.readouterr().err

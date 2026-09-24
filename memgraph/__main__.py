@@ -11,6 +11,7 @@ Usage:
   uv run python -m memgraph shape --list           # each shape, for you to judge: shows names
   uv run python -m memgraph shape --person NAME    # one person in detail: shows message text
   uv run python -m memgraph retrieve               # M5: windows, embeddings, selections (counts only)
+  uv run python -m memgraph retrieve --person NAME # the windows picked for one person: shows message text
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -215,11 +216,18 @@ def cmd_shape(show_list: bool, person: str | None, n: int) -> int:
     return 0 if verify_signal.report(verify_signal.run_checks(mem)) else 1
 
 
-def cmd_retrieve() -> int:
-    """Windows, their embeddings, and the picks. Counts and timings only."""
+def cmd_retrieve(person: str | None = None) -> int:
+    """Windows, their embeddings, and the picks. Counts and timings only —
+    unless asked to show one person's, which prints their messages."""
     from memgraph.db import MEMORY_DB, open_memory
-    from memgraph.retrieve import embed, select, windows
+    from memgraph.retrieve import display, embed, select, windows
     from memgraph.retrieve import verify as verify_retrieve
+
+    if person:
+        # Read what was built; never rebuild, or load the model, to show it.
+        mem = open_memory(MEMORY_DB)
+        mem.execute("SELECT 1 FROM selections LIMIT 1")
+        return 0 if display.show_person(mem, person) else 1
 
     # Loaded, and its hashes checked, before anything is rebuilt: a missing
     # model should cost nothing but the message saying how to fetch it.
@@ -360,7 +368,9 @@ def main(argv=None) -> int:
     sh.add_argument("--person", metavar="NAME",
                     help="one person in detail, changes dated and bracketed (shows message text)")
     sh.add_argument("-n", type=int, default=40)
-    sub.add_parser("retrieve", help="M5: windows, embeddings, and the moments picked (counts only)")
+    rt = sub.add_parser("retrieve", help="M5: windows, embeddings, and the moments picked (counts only)")
+    rt.add_argument("--person", metavar="NAME",
+                    help="the windows picked for one person, for you to judge (shows message text)")
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
@@ -391,7 +401,7 @@ def main(argv=None) -> int:
         if args.command == "shape":
             return cmd_shape(args.show_list, args.person, args.n)
         if args.command == "retrieve":
-            return cmd_retrieve()
+            return cmd_retrieve(args.person)
         if args.command == "places":
             return cmd_places(args.n, args.rejected)
         if args.command == "suggestions":

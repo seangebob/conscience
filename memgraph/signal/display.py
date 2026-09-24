@@ -184,9 +184,12 @@ def show_list(conn: sqlite3.Connection, n: int, out=None) -> int:
     return len(rows)
 
 
-def show_person(conn: sqlite3.Connection, query: str, out=None) -> int:
-    """One person's relationships, with every change dated and bracketed."""
-    out = out or sys.stdout
+def find_person(conn: sqlite3.Connection, query: str, out) -> tuple[int | None, int]:
+    """The one real person `query` names, and how many it matched.
+
+    Says why when it is not exactly one. Shared by every owner view that takes
+    a name, so they all find the same people the same way.
+    """
     # Matched in Python, not with SQL LIKE: SQLite's lower() only folds ASCII,
     # so "Élise" could never be found by typing "élise" — and LIKE would read
     # an underscore in the query as "any character".
@@ -199,13 +202,21 @@ def show_person(conn: sqlite3.Connection, query: str, out=None) -> int:
         or any(wanted in key.casefold() for key in keys.split("\x1f"))]
     if not matches:
         print(f"No one matches {query!r}.", file=out)
-        return 0
+        return None, 0
     if len(matches) > 1:
         print(f"{len(matches)} people match {query!r} — be more specific:", file=out)
         for pid in matches[:12]:
             print(f"  {_who(conn, pid)}", file=out)
-        return len(matches)
-    pid = matches[0]
+        return None, len(matches)
+    return matches[0], 1
+
+
+def show_person(conn: sqlite3.Connection, query: str, out=None) -> int:
+    """One person's relationships, with every change dated and bracketed."""
+    out = out or sys.stdout
+    pid, found = find_person(conn, query, out)
+    if pid is None:
+        return found
     print(_who(conn, pid), file=out)
     relationships = conn.execute(
         "SELECT chat_kind, messages, eligible, excluded_for, active_weeks FROM relationships"
