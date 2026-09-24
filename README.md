@@ -1,7 +1,7 @@
 a system that reads message histories that can turn into:
-- a graph of people, places, reccuring events
+- a graph of people, places, recurring events
 - narrated summary of relationships and life patterns
-    - every sentence is points back to the exact message that justify it.
+    - every sentence points back to the exact messages that justify it.
 
 nothing leaves the machine.
 ## Setup
@@ -27,7 +27,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    Reads the snapshot into `memory.db`: text recovered (including from `attributedBody`), timestamps converted, every message tagged direct or group. Prints counts only, never message text.
 
    Message sources sit behind one interface (`memgraph/sources/base.py`), and identity is `(source, source_id)`. iMessage on macOS is the only reader today; an iPhone backup, WhatsApp export or Signal database would be another file in `memgraph/sources/`, with nothing downstream changing.
-5. Normalize handles (M2.1):
+5. Work out who is who (M2):
    ```sh
    uv run python -m memgraph resolve
    ```
@@ -47,18 +47,35 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    Invariants (every handle maps to one person, every message attributed, you are one person) fail the run; judgement calls are listed as reviews. Counts only, no names.
 
    `memgraph doctor` additionally fails if `memory.db` was built from an older snapshot than the one on disk — otherwise every later number would quietly describe stale data.
-6. Verify timestamps against the Messages app:
+6. Build the graph (M3):
+   ```sh
+   uv run python -m memgraph graph
+   ```
+   People, the places they name, and edges between them — every edge carrying the message IDs behind it. Direct conversations and shared group chats are different edge types, never added together. Where the source lost your side of a conversation, the graph records a gap rather than an absent edge, so silence in the data never reads as silence between people. Counts only.
+
+   Places come from a local spaCy model and are filtered hard: of 175 raw candidates here, 7 survive. Judging whether they are real means reading them, so run this yourself:
+   ```sh
+   uv run python -m memgraph places              # what was kept
+   uv run python -m memgraph places --rejected   # and what was thrown away, with the reason
+   ```
+   `resolve` and `ingest` clear the graph, because it is built from what they produce — re-run `graph` after either. `verify` checks the graph's invariants alongside M2's.
+
+   `event` nodes are deliberately not built: 60% of the dates in these messages are words like "tomorrow" with no calendar anchor, and a date is not an event. The measurement is in `structure + roadmap/milestone.md`.
+7. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
    ```
-   Prints 10 messages spread across years, **including their text** — run it in your own terminal.
-7. Run the tests: `uv run pytest`
+   Prints 10 messages spread across years, **including their text** — run it in your own terminal. Pass `--seed` to see the same 10 again.
+8. Run the tests: `uv run pytest`
+
+Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M3 are done; M4 (the shape of each relationship over time) is in progress.
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 
 ## Privacy guarantees
 
-- `memgraph.netguard.install()` makes any connection, datagram, or DNS lookup to a non-loopback address raise. Loopback stays open for the local model server. Every test runs under it. It covers Python sockets only, so the full pipeline is also verified with wifi off.
+- `memgraph.netguard.install()` makes any connection, datagram, or DNS lookup to a non-loopback address raise. Loopback stays open for the local model server. Every test runs under it. It covers Python sockets only — a full run with wifi off is the planned proof for M9, not yet done.
 - `tests/test_dependencies.py` fails if a cloud or telemetry SDK enters `uv.lock`.
+- The spaCy model is a pinned dependency in `uv.lock`, installed with everything else. Nothing is downloaded at runtime; loading it under the network guard is tested.
 - Snapshots are opened with SQLite's read-only mode, and the files themselves are write-protected.
 - The snapshot script and `memory.db` refuse to write into cloud-synced folders — iCloud Drive (including Desktop & Documents sync), Dropbox, Google Drive, OneDrive — so message history can't be uploaded by a sync client. Symlinks are resolved before checking.
