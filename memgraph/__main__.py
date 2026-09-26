@@ -13,6 +13,7 @@ Usage:
   uv run python -m memgraph retrieve               # M5: windows, embeddings, selections (counts only)
   uv run python -m memgraph retrieve --person NAME # the windows picked for one person: shows message text
   uv run python -m memgraph narrate                # M6: cited narration by a local model (counts only)
+  uv run python -m memgraph narrate --person NAME  # what it wrote about one person, with its sources
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -255,11 +256,18 @@ def cmd_retrieve(person: str | None = None) -> int:
     return 0 if ok else 1
 
 
-def cmd_narrate() -> int:
-    """Ask the local model about every selected relationship. Counts only."""
+def cmd_narrate(person: str | None = None) -> int:
+    """Ask the local model about every selected relationship. Counts only —
+    unless asked to show one person's, which prints what it wrote."""
     from memgraph.db import MEMORY_DB, open_memory
-    from memgraph.narrate import generate, llm
+    from memgraph.narrate import display, generate, llm
     from memgraph.narrate import verify as verify_narrate
+
+    if person:
+        # Read what was written; never ask the model to show it.
+        mem = open_memory(MEMORY_DB)
+        mem.execute("SELECT 1 FROM narrations LIMIT 1")
+        return 0 if display.show_person(mem, person) else 1
 
     model = llm.Ollama()     # checked before anything is asked
     mem = open_memory(MEMORY_DB)
@@ -397,7 +405,10 @@ def main(argv=None) -> int:
     rt = sub.add_parser("retrieve", help="M5: windows, embeddings, and the moments picked (counts only)")
     rt.add_argument("--person", metavar="NAME",
                     help="the windows picked for one person, for you to judge (shows message text)")
-    sub.add_parser("narrate", help="M6: cited narration of each relationship by a local model")
+    nr = sub.add_parser("narrate", help="M6: cited narration of each relationship by a local model")
+    nr.add_argument("--person", metavar="NAME",
+                    help="what the model wrote about one person, each sentence with its sources"
+                         " (shows message text)")
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
@@ -430,7 +441,7 @@ def main(argv=None) -> int:
         if args.command == "retrieve":
             return cmd_retrieve(args.person)
         if args.command == "narrate":
-            return cmd_narrate()
+            return cmd_narrate(args.person)
         if args.command == "places":
             return cmd_places(args.n, args.rejected)
         if args.command == "suggestions":

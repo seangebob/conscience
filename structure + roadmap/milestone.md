@@ -463,7 +463,7 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 |---|---|---|---|
 | **M6.1** ✅ | Prompt + parser | `narrate/prompt.py`, `narrate/parse.py` | **Done.** The prompt is M5's windows as numbered messages and nothing else; its wording is held to a hash under its version. The parser keeps only sentences ending in numbers the model was shown, and rejects everything else with a reason. 12 of 12 deliberate breakages fail a test |
 | **M6.2** ✅ | Generate + store | `narrate/llm.py` (pinned local model), `narrate/generate.py`, `narrate/verify.py`, `memgraph narrate` (counts only), a `doctor` check | **Done, against a stand-in model.** Uncited and out-of-set claims cannot be stored: the parser refuses them, and so does the database (a CHECK and a trigger). 5 invariants, 3 reviews. 30 of 30 deliberate breakages fail a test |
-| **M6.3** | Owner view | `memgraph narrate --person NAME` (shows text) | Each sentence shown with the messages it cites |
+| **M6.3** ✅ | Owner view | `narrate/display.py` — `memgraph narrate --person NAME` (owner-run: shows text) | **Done.** Each kept sentence over the messages it cites, numbered as the model saw them; then every line it wrote and was not allowed to keep, with the reason. Needs no running model |
 | **M6.4** | Real run | Ollama + `qwen2.5:7b` installed by the owner (declined for now, 2026-09-26) | Every eligible relationship narrated on this Mac, offline |
 
 **M6.1 notes (built):**

@@ -92,6 +92,11 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python -m memgraph narrate
    ```
    A local model (Qwen2.5 7B, served by Ollama on 127.0.0.1 only) writes a few sentences about each relationship from the windows `retrieve` picked. Every sentence must end with the numbers of the messages behind it. One that doesn't, or that cites a message it was never shown, is rejected and counted, never repaired, and the database refuses it as well. The model is pinned to one build; `doctor` says whether it is installed. Counts only.
+
+   To read what it wrote about someone, each sentence over the messages it cites, and the lines it was not allowed to keep, run this in your own terminal:
+   ```sh
+   uv run python -m memgraph narrate --person NAME
+   ```
 10. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
@@ -99,7 +104,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    Prints 10 messages spread across years, **including their text** — run it in your own terminal. Pass `--seed` to see the same 10 again.
 9. Run the tests: `uv run pytest`
 
-Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M4 are done: all 20 of the owner's top 20 relationship shapes match what they remember. M5 (local retrieval) is built; its last check is yours: whether the windows picked for 3 relationships are ones you'd have picked yourself (`memgraph retrieve --person NAME`).
+Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M4 are done: all 20 of the owner's top 20 relationship shapes match what they remember. M5 (local retrieval) is built; its last check is yours: whether the windows picked for 3 relationships are ones you'd have picked yourself (`memgraph retrieve --person NAME`). M6 (cited narration) is built and tested against a stand-in model; its real run waits on installing the local model.
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 

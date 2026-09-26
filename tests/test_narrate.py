@@ -539,3 +539,70 @@ def test_narrate_prints_counts_and_never_what_was_written(selected, tmp_path, mo
     assert "secretword" not in out.out + out.err and "dinner" not in out.out
     assert main(["verify"]) in (0, 1)
     assert "Narration (M6):" in capsys.readouterr().out
+
+
+# --- the owner's view ----------------------------------------------------------------
+
+def shown_for(conn, query):
+    import io
+
+    from memgraph.narrate.display import show_person
+
+    out = io.StringIO()
+    return show_person(conn, query, out), out.getvalue()
+
+
+def test_each_sentence_is_shown_over_the_messages_it_cites(selected):
+    shown = build(selected, person(selected, ADA), "direct").message_ids
+    last = len(shown)          # its message id is far from its number, unlike the first few
+    answer = f"You planned dinner downtown together. [1, {last}]\nYou grew very close."
+    narrate(selected, FakeLLM([answer] * 3))
+    found, text = shown_for(selected, "6135550123")
+    assert found == 1
+    lines = text.splitlines()
+    at = lines.index("  You planned dinner downtown together.")
+    first, final = (selected.execute("SELECT text FROM messages WHERE id = ?", (m,)).fetchone()[0]
+                    for m in (shown[0], shown[-1]))
+    assert shown[-1] != last
+    assert lines[at + 1].startswith("      [1] ") and first[:40] in lines[at + 1]
+    assert lines[at + 2].startswith(f"      [{last}] ") and final[:40] in lines[at + 2]
+    assert "on attempt 1 of 3" in text
+    assert "Written, and not kept:" in text and "(attempt 2, no citation) \"You grew very close.\"" in text
+
+
+def test_a_person_never_narrated_says_why(selected):
+    narrate(selected, FakeLLM())
+    ada = person(selected, ADA)
+    for table in ("claims", "claim_rejections", "narration_attempts", "narration_messages",
+                  "narrations"):
+        selected.execute(f"DELETE FROM {table} WHERE person_id = ?", (ada,))
+    found, text = shown_for(selected, "6135550123")
+    assert found == 1 and "Not narrated." in text
+
+
+def test_narrate_person_needs_no_model(selected, tmp_path, monkeypatch, capsys):
+    import socket
+
+    import memgraph.db
+    from memgraph.__main__ import main
+
+    narrate(selected, FakeLLM())
+    selected.commit()
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{port}")     # no server there
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    assert main(["narrate", "--person", "6135550123"]) == 0
+    assert "sentence(s) kept" in capsys.readouterr().out
+
+
+def test_narrate_person_before_narrating_says_what_to_run(selected, tmp_path, monkeypatch, capsys):
+    import memgraph.db
+    from memgraph.__main__ import main
+
+    selected.execute("CREATE TABLE nodes (x)")      # `graph` has run
+    selected.commit()
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    assert main(["narrate", "--person", "6135550123"]) == 1
+    assert "memgraph narrate" in capsys.readouterr().err
