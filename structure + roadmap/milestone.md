@@ -457,6 +457,22 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - `narrate/generate.py` — Ollama (Llama 3.1 8B or Qwen2.5 7B), temperature ≤0.3, **parse-and-reject loop**: malformed or citation-less output is retried, then dropped. Never accept an uncited sentence into the record.
 - Persist `claim(id, person_id, text, cited_message_ids, model, prompt_version)`.
 
+### Tasks
+
+| # | Task | Deliverable | Done when |
+|---|---|---|---|
+| **M6.1** ✅ | Prompt + parser | `narrate/prompt.py`, `narrate/parse.py` | **Done.** The prompt is M5's windows as numbered messages and nothing else; its wording is held to a hash under its version. The parser keeps only sentences ending in numbers the model was shown, and rejects everything else with a reason. 12 of 12 deliberate breakages fail a test |
+| **M6.2** | Generate + store | `narrate/llm.py` (pinned local model), `narrate/generate.py`, `claims`, `memgraph narrate` (counts only), checks | Uncited or out-of-set claims cannot be stored — refused by the parser and again by the database |
+| **M6.3** | Owner view | `memgraph narrate --person NAME` (shows text) | Each sentence shown with the messages it cites |
+| **M6.4** | Real run | Ollama + `qwen2.5:7b` installed by the owner (declined for now, 2026-09-26) | Every eligible relationship narrated on this Mac, offline |
+
+**M6.1 notes (built):**
+- **Citations use square brackets, `… [3, 5]`, not the braces sketched above.** The model is shown its messages numbered as `[3] you: …`; asking it to cite in a different bracket invites its likeliest mistake, copying the one it saw. One notation for both makes that drift the format itself.
+- **Numbers are local to the prompt (1–40), not message ids.** Short numbers are harder to garble, and "cited a message it was never shown" becomes a range check. The mapping back to message ids is fixed when the prompt is built, not guessed after.
+- **The prompt holds messages and nothing derived from them** — not M4's shape, not the moment M5 picked a window for. A label like "last before it went quiet" would invite a sentence that no message supports, and M7 would then be measuring the prompt's claims, not the model's.
+- **The wording is versioned and hashed.** `VERSIONS` holds each prompt version's hash; a test fails if the text changes under an existing version. Every claim will record its version, so M7's numbers always name the prompt they measure.
+- **The parser rejects, it never repairs.** A line is kept only if it is one statement (3+ words) ending in one bracket of numbers, every one of which was shown. A sentence with one bad number is rejected whole — keeping the good numbers would record a source list the model did not write. Rejections carry a reason (`uncited`, `unknown_citation`, `malformed`, and `preamble` for headings like "Summary:", so they are not counted as uncited claims). The only thing forgiven is layout: a leading bullet or list number.
+
 **Done when**
 - [ ] **100% of persisted sentences carry ≥1 parsed citation** — enforced by the parser, so this is structural, not measured.
 - [ ] Cited IDs are constrained to the IDs actually shown in that prompt; out-of-set IDs are rejected at parse time.
