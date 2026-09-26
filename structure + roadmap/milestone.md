@@ -481,10 +481,12 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - **Cached and resumable, like M5's embeddings.** A narration is keyed by exactly what was asked (prompt version, text, model) and committed as each relationship finishes; a re-run asks only where one of those changed, and removes narrations for relationships M5 no longer selects. Rebuilding M4 or M5 keeps narrations (each keeps the prompt it was asked, so it stays true to what the model saw) and `verify` flags any that are out of date; rebuilding M1 or M2 removes them, since message ids and people change.
 - A stand-in HTTP server on loopback tests the real client under the network guard. Its first version took 35 seconds to start: Python's HTTP server looks up its own name by reverse DNS, which can hang on macOS.
 
-**Done when**
-- [ ] **100% of persisted sentences carry ≥1 parsed citation** — enforced by the parser, so this is structural, not measured.
-- [ ] Cited IDs are constrained to the IDs actually shown in that prompt; out-of-set IDs are rejected at parse time.
-- [ ] `prompt_version` is stored, so M7's numbers are attributable to a specific prompt.
+**Done when** — all three are structural, so they hold for whatever model is asked; they were proven against a stand-in, and no real model has written a sentence yet (M6.4).
+- [x] **100% of persisted sentences carry ≥1 parsed citation** — enforced by the parser, so this is structural, not measured. *Enforced twice: the parser, and a CHECK on `claims` that the database applies to any code path.*
+- [x] Cited IDs are constrained to the IDs actually shown in that prompt; out-of-set IDs are rejected at parse time. *And by a trigger: a claim citing a message outside its prompt's `narration_messages` cannot be stored or updated.*
+- [x] `prompt_version` is stored, so M7's numbers are attributable to a specific prompt. *And the wording is held to its version's hash, so a version cannot quietly mean two prompts.*
+
+**Before the real run (2026-09-26):** all 25 real prompts build — 25 to 39 messages each, at most 3,041 characters, about 1,200 tokens even at a pessimistic estimate, against a context budget of 7,680. None will be cut. Measured by building them and counting, without sending them anywhere.
 
 **Gotchas**
 - Small models drift from output format over long generations. Short outputs, hard parsing, cheap retries.
