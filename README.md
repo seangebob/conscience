@@ -86,7 +86,13 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```sh
    uv run python -m memgraph retrieve --person NAME   # every window picked for them, oldest first, and why
    ```
-9. Verify timestamps against the Messages app:
+9. Narrate each relationship, with citations (M6):
+   ```sh
+   brew install ollama && brew services start ollama && ollama pull qwen2.5:7b   # once
+   uv run python -m memgraph narrate
+   ```
+   A local model (Qwen2.5 7B, served by Ollama on 127.0.0.1 only) writes a few sentences about each relationship from the windows `retrieve` picked. Every sentence must end with the numbers of the messages behind it. One that doesn't, or that cites a message it was never shown, is rejected and counted, never repaired, and the database refuses it as well. The model is pinned to one build; `doctor` says whether it is installed. Counts only.
+10. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
    ```

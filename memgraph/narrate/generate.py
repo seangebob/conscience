@@ -1,0 +1,281 @@
+"""M6.2: ask, parse, retry, and keep only what is cited.
+
+Each relationship is asked up to three times, each attempt with its own fixed
+seed. An attempt is clean when it has sentences and every line it wrote is a
+cited sentence (a stray heading aside); the first clean one ends the asking.
+If none is, the attempt with the most accepted sentences is kept. Either way
+only its accepted sentences become claims. Nothing is repaired, and every
+attempt's rejected lines are recorded with their reasons — the rate at which
+the model writes what it cannot cite is a finding for M7, and keeping only
+the winning attempt's rejections would hide it.
+
+"Every stored sentence cites a message it was shown" does not rest on the
+parser alone. The database refuses a claim with no citation (a CHECK) and a
+claim citing a message its prompt did not show (a trigger), so no future code
+path can store one either.
+
+Narrations are kept across runs, keyed by exactly what was asked: the prompt
+version, its text, and the model. A re-run only asks where one of those
+changed, and each relationship is committed as it finishes, so an interrupted
+run keeps what it finished — the same bargain as M5's embedding cache.
+"""
+
+import json
+import sqlite3
+from collections import Counter
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+
+from memgraph.db import sql_values
+from memgraph.narrate import prompt as prompts
+from memgraph.narrate.parse import PREAMBLE, REASONS, Rejected, Sentence, parse
+
+ATTEMPTS = 3
+SEED = 1729          # attempt n asks with SEED + n: reproducible, and each retry differs
+
+SCHEMA = [
+    f"""CREATE TABLE IF NOT EXISTS narrations (
+        person_id       INTEGER NOT NULL REFERENCES persons(id),
+        chat_kind       TEXT NOT NULL,
+        prompt_version  TEXT NOT NULL CHECK (prompt_version IN {sql_values(prompts.VERSIONS)}),
+        model           TEXT NOT NULL,
+        prompt_digest   TEXT NOT NULL,       -- exactly what was asked: the cache key
+        shown           INTEGER NOT NULL,    -- messages in the prompt
+        attempts        INTEGER NOT NULL CHECK (attempts > 0),
+        chosen          INTEGER NOT NULL,    -- the attempt whose sentences were kept
+        accepted        INTEGER NOT NULL,    -- claims kept, all from `chosen`
+        created_at      TEXT NOT NULL,
+        PRIMARY KEY (person_id, chat_kind),
+        CHECK (chosen < attempts)
+    )""",
+    # What the prompt numbered: number n showed message_id. Claims may cite
+    # these and nothing else.
+    """CREATE TABLE IF NOT EXISTS narration_messages (
+        person_id  INTEGER NOT NULL,
+        chat_kind  TEXT NOT NULL,
+        number     INTEGER NOT NULL CHECK (number > 0),
+        message_id INTEGER NOT NULL REFERENCES messages(id),
+        PRIMARY KEY (person_id, chat_kind, number),
+        UNIQUE (person_id, chat_kind, message_id),
+        FOREIGN KEY (person_id, chat_kind) REFERENCES narrations (person_id, chat_kind)
+    )""",
+    """CREATE TABLE IF NOT EXISTS narration_attempts (
+        person_id     INTEGER NOT NULL,
+        chat_kind     TEXT NOT NULL,
+        attempt       INTEGER NOT NULL,
+        seed          INTEGER NOT NULL,
+        done_reason   TEXT NOT NULL,
+        prompt_tokens INTEGER NOT NULL,
+        output_tokens INTEGER NOT NULL,
+        seconds       REAL NOT NULL,
+        accepted      INTEGER NOT NULL,
+        rejected      INTEGER NOT NULL,
+        PRIMARY KEY (person_id, chat_kind, attempt),
+        FOREIGN KEY (person_id, chat_kind) REFERENCES narrations (person_id, chat_kind)
+    )""",
+    """CREATE TABLE IF NOT EXISTS claims (
+        id                INTEGER PRIMARY KEY,
+        person_id         INTEGER NOT NULL,
+        chat_kind         TEXT NOT NULL,
+        position          INTEGER NOT NULL,      -- order in the narration, from 0
+        text              TEXT NOT NULL,
+        cited_message_ids TEXT NOT NULL,         -- JSON array of message ids
+        model             TEXT NOT NULL,
+        prompt_version    TEXT NOT NULL,
+        UNIQUE (person_id, chat_kind, position),
+        FOREIGN KEY (person_id, chat_kind) REFERENCES narrations (person_id, chat_kind),
+        CHECK (json_valid(cited_message_ids) AND json_type(cited_message_ids) = 'array'
+               AND json_array_length(cited_message_ids) > 0)
+    )""",
+    # The database's own refusal, whatever code tries: a claim may cite only
+    # messages its prompt showed.
+    """CREATE TRIGGER IF NOT EXISTS claims_cite_only_what_was_shown
+        BEFORE INSERT ON claims
+        WHEN EXISTS (SELECT 1 FROM json_each(NEW.cited_message_ids) j
+                     WHERE j.value NOT IN (SELECT message_id FROM narration_messages
+                                           WHERE person_id = NEW.person_id
+                                             AND chat_kind = NEW.chat_kind))
+        BEGIN SELECT RAISE(ABORT, 'claim cites a message its prompt did not show'); END""",
+    """CREATE TRIGGER IF NOT EXISTS claims_stay_cited_to_what_was_shown
+        BEFORE UPDATE ON claims
+        WHEN EXISTS (SELECT 1 FROM json_each(NEW.cited_message_ids) j
+                     WHERE j.value NOT IN (SELECT message_id FROM narration_messages
+                                           WHERE person_id = NEW.person_id
+                                             AND chat_kind = NEW.chat_kind))
+        BEGIN SELECT RAISE(ABORT, 'claim cites a message its prompt did not show'); END""",
+    f"""CREATE TABLE IF NOT EXISTS claim_rejections (
+        person_id   INTEGER NOT NULL,
+        chat_kind   TEXT NOT NULL,
+        attempt     INTEGER NOT NULL,
+        line_number INTEGER NOT NULL,
+        text        TEXT NOT NULL,
+        reason      TEXT NOT NULL CHECK (reason IN {sql_values(REASONS)}),
+        PRIMARY KEY (person_id, chat_kind, attempt, line_number),
+        FOREIGN KEY (person_id, chat_kind) REFERENCES narrations (person_id, chat_kind)
+    )""",
+]
+
+# Children first, for replacing one relationship's narration.
+_CHILDREN = ("claims", "claim_rejections", "narration_attempts", "narration_messages")
+
+
+@dataclass
+class Attempt:
+    number: int
+    seed: int
+    reply: object
+    accepted: list[Sentence]
+    rejected: list[Rejected]
+
+    @property
+    def clean(self) -> bool:
+        return bool(self.accepted) and all(r.reason == PREAMBLE for r in self.rejected)
+
+    @property
+    def failures(self) -> int:
+        return sum(r.reason != PREAMBLE for r in self.rejected)
+
+
+@dataclass
+class Narration:
+    prompt: prompts.Prompt
+    attempts: list[Attempt] = field(default_factory=list)
+
+    @property
+    def chosen(self) -> Attempt:
+        return max(self.attempts, key=lambda a: (len(a.accepted), -a.failures, -a.number))
+
+
+def ask(llm, prompt: prompts.Prompt) -> Narration:
+    """Ask until an attempt is clean, at most ATTEMPTS times. Touches no database."""
+    narration = Narration(prompt)
+    for n in range(ATTEMPTS):
+        reply = llm.generate(prompt.system, prompt.user, seed=SEED + n)
+        accepted, rejected = parse(reply.text, prompt.shown)
+        narration.attempts.append(Attempt(n, SEED + n, reply, accepted, rejected))
+        if narration.attempts[-1].clean:
+            break
+    return narration
+
+
+def _store(conn: sqlite3.Connection, narration: Narration, model: str) -> None:
+    p = narration.prompt
+    key = (p.person_id, p.chat_kind)
+    for table in _CHILDREN + ("narrations",):
+        conn.execute(f"DELETE FROM {table} WHERE person_id = ? AND chat_kind = ?", key)
+    chosen = narration.chosen
+    conn.execute(
+        "INSERT INTO narrations (person_id, chat_kind, prompt_version, model, prompt_digest,"
+        " shown, attempts, chosen, accepted, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (*key, p.version, model, p.digest, p.shown, len(narration.attempts), chosen.number,
+         len(chosen.accepted), datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
+    conn.executemany(
+        "INSERT INTO narration_messages (person_id, chat_kind, number, message_id)"
+        " VALUES (?, ?, ?, ?)", [(*key, n, m) for n, m in enumerate(p.message_ids, 1)])
+    for a in narration.attempts:
+        conn.execute(
+            "INSERT INTO narration_attempts (person_id, chat_kind, attempt, seed, done_reason,"
+            " prompt_tokens, output_tokens, seconds, accepted, rejected)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            (*key, a.number, a.seed, a.reply.done_reason, a.reply.prompt_tokens,
+             a.reply.output_tokens, round(a.reply.seconds, 3), len(a.accepted), len(a.rejected)))
+        conn.executemany(
+            "INSERT INTO claim_rejections (person_id, chat_kind, attempt, line_number, text,"
+            " reason) VALUES (?, ?, ?, ?, ?, ?)",
+            [(*key, a.number, i, r.line, r.reason) for i, r in enumerate(a.rejected)])
+    conn.executemany(
+        "INSERT INTO claims (person_id, chat_kind, position, text, cited_message_ids, model,"
+        " prompt_version) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(*key, i, s.text, json.dumps([p.message_ids[n - 1] for n in s.numbers]), model,
+          p.version) for i, s in enumerate(chosen.accepted)])
+
+
+def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
+    """Narrate every relationship M5 selected for, asking only where something changed."""
+    conn.isolation_level = None
+    for stmt in SCHEMA:
+        conn.execute(stmt)
+    selected = conn.execute(
+        "SELECT DISTINCT person_id, chat_kind FROM selections ORDER BY 1, 2").fetchall()
+    counts: Counter = Counter()
+
+    # A relationship M5 no longer selects has nothing current to be narrated from.
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        gone = conn.execute(
+            "SELECT person_id, chat_kind FROM narrations WHERE (person_id, chat_kind) NOT IN"
+            " (SELECT DISTINCT person_id, chat_kind FROM selections)").fetchall()
+        for key in gone:
+            for table in _CHILDREN + ("narrations",):
+                conn.execute(f"DELETE FROM {table} WHERE person_id = ? AND chat_kind = ?",
+                             tuple(key))
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    counts["removed"] = len(gone)
+
+    for i, (person_id, kind) in enumerate(selected):
+        p = prompts.build(conn, person_id, kind)
+        stored = conn.execute(
+            "SELECT prompt_digest, model FROM narrations WHERE person_id = ? AND chat_kind = ?",
+            (person_id, kind)).fetchone()
+        if stored and tuple(stored) == (p.digest, llm.model_id):
+            counts["reused"] += 1
+            continue
+        if progress:
+            progress(i + 1, len(selected))
+        narration = ask(llm, p)
+        conn.execute("BEGIN IMMEDIATE")
+        try:
+            _store(conn, narration, llm.model_id)
+            conn.execute("COMMIT")
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+        counts["narrated"] += 1
+        counts["attempts"] += len(narration.attempts)
+        counts["retried"] += len(narration.attempts) > 1
+        counts["seconds"] += sum(a.reply.seconds for a in narration.attempts)
+    return report(conn, counts, len(selected))
+
+
+def report(conn: sqlite3.Connection, counts: Counter, selected: int) -> dict:
+    q = lambda sql: conn.execute(sql).fetchone()[0]  # noqa: E731
+    return {
+        "selected": selected,
+        "narrated": counts["narrated"],
+        "reused": counts["reused"],
+        "removed": counts["removed"],
+        "attempts": counts["attempts"],
+        "retried": counts["retried"],
+        "seconds": counts["seconds"],
+        "claims": q("SELECT count(*) FROM claims"),
+        "empty": q("SELECT count(*) FROM narrations WHERE accepted = 0"),
+        "lines": q("SELECT coalesce(sum(accepted + rejected), 0) FROM narration_attempts"),
+        "rejected": dict(conn.execute(
+            "SELECT reason, count(*) FROM claim_rejections GROUP BY reason ORDER BY 2 DESC")),
+    }
+
+
+def format_report(r: dict) -> str:
+    lines = [
+        f"relationships narrated     {r['narrated']:>6,}   of {r['selected']:,} selected"
+        + (f" ({r['reused']:,} unchanged since last time, not asked again)" if r["reused"] else ""),
+    ]
+    if r["narrated"]:
+        lines.append(f"  attempts                 {r['attempts']:>6,}   ({r['retried']:,} needed a retry;"
+                     f" {r['seconds']:.0f}s asking)")
+    lines += [
+        f"sentences kept             {r['claims']:>6,}   every one citing messages its prompt showed",
+        f"lines the model wrote      {r['lines']:>6,}   across every attempt",
+    ]
+    names = {"uncited": "no citation", "unknown_citation": "cited a number not shown",
+             "malformed": "not one cited statement", "preamble": "a heading, not a claim"}
+    for reason, n in r["rejected"].items():
+        lines.append(f"  rejected: {names.get(reason, reason):<24} {n:>4,}")
+    if r["empty"]:
+        lines.append(f"narrations with nothing kept {r['empty']:>4,}   (every sentence failed its citation)")
+    if r["removed"]:
+        lines.append(f"narrations removed         {r['removed']:>6,}   (no longer selected by M5)")
+    return "\n".join(lines)

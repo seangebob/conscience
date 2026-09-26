@@ -12,9 +12,11 @@ appears below, so a fifth one fails a test rather than the pipeline.
 """
 
 from memgraph.graph import ALL_OBJECTS as _GRAPH
+from memgraph.narrate import NARRATE_OBJECTS as _NARRATE
 from memgraph.retrieve import RETRIEVE_OBJECTS as _RETRIEVE
 from memgraph.signal import SIGNAL_OBJECTS as _SIGNAL
 
-# Newest layer first: M5 selects from M4's relationships, M4 is built on M3's
-# people-level attribution, and all of them sit on M2.
-DERIVED_OBJECTS = _RETRIEVE + _SIGNAL + _GRAPH
+# Newest layer first: M6 narrates M5's picks, M5 selects from M4's
+# relationships, M4 is built on M3's people-level attribution, and all of them
+# sit on M2.
+DERIVED_OBJECTS = _NARRATE + _RETRIEVE + _SIGNAL + _GRAPH

@@ -147,3 +147,395 @@ def test_a_relationship_with_nothing_selected_has_no_prompt(story):
 def person(conn, raw):
     return conn.execute("SELECT person_id FROM person_handles WHERE key = ?",
                         (f"tel:{raw}",)).fetchone()[0]
+
+
+# --- asking, retrying, keeping ------------------------------------------------------
+
+import json  # noqa: E402
+import sqlite3  # noqa: E402
+import socketserver  # noqa: E402
+import threading  # noqa: E402
+from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
+
+from memgraph.narrate import generate, llm  # noqa: E402
+from memgraph.narrate import verify as verify_narrate  # noqa: E402
+from memgraph.narrate.generate import ATTEMPTS, SEED, narrate  # noqa: E402
+from memgraph.narrate.llm import Reply  # noqa: E402
+
+CLEAN = "You and them talked about dinner plans downtown. [1, 2]\nYou made plans for the weekend. [3]"
+
+
+class FakeLLM:
+    """Scripted answers; records every question. Never a real model."""
+    model_id = "fake-llm@test"
+
+    def __init__(self, replies=(), *, fail_after=None):
+        self.replies = list(replies)
+        self.calls: list[tuple[str, int]] = []
+        self.fail_after = fail_after
+
+    def generate(self, system, user, *, seed):
+        if self.fail_after is not None and len(self.calls) >= self.fail_after:
+            raise KeyboardInterrupt("interrupted")
+        self.calls.append((user, seed))
+        text = self.replies.pop(0) if self.replies else CLEAN
+        return Reply(text, "stop", 120, 40, 0.01)
+
+
+@pytest.fixture
+def selected(story):
+    build_selections(story, model_id=FAKE)
+    return story
+
+
+def claims(conn, raw=None, kind="direct"):
+    sql = "SELECT text, cited_message_ids FROM claims"
+    args = ()
+    if raw:
+        sql += " WHERE person_id = ? AND chat_kind = ?"
+        args = (person(conn, raw), kind)
+    return [(t, json.loads(c)) for t, c in conn.execute(sql + " ORDER BY person_id, position", args)]
+
+
+def test_a_clean_answer_is_kept_and_cites_the_messages_its_numbers_showed(selected):
+    report = narrate(selected, FakeLLM())
+    assert report["narrated"] == 2 and report["claims"] == 4 and report["attempts"] == 2
+    shown = build(selected, person(selected, ADA), "direct").message_ids
+    assert claims(selected, ADA) == [
+        ("You and them talked about dinner plans downtown.", [shown[0], shown[1]]),
+        ("You made plans for the weekend.", [shown[2]])]
+
+
+def test_an_uncited_answer_is_asked_again_with_the_next_seed(selected):
+    fake = FakeLLM(["You grew very close that year.", CLEAN] + [CLEAN] * 3)
+    narrate(selected, fake)
+    first = [seed for user, seed in fake.calls if user == fake.calls[0][0]]
+    assert first == [SEED, SEED + 1]
+    rejected = selected.execute("SELECT attempt, reason FROM claim_rejections").fetchall()
+    assert [tuple(r) for r in rejected] == [(0, "uncited")]
+
+
+def test_after_every_attempt_fails_the_best_is_kept_and_nothing_uncited(selected):
+    fake = FakeLLM(["You grew close.",
+                    "You planned a lake trip. [1]\nYou grew closer.",
+                    "You planned a lake trip. [1]\nYou talked about the move. [2]\nYou argued about money. [99]"]
+                   + [CLEAN] * 3)
+    narrate(selected, fake)
+    ada = person(selected, ADA)
+    row = selected.execute("SELECT attempts, chosen, accepted FROM narrations"
+                           " WHERE person_id = ? AND chat_kind = 'direct'", (ada,)).fetchone()
+    assert tuple(row) == (ATTEMPTS, 2, 2)
+    assert [t for t, _ in claims(selected, ADA)] == [
+        "You planned a lake trip.", "You talked about the move."]
+    reasons = [r for (r,) in selected.execute(
+        "SELECT reason FROM claim_rejections WHERE person_id = ? ORDER BY attempt, line_number",
+        (ada,))]
+    assert reasons == ["uncited", "uncited", "unknown_citation"]   # every attempt's, not just the kept one's
+
+
+def test_the_best_attempt_is_kept_even_when_it_came_first(selected):
+    fake = FakeLLM(["You planned a lake trip. [1]\nYou talked about the move. [2]\nYou grew close.",
+                    "You grew close.",
+                    "You planned a lake trip. [1]\nYou grew close."] + [CLEAN] * 3)
+    narrate(selected, fake)
+    row = selected.execute("SELECT chosen, accepted FROM narrations WHERE person_id = ?"
+                           " AND chat_kind = 'direct'", (person(selected, ADA),)).fetchone()
+    assert tuple(row) == (0, 2)
+
+
+def test_when_nothing_can_be_cited_the_narration_records_that(selected):
+    narrate(selected, FakeLLM(["You grew close."] * ATTEMPTS + [CLEAN] * 3))
+    ada = person(selected, ADA)
+    row = selected.execute("SELECT attempts, accepted FROM narrations WHERE person_id = ?"
+                           " AND chat_kind = 'direct'", (ada,)).fetchone()
+    assert tuple(row) == (ATTEMPTS, 0) and claims(selected, ADA) == []
+
+
+def test_a_heading_alone_does_not_cost_a_retry(selected):
+    fake = FakeLLM(["Summary:\n" + CLEAN] + [CLEAN] * 3)
+    narrate(selected, fake)
+    assert len(fake.calls) == 2      # one per relationship
+
+
+# --- the database refuses what the parser would ------------------------------------
+
+def test_the_database_refuses_a_claim_without_a_citation(selected):
+    narrate(selected, FakeLLM())
+    with pytest.raises(sqlite3.IntegrityError):
+        selected.execute("UPDATE claims SET cited_message_ids = '[]' WHERE position = 0")
+
+
+def test_the_database_refuses_a_claim_citing_what_was_not_shown(selected):
+    narrate(selected, FakeLLM())
+    unshown = selected.execute("SELECT max(id) FROM messages WHERE id NOT IN"
+                               " (SELECT message_id FROM narration_messages)").fetchone()[0]
+    ada = person(selected, ADA)
+    with pytest.raises(sqlite3.IntegrityError, match="did not show"):
+        selected.execute("INSERT INTO claims (person_id, chat_kind, position, text,"
+                         " cited_message_ids, model, prompt_version) VALUES"
+                         " (?, 'direct', 9, 'x', ?, 'm', 'narrate-1')", (ada, f"[{unshown}]"))
+    with pytest.raises(sqlite3.IntegrityError, match="did not show"):
+        selected.execute("UPDATE claims SET cited_message_ids = ? WHERE position = 0",
+                         (f"[{unshown}]",))
+
+
+# --- asking only where something changed ---------------------------------------------
+
+def test_a_second_run_asks_nothing(selected):
+    narrate(selected, FakeLLM())
+    again = FakeLLM()
+    report = narrate(selected, again)
+    assert again.calls == [] and report["reused"] == 2 and report["narrated"] == 0
+
+
+def test_a_changed_message_is_asked_about_again_and_only_there(selected):
+    narrate(selected, FakeLLM())
+    first = build(selected, person(selected, ADA), "direct").message_ids[0]
+    selected.execute("UPDATE messages SET text = 'we moved the dinner to saturday' WHERE id = ?",
+                     (first,))
+    again = FakeLLM()
+    narrate(selected, again)
+    assert len(again.calls) == 1 and "saturday" in again.calls[0][0]
+
+
+def test_another_model_is_asked_everything_again(selected):
+    narrate(selected, FakeLLM())
+
+    class Newer(FakeLLM):
+        model_id = "fake-llm@newer"
+
+    newer = Newer()
+    assert narrate(selected, newer)["narrated"] == 2
+    assert {m for (m,) in selected.execute("SELECT DISTINCT model FROM claims")} == {newer.model_id}
+
+
+def test_a_relationship_no_longer_selected_loses_its_narration(selected):
+    narrate(selected, FakeLLM())
+    selected.execute("DELETE FROM selections WHERE chat_kind = 'group'")
+    report = narrate(selected, FakeLLM())
+    assert report["removed"] == 1
+    assert selected.execute("SELECT count(*) FROM narrations").fetchone()[0] == 1
+    assert selected.execute("SELECT count(*) FROM claims WHERE chat_kind = 'group'").fetchone()[0] == 0
+
+
+def test_an_interrupted_run_keeps_what_it_finished(selected):
+    with pytest.raises(KeyboardInterrupt):
+        narrate(selected, FakeLLM(fail_after=1))
+    assert selected.execute("SELECT count(*) FROM narrations").fetchone()[0] == 1
+    rest = FakeLLM()
+    assert narrate(selected, rest)["narrated"] == 1 and len(rest.calls) == 1
+
+
+def tables(conn):
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")}
+
+
+def test_rebuilding_m4_or_m5_keeps_narrations_and_m1_or_m2_removes_them(selected):
+    from memgraph.ingest.pipeline import SCHEMA as M1_SCHEMA
+    from memgraph.signal.frequency import build_series
+    from memgraph.signal.shapes import build_shapes
+    from tests.fixtures.story import resolve
+
+    narrate(selected, FakeLLM())
+    build_series(selected)
+    build_shapes(selected)
+    build_selections(selected, model_id=FAKE)
+    assert selected.execute("SELECT count(*) FROM claims").fetchone()[0] == 4
+    resolve(selected)                          # M2 again: must not trip a foreign key
+    assert not tables(selected) & {"claims", "narrations"}
+    for stmt in M1_SCHEMA:                     # and M1, with nothing there to trip on
+        selected.execute(stmt)
+
+
+def test_the_model_is_asked_to_be_steady_and_given_room():
+    assert llm.OPTIONS["temperature"] <= 0.3
+    assert llm.OPTIONS["num_ctx"] >= 8192 and llm.OPTIONS["num_predict"] <= 1024
+
+
+# --- the real client, against a stand-in server on this machine -----------------------
+
+class _Ollama(BaseHTTPRequestHandler):
+    tags = {"models": []}
+    chats: list = []
+
+    def do_GET(self):
+        self._send(self.tags if self.path == "/api/tags" else {})
+
+    def do_POST(self):
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        type(self).chats.append(body)
+        self._send({"message": {"content": "You planned a trip together. [1]"},
+                    "done_reason": "stop", "prompt_eval_count": 321, "eval_count": 12})
+
+    def _send(self, payload):
+        data = json.dumps(payload).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+
+    def log_message(self, *args):
+        pass
+
+
+class _Server(HTTPServer):
+    def server_bind(self):
+        # HTTPServer looks up its own name by reverse DNS, which on macOS can
+        # hang for half a minute. Nothing here needs the name.
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
+
+@pytest.fixture
+def server():
+    _Ollama.tags = {"models": [{"name": llm.MODEL, "digest": llm.DIGEST}]}
+    _Ollama.chats = []
+    httpd = _Server(("127.0.0.1", 0), _Ollama)
+    thread = threading.Thread(target=httpd.serve_forever, kwargs={"poll_interval": 0.02},
+                              daemon=True)
+    thread.start()
+    yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    httpd.shutdown()
+
+
+def test_the_client_asks_the_pinned_model_with_the_pinned_options(server):
+    reply = llm.Ollama(server).generate("system text", "user text", seed=7)
+    assert reply == Reply("You planned a trip together. [1]", "stop", 321, 12, reply.seconds)
+    sent, = _Ollama.chats
+    assert sent["model"] == llm.MODEL and sent["stream"] is False
+    assert sent["options"] == {**llm.OPTIONS, "seed": 7}
+    assert [m["role"] for m in sent["messages"]] == ["system", "user"]
+
+
+def test_another_build_of_the_model_is_refused(server):
+    _Ollama.tags = {"models": [{"name": llm.MODEL, "digest": "0" * 64}]}
+    with pytest.raises(llm.ModelUnavailable, match="not the pinned"):
+        llm.Ollama(server)
+
+
+def test_a_model_not_pulled_says_how_to_pull_it(server):
+    _Ollama.tags = {"models": [{"name": "llama3.1:8b", "digest": "1" * 64}]}
+    with pytest.raises(llm.ModelUnavailable, match=f"ollama pull {llm.MODEL}"):
+        llm.Ollama(server)
+
+
+def test_no_server_says_how_to_set_one_up():
+    import socket
+
+    with socket.socket() as s:        # a port nothing is listening on
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    with pytest.raises(llm.ModelUnavailable, match="brew install ollama"):
+        llm.Ollama(f"http://127.0.0.1:{port}")
+
+
+def test_a_server_off_this_machine_is_refused_before_anything_is_sent():
+    with pytest.raises(llm.ModelUnavailable, match="not on this machine"):
+        llm.Ollama("http://192.168.1.20:11434")
+
+
+def test_a_configured_proxy_is_never_used_for_the_local_model(server, monkeypatch):
+    for name in ("no_proxy", "NO_PROXY"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("HTTP_PROXY", "http://10.255.255.1:9")
+    monkeypatch.setenv("http_proxy", "http://10.255.255.1:9")
+    llm.Ollama(server).generate("s", "u", seed=1)      # the guard would block a proxy hop
+    assert len(_Ollama.chats) == 1
+
+
+# --- the checks catch what they claim to -----------------------------------------------
+
+def failing(conn):
+    return {f.name for f in verify_narrate.run_checks(conn) if not f.ok and not f.advisory}
+
+
+def test_a_clean_narration_passes_every_check(selected):
+    narrate(selected, FakeLLM())
+    assert failing(selected) == set()
+    advisories = {f.name for f in verify_narrate.run_checks(selected) if not f.ok}
+    assert advisories == set()
+
+
+def test_a_citation_smuggled_past_the_database_is_caught(selected):
+    narrate(selected, FakeLLM())
+    unshown = selected.execute("SELECT max(id) FROM messages WHERE id NOT IN"
+                               " (SELECT message_id FROM narration_messages)").fetchone()[0]
+    selected.execute("DROP TRIGGER claims_stay_cited_to_what_was_shown")
+    selected.execute("UPDATE claims SET cited_message_ids = ? WHERE position = 0", (f"[{unshown}]",))
+    assert "every citation is a message the model was shown" in failing(selected)
+
+
+def test_an_uncited_claim_smuggled_past_the_database_is_caught(selected):
+    narrate(selected, FakeLLM())
+    selected.execute("PRAGMA ignore_check_constraints = ON")
+    selected.execute("UPDATE claims SET cited_message_ids = '[]' WHERE position = 0")
+    assert "every sentence kept carries a citation" in failing(selected)
+
+
+def test_a_prompt_that_showed_another_conversation_is_caught(selected):
+    narrate(selected, FakeLLM())
+    bob_message = selected.execute(
+        "SELECT message_id FROM narration_messages WHERE chat_kind = 'group' LIMIT 1").fetchone()[0]
+    selected.execute("UPDATE narration_messages SET message_id = ? WHERE chat_kind = 'direct'"
+                     " AND number = 1", (bob_message,))
+    assert "each narration was shown only its own relationship" in failing(selected)
+
+
+def test_an_unknown_prompt_version_is_caught(selected):
+    narrate(selected, FakeLLM())
+    selected.execute("UPDATE claims SET prompt_version = 'narrate-0' WHERE position = 0")
+    assert "every sentence names the prompt version and model behind it" in failing(selected)
+
+
+def test_a_version_no_prompt_ever_had_is_caught_even_when_consistent(selected):
+    narrate(selected, FakeLLM())
+    selected.execute("PRAGMA ignore_check_constraints = ON")
+    selected.execute("UPDATE narrations SET prompt_version = 'narrate-0'")
+    selected.execute("UPDATE claims SET prompt_version = 'narrate-0'")
+    assert failing(selected) == {"every sentence names the prompt version and model behind it"}
+
+
+def test_a_record_that_does_not_add_up_is_caught(selected):
+    narrate(selected, FakeLLM())
+    selected.execute("DELETE FROM claims WHERE position = 1")
+    assert "each narration's counts match what is stored" in failing(selected)
+
+
+def test_a_narration_older_than_the_picks_is_flagged_not_failed(selected):
+    narrate(selected, FakeLLM())
+    first = build(selected, person(selected, ADA), "direct").message_ids[0]
+    selected.execute("UPDATE messages SET text = 'edited later' WHERE id = ?", (first,))
+    stale = [f for f in verify_narrate.run_checks(selected) if not f.ok]
+    assert [(f.name, f.advisory) for f in stale] == [("narrations up to date with M5's picks", True)]
+
+
+# --- the command ------------------------------------------------------------------
+
+def test_narrate_without_the_model_says_how_to_set_it_up(tmp_path, monkeypatch, capsys):
+    import socket
+
+    from memgraph.__main__ import main
+
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        port = s.getsockname()[1]
+    monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{port}")
+    assert main(["narrate"]) == 1
+    assert "brew install ollama" in capsys.readouterr().err
+
+
+def test_narrate_prints_counts_and_never_what_was_written(selected, tmp_path, monkeypatch, capsys):
+    import memgraph.db
+    from memgraph.__main__ import main
+
+    selected.commit()
+    secret = "You and them discussed the secretword plan. [1]"
+    monkeypatch.setattr(llm, "Ollama", lambda: FakeLLM([secret] * 4))
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    assert main(["narrate"]) == 0
+    out = capsys.readouterr()
+    assert "sentences kept" in out.out and "every sentence kept carries a citation" in out.out
+    assert "secretword" not in out.out + out.err and "dinner" not in out.out
+    assert main(["verify"]) in (0, 1)
+    assert "Narration (M6):" in capsys.readouterr().out

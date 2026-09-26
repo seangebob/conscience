@@ -12,6 +12,7 @@ Usage:
   uv run python -m memgraph shape --person NAME    # one person in detail: shows message text
   uv run python -m memgraph retrieve               # M5: windows, embeddings, selections (counts only)
   uv run python -m memgraph retrieve --person NAME # the windows picked for one person: shows message text
+  uv run python -m memgraph narrate                # M6: cited narration by a local model (counts only)
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -26,6 +27,7 @@ from datetime import datetime
 
 from memgraph import doctor, netguard
 from memgraph.db import SyncedLocationError
+from memgraph.narrate.llm import ModelUnavailable
 from memgraph.resolve.overrides import OverridesError
 from memgraph.retrieve.model import ModelMissing
 
@@ -40,6 +42,8 @@ NEXT_STEP = {
     "retrieve": "No conversation windows built. Run `uv run python -m memgraph retrieve` first —"
                 " `resolve` and `ingest` clear them, because they are built from what those"
                 " produce. Embeddings are kept, so the rebuild is quick.",
+    "narrate": "No narrations yet. Run `uv run python -m memgraph narrate` — it needs the local"
+               " model, and `resolve` and `ingest` clear what it wrote.",
 }
 
 
@@ -48,9 +52,10 @@ NEXT_STEP = {
 REQUIRES = {"ingest": (), "resolve": ("ingest",), "graph": ("ingest", "resolve"),
             "shape": ("ingest", "resolve"),
             # Windows need only M2; picking from them reads M3's places and M4's changes.
-            "retrieve": ("ingest", "resolve", "graph", "shape")}
+            "retrieve": ("ingest", "resolve", "graph", "shape"),
+            "narrate": ("ingest", "resolve", "graph", "shape", "retrieve")}
 BUILDS = {"ingest": "messages", "resolve": "persons", "graph": "nodes", "shape": "shapes",
-          "retrieve": "windows"}
+          "retrieve": "windows", "narrate": "narrations"}
 
 
 def first_missing(step: str) -> str:
@@ -85,6 +90,7 @@ def missing_step(error: str) -> str | None:
     import re
 
     from memgraph.graph import ALL_OBJECTS as GRAPH
+    from memgraph.narrate import NARRATE_OBJECTS
     from memgraph.resolve import M2_OBJECTS
     from memgraph.retrieve import RETRIEVE_OBJECTS
     from memgraph.signal import SIGNAL_OBJECTS
@@ -93,6 +99,8 @@ def missing_step(error: str) -> str | None:
     if not found:
         return None   # a missing column: an older schema, left to the caller
     table = found.group(1)
+    if table in {name for _, name in NARRATE_OBJECTS}:
+        return "narrate"
     if table in {name for _, name in RETRIEVE_OBJECTS}:
         return "retrieve"
     if table in {name for _, name in SIGNAL_OBJECTS}:
@@ -161,6 +169,7 @@ def cmd_resolve(region: str | None) -> int:
 def cmd_verify() -> int:
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.graph import verify as verify_graph
+    from memgraph.narrate import verify as verify_narrate
     from memgraph.resolve.verify import coverage, report, run_checks
     from memgraph.retrieve import verify as verify_retrieve
     from memgraph.signal import verify as verify_signal
@@ -173,7 +182,9 @@ def cmd_verify() -> int:
     shapes_ok = verify_signal.report(verify_signal.run_checks(mem))
     print("\nRetrieval (M5):")
     retrieve_ok = verify_retrieve.report(verify_retrieve.run_checks(mem))
-    return 0 if people_ok and graph_ok and shapes_ok and retrieve_ok else 1
+    print("\nNarration (M6):")
+    narrate_ok = verify_narrate.report(verify_narrate.run_checks(mem))
+    return 0 if people_ok and graph_ok and shapes_ok and retrieve_ok and narrate_ok else 1
 
 
 def cmd_graph(extract: bool) -> int:
@@ -242,6 +253,21 @@ def cmd_retrieve(person: str | None = None) -> int:
     ok = verify_retrieve.report(verify_retrieve.run_checks(
         mem, model_id=embedder.model_id, dim=embedder.dim))
     return 0 if ok else 1
+
+
+def cmd_narrate() -> int:
+    """Ask the local model about every selected relationship. Counts only."""
+    from memgraph.db import MEMORY_DB, open_memory
+    from memgraph.narrate import generate, llm
+    from memgraph.narrate import verify as verify_narrate
+
+    model = llm.Ollama()     # checked before anything is asked
+    mem = open_memory(MEMORY_DB)
+    tick = lambda i, n: print(f"  asking about relationship {i} of {n}…",  # noqa: E731
+                              file=sys.stderr, flush=True)
+    print(generate.format_report(generate.narrate(mem, model, progress=tick)))
+    print()
+    return 0 if verify_narrate.report(verify_narrate.run_checks(mem)) else 1
 
 
 def cmd_places(n: int, rejected: bool) -> int:
@@ -371,6 +397,7 @@ def main(argv=None) -> int:
     rt = sub.add_parser("retrieve", help="M5: windows, embeddings, and the moments picked (counts only)")
     rt.add_argument("--person", metavar="NAME",
                     help="the windows picked for one person, for you to judge (shows message text)")
+    sub.add_parser("narrate", help="M6: cited narration of each relationship by a local model")
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
@@ -402,6 +429,8 @@ def main(argv=None) -> int:
             return cmd_shape(args.show_list, args.person, args.n)
         if args.command == "retrieve":
             return cmd_retrieve(args.person)
+        if args.command == "narrate":
+            return cmd_narrate()
         if args.command == "places":
             return cmd_places(args.n, args.rejected)
         if args.command == "suggestions":
@@ -411,7 +440,7 @@ def main(argv=None) -> int:
         if args.command == "spot-check":
             return cmd_spot_check(args.n, args.seed)
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
-            OverridesError, ModelMissing) as error:
+            OverridesError, ModelMissing, ModelUnavailable) as error:
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):
             step = missing_step(str(error)) or (

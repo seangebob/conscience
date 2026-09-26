@@ -336,6 +336,24 @@ def check_embedding_model() -> Check:
     return Check("Embedding model (M5)", True, f"{model.MODEL_ID}, hashes match")
 
 
+def check_local_model() -> Check:
+    """M6's model, served by Ollama on this machine and pinned to one build.
+
+    Advisory: nothing before M6 needs it, and installing it is the owner's
+    call. Asking the server which models it has is a loopback request, which
+    the network guard allows.
+    """
+    from memgraph.narrate import llm
+
+    try:
+        llm.Ollama()
+    except llm.ModelUnavailable as error:
+        return Check("Local language model (M6)", False, str(error).split("\n")[0],
+                     f"Set it up once — the only step that downloads: {llm.SETUP}",
+                     advisory=True)
+    return Check("Local language model (M6)", True, f"{llm.MODEL_ID} on this machine")
+
+
 def run_checks() -> list[Check]:
     app = responsible_app()
     return [
@@ -350,6 +368,7 @@ def run_checks() -> list[Check]:
         check_snapshot_fresh(),
         check_memory_db_current(),
         check_embedding_model(),
+        check_local_model(),
     ]
 
 

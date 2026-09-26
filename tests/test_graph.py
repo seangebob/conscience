@@ -395,8 +395,11 @@ def test_every_derived_table_is_also_torn_down():
             module = importlib.import_module(f"{package.__name__}.{info.name}")
             statements += getattr(module, "SCHEMA", [])
     assert statements, "found no schemas at all — the discovery is broken, not the list"
+    # "IF NOT EXISTS" is not a table: a layer that keeps its tables across runs
+    # (M6's narrations) must still be torn down when M1 or M2 is rebuilt.
     created = {m.group(2) for stmt in statements
-               for m in [re.match(r"\s*CREATE (TABLE|VIEW)\s+(\w+)", stmt)] if m}
+               for m in [re.match(r"\s*CREATE (TABLE|VIEW)\s+(?:IF NOT EXISTS\s+)?(\w+)", stmt)]
+               if m}
     missing = created - {name for _, name in DERIVED_OBJECTS}
     assert not missing, f"not in memgraph.derived.DERIVED_OBJECTS: {sorted(missing)}"
 
