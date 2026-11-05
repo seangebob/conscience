@@ -13,6 +13,7 @@
 # Source paths can be overridden (used by tests):
 #   MEMGRAPH_MESSAGES_DIR, MEMGRAPH_ADDRESSBOOK_DIR, MEMGRAPH_DATA_DIR
 set -euo pipefail
+umask 077
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MESSAGES_DIR="${MEMGRAPH_MESSAGES_DIR:-$HOME/Library/Messages}"
@@ -53,6 +54,7 @@ if synced="$(synced_ancestor "$DATA_DIR")"; then
 fi
 
 mkdir -p "$DATA_DIR"
+chmod 700 "$DATA_DIR"
 STAGE="$(mktemp -d "$DATA_DIR/.snapshot.XXXXXX")"
 trap 'chmod -R u+w "$STAGE" 2>/dev/null; rm -rf "$STAGE"' EXIT
 mkdir -p "$STAGE/out/contacts" "$STAGE/raw"
@@ -142,6 +144,7 @@ cat > "$STAGE/out/manifest.json" <<JSON
 }
 JSON
 
+chmod -R go-rwx "$STAGE/out"
 chmod -R a-w "$STAGE/out"
 chmod u+w "$STAGE/out"  # directory stays writable so the next run can replace it
 

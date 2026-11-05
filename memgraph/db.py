@@ -84,7 +84,21 @@ def open_memory(path: Path = MEMORY_DB) -> sqlite3.Connection:
     """
     path = Path(path).expanduser().resolve()
     ensure_local(path)
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    # This is the data directory, including existing installations. Read-only
+    # snapshots are private too: removing write bits alone never protected reads.
+    path.parent.chmod(0o700)
+    fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
+    try:
+        os.fchmod(fd, 0o600)
+    finally:
+        os.close(fd)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = path.with_name(path.name + suffix)
+        if sidecar.is_symlink():
+            raise OSError(f"refusing a symlink database sidecar: {sidecar}")
+        if sidecar.exists():
+            sidecar.chmod(0o600)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")

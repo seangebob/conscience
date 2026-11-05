@@ -310,6 +310,7 @@ def cmd_places(n: int, rejected: bool) -> int:
 def cmd_suggestions(write: bool) -> int:
     """Shows handles, so it is for the owner's own terminal."""
     import json
+    import os
 
     from memgraph.db import MEMORY_DB, OVERRIDES, open_memory
     from memgraph.resolve.overrides import TEMPLATE
@@ -339,7 +340,8 @@ def cmd_suggestions(write: bool) -> int:
             print(f"\nNot overwriting the existing {OVERRIDES}")
         else:
             OVERRIDES.parent.mkdir(parents=True, exist_ok=True)
-            OVERRIDES.write_text(TEMPLATE)
+            with open(OVERRIDES, "x", opener=lambda p, flags: os.open(p, flags, 0o600)) as out:
+                out.write(TEMPLATE)
             print(f"\nWrote a starting template to {OVERRIDES}")
     return 0
 

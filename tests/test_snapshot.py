@@ -3,6 +3,7 @@
 import json
 import os
 import sqlite3
+import stat
 import subprocess
 from datetime import datetime, timezone
 from pathlib import Path
@@ -94,6 +95,22 @@ def test_snapshot_files_are_read_only(sources):
         assert not os.access(f, os.W_OK), f"{f} should be read-only"
     with pytest.raises(PermissionError):
         (snap / "chat.db").write_bytes(b"oops")
+
+
+def test_installed_snapshot_is_private_including_a_previously_public_data_dir(sources):
+    messages, book, data = sources
+    data.mkdir(mode=0o755)
+    previous = os.umask(0)
+    try:
+        result = run(messages, book, data)
+    finally:
+        os.umask(previous)
+    assert result.returncode == 0, result.stderr
+    assert stat.S_IMODE(data.stat().st_mode) == 0o700
+    for file in (data / "snapshots").rglob("*"):
+        assert stat.S_IMODE(file.stat().st_mode) & 0o077 == 0
+        if file.is_file():
+            assert stat.S_IMODE(file.stat().st_mode) == 0o400
 
 
 def test_rerun_is_idempotent_and_picks_up_new_messages(sources):
