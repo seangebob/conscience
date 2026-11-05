@@ -127,6 +127,21 @@ def test_direct_and_group_are_never_one_window(mem):
     assert windowed(mem)["windows"] == 2
 
 
+def test_unlinked_group_messages_are_counted_without_blocking_other_conversations(mem):
+    from memgraph.retrieve.verify import check_every_message_is_in_one_window
+
+    valid = talk(mem, ADA, 3)
+    for raw in (ADA, BOB):
+        add_message(mem, sender=raw, chat_kind="group", chat_id=None,
+                    chat_link="unlinked", text="the room was lost")
+    report = windowed(mem)
+    assert report["skipped_no_chat"] == 2
+    assert report["messages_with_text"] == 5
+    assert report["windowed"] == 3
+    assert [r[0] for r in mem.execute("SELECT message_id FROM window_messages ORDER BY position")] == valid
+    assert check_every_message_is_in_one_window(mem).ok
+
+
 def test_what_is_not_windowed_is_counted_with_the_reason(mem):
     add_handle(mem, SHORT)
     talk(mem, ADA, 3)

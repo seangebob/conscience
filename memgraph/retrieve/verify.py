@@ -34,13 +34,14 @@ def _has(conn, name: str) -> bool:
 # --- the windows ---------------------------------------------------------------
 
 def check_every_message_is_in_one_window(conn) -> Finding:
-    """Every message with text in a conversation that can be narrated — a group,
+    """Every message with text in a conversation that can be narrated — a known room,
     or a direct one with a real person — is in a window. Exactly one is enforced
     by the schema; this counts them against the messages, not the windows."""
     expected = _q(conn, """SELECT count(*) FROM messages m
-        WHERE m.text IS NOT NULL AND m.text != '' AND (m.chat_kind = 'group' OR EXISTS (
+        WHERE m.text IS NOT NULL AND m.text != '' AND (
+          (m.chat_kind = 'group' AND m.chat_id IS NOT NULL) OR (m.chat_kind = 'direct' AND EXISTS (
             SELECT 1 FROM person_messages pm JOIN persons p ON p.id = pm.person_id
-            WHERE pm.message_id = m.id AND p.kind = 'person' AND p.is_self = 0))""")
+            WHERE pm.message_id = m.id AND p.kind = 'person' AND p.is_self = 0)))""")
     windowed = _q(conn, "SELECT count(*) FROM window_messages")
     stray = _q(conn, """SELECT count(*) FROM window_messages wm JOIN messages m
         ON m.id = wm.message_id WHERE m.text IS NULL OR m.text = ''""")

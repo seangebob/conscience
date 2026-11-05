@@ -110,6 +110,9 @@ def _streams(conn: sqlite3.Connection, counts: Counter) -> dict[tuple, list[tupl
                 continue
             key = ("direct", person_id)
         else:
+            if chat_id is None:
+                counts["skipped_no_chat"] += 1   # distinct lost rooms cannot be combined
+                continue
             key = ("group", chat_id)
         streams.setdefault(key, []).append((mid, ts, is_from_me, text))
     return streams
@@ -147,8 +150,9 @@ def build_windows(conn: sqlite3.Connection, *, manage_transaction: bool = True) 
             "streams_direct": sum(k == "direct" for k, _ in streams),
             "streams_group": sum(k == "group" for k, _ in streams),
             "messages_with_text": counts["windowed"] + counts["skipped_no_person"]
-                                  + counts["skipped_not_a_person"],
+                                  + counts["skipped_not_a_person"] + counts["skipped_no_chat"],
             **{k: counts[k] for k in ("windowed", "skipped_no_person", "skipped_not_a_person",
+                                      "skipped_no_chat",
                                       "conversations", "single_message_conversations")},
             "windows": sum(sizes.values()),
             "sizes": {size: sizes[size] for size in range(1, WINDOW + 1)},
@@ -194,6 +198,7 @@ def format_report(r: dict) -> str:
         f"  in a window              {r['windowed']:>6,}",
         f"  direct, no person        {r['skipped_no_person']:>6,}   (the source lost who it was with)",
         f"  direct, not a person     {r['skipped_not_a_person']:>6,}   (services, notes to yourself)",
+        f"  group, no room           {r['skipped_no_chat']:>6,}   (the source lost which chat)",
         f"conversations              {r['conversations']:>6,}"
         f"   across {r['streams_direct']:,} people and {r['streams_group']:,} group chats",
         f"  a single message         {r['single_message_conversations']:>6,}",
