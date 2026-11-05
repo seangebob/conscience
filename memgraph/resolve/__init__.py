@@ -13,6 +13,7 @@ from memgraph.derived import DERIVED_OBJECTS
 # Everything built on top of these people goes first: without it, every M2 step
 # fails outright on the foreign keys those layers hold into `persons`.
 M2_OBJECTS = DERIVED_OBJECTS + [
+    ("table", "resolution_inputs"),
     ("table", "merge_suggestions"),
     ("table", "person_reciprocity"),
     ("view", "person_messages"),

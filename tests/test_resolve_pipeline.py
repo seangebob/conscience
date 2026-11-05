@@ -14,7 +14,7 @@ from tests.test_sources import FakeSource
 
 M2_TABLES = (
     "handle_keys", "contacts", "contact_handles", "persons", "person_handles",
-    "merge_suggestions",
+    "merge_suggestions", "resolution_inputs",
 )
 
 
@@ -66,6 +66,70 @@ def test_invalid_overrides_preserve_previous_complete_state(tmp_path, monkeypatc
         cmd_resolve("CA")
 
     assert state(memory) == before
+
+
+def configure_doctor(monkeypatch, data, memory):
+    from memgraph import doctor
+
+    monkeypatch.setattr(doctor, "MEMORY_DB", memory)
+    monkeypatch.setattr(doctor, "CONTACTS_DIR", data / "snapshots/contacts")
+    monkeypatch.setattr(doctor, "OVERRIDES", data / "overrides.toml")
+    return doctor
+
+
+@pytest.mark.parametrize("change", ["edit", "add", "remove", "overrides"])
+def test_contacts_and_override_changes_make_resolution_stale(tmp_path, monkeypatch, change):
+    from tests.fixtures.contactsdb import ContactsDB
+
+    data, memory = configure(tmp_path, monkeypatch)
+    directory = data / "snapshots/contacts"
+    directory.mkdir(parents=True)
+    path = directory / "main.abcddb"
+    book = ContactsDB(path)
+    book.contact("synthetic-uid", first="Ada")
+    book.done()
+    assert cmd_resolve("CA") == 0
+    doctor = configure_doctor(monkeypatch, data, memory)
+    assert doctor.check_resolution_current().ok
+    if change == "edit":
+        with sqlite3.connect(path) as book:
+            book.execute("UPDATE ZABCDRECORD SET ZFIRSTNAME = 'Grace'")
+    elif change == "add":
+        ContactsDB(directory / "second.abcddb").done()
+    elif change == "remove":
+        path.unlink()
+    else:
+        (data / "overrides.toml").write_text("# changed owner corrections\n")
+    check = doctor.check_resolution_current()
+    assert not check.ok and not check.advisory
+    assert not doctor.report([check])
+    assert cmd_resolve("CA") == 0
+    assert doctor.check_resolution_current().ok
+
+
+def test_resolution_input_change_during_build_rolls_back_all_stages(tmp_path, monkeypatch):
+    data, memory = configure(tmp_path, monkeypatch)
+    cmd_resolve("CA")
+    before = state(memory)
+    original = suggest_step.suggest_merges
+
+    def change_inputs(*args, **kwargs):
+        result = original(*args, **kwargs)
+        (data / "overrides.toml").write_text("# changed mid-run\n")
+        return result
+
+    monkeypatch.setattr(suggest_step, "suggest_merges", change_inputs)
+    with pytest.raises(OSError, match="changed during resolution"):
+        cmd_resolve("CA")
+    assert state(memory) == before
+
+
+def test_reingest_clears_resolution_fingerprints(tmp_path, monkeypatch):
+    _, memory = configure(tmp_path, monkeypatch)
+    cmd_resolve("CA")
+    with open_memory(memory) as conn:
+        ingest(FakeSource(), conn)
+        assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name='resolution_inputs'").fetchone()
 
 
 def test_cli_reports_invalid_overrides_without_traceback(tmp_path, monkeypatch, capsys):

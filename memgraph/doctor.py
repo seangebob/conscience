@@ -11,12 +11,13 @@ import socket
 import sqlite3
 import subprocess
 import sys
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
 
 from memgraph import netguard
-from memgraph.db import (CHAT_DB, CONTACTS_DIR, DATA_DIR, MEMORY_DB, SNAPSHOT_DIR,
+from memgraph.db import (CHAT_DB, CONTACTS_DIR, DATA_DIR, MEMORY_DB, OVERRIDES, SNAPSHOT_DIR,
                          synced_location)
 
 MESSAGES_DIR = Path(os.environ.get("MEMGRAPH_MESSAGES_DIR", Path.home() / "Library/Messages"))
@@ -268,6 +269,32 @@ def check_snapshot_readonly() -> Check:
                  "Re-run ./scripts/snapshot.sh; it chmods the snapshot read-only")
 
 
+def check_resolution_current() -> Check:
+    """Contacts and corrections can change without a single message changing."""
+    from memgraph.resolve.state import fingerprints
+
+    name = "Resolution matches Contacts and overrides"
+    fix = "Run `python -m memgraph resolve`, then rebuild graph, shapes and retrieval"
+    if not MEMORY_DB.exists():
+        return Check(name, False, "not resolved yet", fix, advisory=True)
+    try:
+        with closing(sqlite3.connect(f"{MEMORY_DB.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+            tables = {row[0] for row in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            if "resolution_inputs" not in tables:
+                return Check(name, False, "no resolution input fingerprints recorded", fix,
+                             advisory="persons" not in tables)
+            row = conn.execute("SELECT contacts_sha256, overrides_sha256 FROM resolution_inputs"
+                               " WHERE id = 1").fetchone()
+        current = fingerprints(CONTACTS_DIR, OVERRIDES)
+    except (sqlite3.Error, OSError) as error:
+        return Check(name, False, f"cannot verify resolution inputs ({type(error).__name__})", fix)
+    if row is None:
+        return Check(name, False, "no resolution inputs recorded", fix)
+    changed = [label for label, old, new in zip(("Contacts", "overrides"), row, current) if old != new]
+    return Check(name, not changed,
+                 ", ".join(changed) + " changed since resolve" if changed else "input hashes match", fix)
+
+
 def check_snapshot_schema() -> Check:
     """The snapshot must expose what the reader needs, before M1 depends on it.
 
@@ -367,6 +394,7 @@ def run_checks() -> list[Check]:
         check_snapshot_readonly(),
         check_snapshot_fresh(),
         check_memory_db_current(),
+        check_resolution_current(),
         check_embedding_model(),
         check_local_model(),
     ]

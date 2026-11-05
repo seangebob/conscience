@@ -135,8 +135,10 @@ def cmd_resolve(region: str | None) -> int:
     from memgraph.resolve import people as people_step
     from memgraph.resolve import overrides as overrides_step
     from memgraph.resolve import suggest as suggest_step
+    from memgraph.resolve import state as resolution_state
 
     # Parse owner input before touching the last valid resolved state.
+    inputs = resolution_state.fingerprints(CONTACTS_DIR, OVERRIDES)
     corrections = overrides_step.load(OVERRIDES)
     mem = open_memory(MEMORY_DB)
     mem.isolation_level = None
@@ -152,6 +154,9 @@ def cmd_resolve(region: str | None) -> int:
             mem, corrections, manage_transaction=False)
         suggestions = suggest_step.suggest_merges(mem, manage_transaction=False)
         suggestion_report = suggest_step.report(mem, suggestions)
+        if resolution_state.fingerprints(CONTACTS_DIR, OVERRIDES) != inputs:
+            raise OSError("Contacts snapshots or overrides changed during resolution; re-run `memgraph resolve`")
+        resolution_state.record(mem, inputs)
         mem.execute("COMMIT")
     except BaseException:
         mem.execute("ROLLBACK")

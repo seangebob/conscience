@@ -47,6 +47,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    Invariants (every handle maps to one person, every message attributed, you are one person) fail the run; judgement calls are listed as reviews. Counts only, no names.
 
    `memgraph doctor` additionally fails if `memory.db` was built from an older snapshot than the one on disk — otherwise every later number would quietly describe stale data.
+   It also checks the Contacts snapshots and `overrides.toml` against the exact input hashes recorded by the last successful `resolve`. Changes to either require `resolve` again, even when no messages changed. Older databases without these fingerprints need one `resolve` run to establish them.
 6. Build the graph (M3):
    ```sh
    uv run python -m memgraph graph

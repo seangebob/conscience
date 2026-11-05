@@ -38,6 +38,7 @@ def doctor(tmp_path, monkeypatch):
     monkeypatch.setattr(mod, "CHAT_DB", data / "snapshots" / "chat.db")
     monkeypatch.setattr(mod, "CONTACTS_DIR", data / "snapshots" / "contacts")
     monkeypatch.setattr(mod, "MEMORY_DB", data / "memory.db")
+    monkeypatch.setattr(mod, "OVERRIDES", data / "overrides.toml")
     return mod
 
 

@@ -25,7 +25,7 @@ from memgraph.sources.base import (
 # so an older layout is dropped and rebuilt rather than migrated.
 SCHEMA_VERSION = 4
 DERIVED_TABLES = (tuple(name for _, name in DERIVED_OBJECTS)
-                  + ("merge_suggestions", "person_reciprocity", "person_handles", "persons",
+                  + ("resolution_inputs", "merge_suggestions", "person_reciprocity", "person_handles", "persons",
                      "contact_handles", "contacts", "handle_keys",
                      "ingest_misses", "messages", "chat_members", "chats", "handles",
                      "ingest_runs"))
@@ -35,6 +35,7 @@ SCHEMA = [
     # re-ingest: message ids are handed out afresh here, which turns every
     # stored piece of evidence into a pointer at the wrong message.
     *(f"DROP {kind.upper()} IF EXISTS {name}" for kind, name in DERIVED_OBJECTS),
+    "DROP TABLE IF EXISTS resolution_inputs",
     "DROP TABLE IF EXISTS merge_suggestions",
     "DROP TABLE IF EXISTS person_reciprocity",
     "DROP VIEW IF EXISTS person_messages",
