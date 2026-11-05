@@ -103,6 +103,11 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python -m memgraph spot-check
    ```
    Prints 10 messages spread across years, **including their text** — run it in your own terminal. Pass `--seed` to see the same 10 again.
+11. Read one person's messages, filtered:
+   ```sh
+   uv run python scripts/messages.py --person NAME --from 2025-03-01 --to 2025-03-31 --grep dinner
+   ```
+   A template: fill in the block at the top of [`scripts/messages.py`](scripts/messages.py) or pass options (`--chat direct|group`, `--who them|me`, `--limit N --newest`). Read-only, and **shows message text** — run it in your own terminal.
 9. Run the tests: `uv run pytest`
 
 Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M4 are done: all 20 of the owner's top 20 relationship shapes match what they remember. M5 (local retrieval) is built; its last check is yours: whether the windows picked for 3 relationships are ones you'd have picked yourself (`memgraph retrieve --person NAME`). M6 (cited narration) is built and tested against a stand-in model; its real run waits on installing the local model.
