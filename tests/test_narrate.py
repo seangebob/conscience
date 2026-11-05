@@ -40,6 +40,31 @@ def test_a_sentence_without_a_citation_is_rejected_not_repaired():
     assert reasons("You clearly grew closer over the summer.") == [UNCITED]
 
 
+@pytest.mark.parametrize("line", [
+    "You planned dinner together. You bought a house together. [1]",
+    "You planned dinner together.You bought a house together. [1]",
+    "You planned dinner together! you bought a house together. [1]",
+    "You planned dinner together? You bought a house together. [1]",
+    "You planned dinner together。You bought a house together。 [1]",
+    'You said "Dinner is ready." Then you left. [1]',
+])
+def test_a_paragraph_cannot_share_one_final_citation(line):
+    assert reasons(line) == [MALFORMED]
+
+
+@pytest.mark.parametrize("text", [
+    "You discussed the 3.5 hour drive.",
+    "You arranged to meet Dr. Ada on Friday.",
+    "You considered several options, e.g. dinner or a walk.",
+    "You planned dinner together!",
+    "You planned dinner together",
+])
+def test_single_statements_keep_decimals_titles_and_normal_endings(text):
+    accepted, rejected = parse(f"{text} [1]", 1)
+    assert accepted == [Sentence(text, (1,))]
+    assert rejected == []
+
+
 def test_a_heading_is_told_apart_from_an_uncited_claim():
     assert reasons("Here is the summary:") == [PREAMBLE]
 
@@ -296,6 +321,19 @@ def test_a_changed_message_is_asked_about_again_and_only_there(selected):
     again = FakeLLM()
     narrate(selected, again)
     assert len(again.calls) == 1 and "saturday" in again.calls[0][0]
+
+
+def test_previously_cached_paragraphs_are_flagged_and_regenerated(selected):
+    narrate(selected, FakeLLM())
+    ada = person(selected, ADA)
+    selected.execute("UPDATE claims SET text = 'You planned dinner. You bought a house.'"
+                     " WHERE person_id = ? AND position = 0", (ada,))
+    assert not verify_narrate.check_every_claim_is_cited(selected).ok
+    again = FakeLLM()
+    report = narrate(selected, again)
+    assert report["narrated"] == 1 and report["reused"] == 1
+    assert len(again.calls) == 1
+    assert verify_narrate.check_every_claim_is_cited(selected).ok
 
 
 def test_another_model_is_asked_everything_again(selected):

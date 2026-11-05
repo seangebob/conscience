@@ -28,7 +28,7 @@ from datetime import datetime, timezone
 
 from memgraph.db import sql_values
 from memgraph.narrate import prompt as prompts
-from memgraph.narrate.parse import PREAMBLE, REASONS, Rejected, Sentence, parse
+from memgraph.narrate.parse import PREAMBLE, REASONS, Rejected, Sentence, one_sentence, parse
 
 ATTEMPTS = 3
 SEED = 1729          # attempt n asks with SEED + n: reproducible, and each retry differs
@@ -220,7 +220,9 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
         stored = conn.execute(
             "SELECT prompt_digest, model FROM narrations WHERE person_id = ? AND chat_kind = ?",
             (person_id, kind)).fetchone()
-        if stored and tuple(stored) == (p.digest, llm.model_id):
+        current_statements = all(one_sentence(text) for (text,) in conn.execute(
+            "SELECT text FROM claims WHERE person_id = ? AND chat_kind = ?", (person_id, kind)))
+        if stored and tuple(stored) == (p.digest, llm.model_id) and current_statements:
             counts["reused"] += 1
             continue
         if progress:

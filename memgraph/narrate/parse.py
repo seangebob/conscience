@@ -24,6 +24,30 @@ _MARKER = re.compile(r"^(?:[-*•]|\d{1,2}[.)])\s+")
 # after the bracket is tolerated. No brackets inside the sentence itself.
 _CITED = re.compile(r"^(?P<text>[^\[\]]*?\S)\s*\[(?P<numbers>[^\[\]]*)\]\s*\.?\s*$")
 _NUMBERS = re.compile(r"^\s*\d+(?:\s*,\s*\d+)*\s*$")
+_TERMINAL = re.compile(r'''[.!?。！？]+["”’')]*$''')
+_TITLE = re.compile(r"\b(?:Mr|Mrs|Ms|Dr|Prof|Sr|Jr|St)\.(?=\s+[A-ZÀ-ÖØ-Þ])")
+_ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e)\.(?=\s+[a-z0-9])")
+
+
+def one_sentence(text: str) -> bool:
+    """Reject internal sentence endings rather than treating a paragraph as a claim.
+
+    This deliberately conservative grammar allows decimals and common titles /
+    abbreviations. Other internal terminal punctuation is ambiguous, so it is
+    rejected rather than guessed away. Nothing in the stored text is rewritten.
+    """
+    body = _TERMINAL.sub("", text.rstrip())
+    allowed = {i for pattern in (_TITLE, _ABBREVIATION)
+               for match in pattern.finditer(body)
+               for i in range(match.start(), match.end()) if body[i] == "."}
+    for i, char in enumerate(body):
+        if char not in ".!?。！？":
+            continue
+        decimal = (char == "." and i > 0 and i + 1 < len(body)
+                   and body[i - 1].isdigit() and body[i + 1].isdigit())
+        if i not in allowed and not decimal:
+            return False
+    return True
 
 
 @dataclass(frozen=True)
@@ -51,7 +75,8 @@ def parse(output: str, shown: int) -> tuple[list[Sentence], list[Rejected]]:
             continue
         found = _CITED.match(line)
         if (not found or not _NUMBERS.match(found["numbers"])
-                or len(re.findall(r"\w+", found["text"])) < MIN_WORDS):
+                or len(re.findall(r"\w+", found["text"])) < MIN_WORDS
+                or not one_sentence(found["text"])):
             rejected.append(Rejected(line, MALFORMED))
             continue
         numbers = tuple(sorted({int(n) for n in found["numbers"].split(",")}))

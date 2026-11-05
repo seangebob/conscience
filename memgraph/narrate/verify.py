@@ -15,6 +15,7 @@ import sqlite3
 from memgraph.graph.verify import report  # noqa: F401  (one printer for M3–M6)
 from memgraph.narrate import prompt as prompts
 from memgraph.narrate.llm import OPTIONS
+from memgraph.narrate.parse import one_sentence
 from memgraph.resolve.verify import Finding, _q
 
 
@@ -26,8 +27,10 @@ def check_every_claim_is_cited(conn) -> Finding:
     bare = _q(conn, """SELECT count(*) FROM claims WHERE NOT json_valid(cited_message_ids)
         OR json_type(cited_message_ids) != 'array' OR json_array_length(cited_message_ids) = 0""")
     total = _q(conn, "SELECT count(*) FROM claims")
-    return Finding("every sentence kept carries a citation", not bare,
-                   f"all {total:,}" if not bare else f"{bare:,} without one",
+    paragraphs = sum(not one_sentence(text) for (text,) in conn.execute("SELECT text FROM claims"))
+    return Finding("every sentence kept carries a citation", not bare and not paragraphs,
+                   f"all {total:,}" if not (bare or paragraphs) else
+                   f"{bare:,} without one, {paragraphs:,} containing multiple or ambiguous sentences",
                    "An uncited sentence must never be stored: re-run `memgraph narrate`")
 
 
