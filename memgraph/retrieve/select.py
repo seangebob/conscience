@@ -145,7 +145,6 @@ def pick(groups: dict[str, list[int]], rel: dict[int, float], index: Index,
     pool = list(dict.fromkeys([*anchored, *everything]))
     if not pool:
         return []
-    sims = index.similarity(pool, pool)
     at = {w: i for i, w in enumerate(pool)}
     closest = np.full(len(pool), -np.inf)          # max similarity to anything picked
     chosen: list[tuple[int, str, float | None]] = []
@@ -164,7 +163,9 @@ def pick(groups: dict[str, list[int]], rel: dict[int, float], index: Index,
     def take(w: int, why: str) -> None:
         chosen.append((w, why, None if not chosen else float(closest[at[w]])))
         used_texts.add(text_key[w])
-        np.maximum(closest, sims[at[w]], out=closest)
+        # Only similarity to the at-most-K chosen windows is ever needed.
+        # Materializing pool x pool made long histories require gigabytes.
+        np.maximum(closest, index.similarity(pool, [w])[:, 0], out=closest)
         standing.update({slot(a) for a, ids in groups.items() if w in ids})
 
     members = {}

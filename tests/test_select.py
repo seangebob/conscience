@@ -175,6 +175,37 @@ def test_the_moments_come_before_the_rest_even_when_the_rest_says_more():
     assert [w for w, _, _ in chosen] == [1, 2]
 
 
+def test_long_history_only_compares_candidates_with_one_chosen_window_at_a_time():
+    n = 20_000
+    rng = np.random.default_rng(7)
+    vectors = rng.normal(size=(n, 8)).astype(np.float32)
+    vectors /= np.linalg.norm(vectors, axis=1, keepdims=True)
+    inner = Index(list(range(n)), vectors)
+
+    class BoundedIndex:
+        calls = 0
+
+        def similarity(self, a, b):
+            assert len(b) == 1, "an N x N allocation must never be requested"
+            self.calls += 1
+            return inner.similarity(a, b)
+
+    index = BoundedIndex()
+    groups = {"earliest": [0, 1, 2], "latest": [n - 3, n - 2, n - 1]}
+    rel = {i: 0.5 for i in range(n)}
+    first_ts = {i: i for i in range(n)}
+    chosen = pick(groups, rel, index, first_ts, everything=list(range(n)))
+    assert len(chosen) == K and index.calls == K
+    # Check both the winning score and recorded similarity independently.
+    for position, (wid, _, similarity) in enumerate(chosen):
+        if position == 0:
+            assert similarity is None
+        else:
+            earlier = [w for w, _, _ in chosen[:position]]
+            expected = inner.similarity([wid], earlier).max()
+            assert similarity == pytest.approx(float(expected), abs=1e-6)
+
+
 # --- end to end ------------------------------------------------------------------
 
 def test_every_relationship_with_a_shape_gets_k_windows(story):
