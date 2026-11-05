@@ -36,7 +36,8 @@ def check_every_claim_is_cited(conn) -> Finding:
 
 def check_citations_were_shown(conn) -> Finding:
     unshown = _q(conn, """SELECT count(*) FROM claims c, json_each(c.cited_message_ids) j
-        WHERE NOT EXISTS (SELECT 1 FROM narration_messages nm WHERE nm.person_id = c.person_id
+        WHERE j.type != 'integer' OR NOT EXISTS (
+                          SELECT 1 FROM narration_messages nm WHERE nm.person_id = c.person_id
                           AND nm.chat_kind = c.chat_kind AND nm.message_id = j.value)""")
     return Finding("every citation is a message the model was shown", not unshown,
                    "all of them" if not unshown else f"{unshown:,} citations to unshown messages",

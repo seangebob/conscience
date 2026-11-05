@@ -89,19 +89,23 @@ SCHEMA = [
     )""",
     # The database's own refusal, whatever code tries: a claim may cite only
     # messages its prompt showed.
-    """CREATE TRIGGER IF NOT EXISTS claims_cite_only_what_was_shown
+    "DROP TRIGGER IF EXISTS claims_cite_only_what_was_shown",
+    """CREATE TRIGGER claims_cite_only_what_was_shown
         BEFORE INSERT ON claims
         WHEN EXISTS (SELECT 1 FROM json_each(NEW.cited_message_ids) j
-                     WHERE j.value NOT IN (SELECT message_id FROM narration_messages
-                                           WHERE person_id = NEW.person_id
-                                             AND chat_kind = NEW.chat_kind))
+                     WHERE j.type != 'integer' OR NOT EXISTS (
+                         SELECT 1 FROM narration_messages
+                         WHERE person_id = NEW.person_id AND chat_kind = NEW.chat_kind
+                           AND message_id = j.value))
         BEGIN SELECT RAISE(ABORT, 'claim cites a message its prompt did not show'); END""",
-    """CREATE TRIGGER IF NOT EXISTS claims_stay_cited_to_what_was_shown
+    "DROP TRIGGER IF EXISTS claims_stay_cited_to_what_was_shown",
+    """CREATE TRIGGER claims_stay_cited_to_what_was_shown
         BEFORE UPDATE ON claims
         WHEN EXISTS (SELECT 1 FROM json_each(NEW.cited_message_ids) j
-                     WHERE j.value NOT IN (SELECT message_id FROM narration_messages
-                                           WHERE person_id = NEW.person_id
-                                             AND chat_kind = NEW.chat_kind))
+                     WHERE j.type != 'integer' OR NOT EXISTS (
+                         SELECT 1 FROM narration_messages
+                         WHERE person_id = NEW.person_id AND chat_kind = NEW.chat_kind
+                           AND message_id = j.value))
         BEGIN SELECT RAISE(ABORT, 'claim cites a message its prompt did not show'); END""",
     f"""CREATE TABLE IF NOT EXISTS claim_rejections (
         person_id   INTEGER NOT NULL,
@@ -193,15 +197,16 @@ def _store(conn: sqlite3.Connection, narration: Narration, model: str) -> None:
 def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
     """Narrate every relationship M5 selected for, asking only where something changed."""
     conn.isolation_level = None
-    for stmt in SCHEMA:
-        conn.execute(stmt)
-    selected = conn.execute(
-        "SELECT DISTINCT person_id, chat_kind FROM selections ORDER BY 1, 2").fetchall()
     counts: Counter = Counter()
 
     # A relationship M5 no longer selects has nothing current to be narrated from.
     conn.execute("BEGIN IMMEDIATE")
     try:
+        # Replace older trigger definitions atomically, even on an existing DB.
+        for stmt in SCHEMA:
+            conn.execute(stmt)
+        selected = conn.execute(
+            "SELECT DISTINCT person_id, chat_kind FROM selections ORDER BY 1, 2").fetchall()
         gone = conn.execute(
             "SELECT person_id, chat_kind FROM narrations WHERE (person_id, chat_kind) NOT IN"
             " (SELECT DISTINCT person_id, chat_kind FROM selections)").fetchall()
@@ -220,8 +225,7 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
         stored = conn.execute(
             "SELECT prompt_digest, model FROM narrations WHERE person_id = ? AND chat_kind = ?",
             (person_id, kind)).fetchone()
-        current_statements = all(one_sentence(text) for (text,) in conn.execute(
-            "SELECT text FROM claims WHERE person_id = ? AND chat_kind = ?", (person_id, kind)))
+        current_statements = _cached_claims_valid(conn, p)
         if stored and tuple(stored) == (p.digest, llm.model_id) and current_statements:
             counts["reused"] += 1
             continue
@@ -240,6 +244,18 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
         counts["retried"] += len(narration.attempts) > 1
         counts["seconds"] += sum(a.reply.seconds for a in narration.attempts)
     return report(conn, counts, len(selected))
+
+
+def _cached_claims_valid(conn: sqlite3.Connection, prompt: prompts.Prompt) -> bool:
+    allowed = set(prompt.message_ids)
+    for text, raw in conn.execute(
+            "SELECT text, cited_message_ids FROM claims WHERE person_id = ? AND chat_kind = ?",
+            (prompt.person_id, prompt.chat_kind)):
+        citations = json.loads(raw)
+        if (not one_sentence(text) or not isinstance(citations, list) or not citations
+                or any(type(mid) is not int or mid not in allowed for mid in citations)):
+            return False
+    return True
 
 
 def report(conn: sqlite3.Connection, counts: Counter, selected: int) -> dict:

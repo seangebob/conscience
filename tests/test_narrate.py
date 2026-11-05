@@ -290,6 +290,38 @@ def test_the_database_refuses_a_claim_without_a_citation(selected):
         selected.execute("UPDATE claims SET cited_message_ids = '[]' WHERE position = 0")
 
 
+@pytest.mark.parametrize("raw", ['[null]', '[true]', '[false]', '["1"]', '[1.0]', '[[]]', '[{}]'])
+@pytest.mark.parametrize("operation", ["insert", "update"])
+def test_citation_elements_must_be_message_id_integers(selected, raw, operation):
+    narrate(selected, FakeLLM())
+    row = selected.execute("SELECT * FROM claims LIMIT 1").fetchone()
+    with pytest.raises(sqlite3.IntegrityError, match="claim cites"):
+        if operation == "update":
+            selected.execute("UPDATE claims SET cited_message_ids = ? WHERE id = ?", (raw, row["id"]))
+        else:
+            selected.execute(
+                "INSERT INTO claims (person_id, chat_kind, position, text, cited_message_ids, model,"
+                " prompt_version) VALUES (?, ?, 99, ?, ?, ?, ?)",
+                (row["person_id"], row["chat_kind"], row["text"], raw, row["model"], row["prompt_version"]))
+
+
+def test_older_trigger_definitions_are_replaced_and_invalid_cached_claims_rebuilt(selected):
+    narrate(selected, FakeLLM())
+    # Stand in for an older database whose UPDATE trigger allowed JSON null.
+    selected.execute("DROP TRIGGER claims_stay_cited_to_what_was_shown")
+    selected.execute("CREATE TRIGGER claims_stay_cited_to_what_was_shown BEFORE UPDATE ON claims"
+                     " BEGIN SELECT 1; END")
+    selected.execute("UPDATE claims SET cited_message_ids = '[null]' WHERE id ="
+                     " (SELECT min(id) FROM claims)")
+    assert not verify_narrate.check_citations_were_shown(selected).ok
+    again = FakeLLM()
+    report = narrate(selected, again)
+    assert report["narrated"] == 1 and report["reused"] == 1
+    assert verify_narrate.check_citations_were_shown(selected).ok
+    with pytest.raises(sqlite3.IntegrityError, match="claim cites"):
+        selected.execute("UPDATE claims SET cited_message_ids = '[null]' WHERE position = 0")
+
+
 def test_the_database_refuses_a_claim_citing_what_was_not_shown(selected):
     narrate(selected, FakeLLM())
     unshown = selected.execute("SELECT max(id) FROM messages WHERE id NOT IN"
