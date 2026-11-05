@@ -9,7 +9,7 @@ from memgraph.graph.build import build_graph
 from memgraph.resolve.contacts import load_contacts
 from memgraph.resolve.handles import resolve_handles
 from memgraph.resolve.people import build_people
-from tests.fixtures.memdb import T0, add_handle, add_lost_sent, add_message, memory_db
+from tests.fixtures.memdb import T0, add_chat, add_handle, add_lost_sent, add_message, memory_db
 
 ADA, BOB, ME = "+16135550123", "+16135550124", "+16135550199"
 
@@ -62,6 +62,38 @@ def test_a_citation_pointing_at_no_message_fails(mem):
     mem.execute("UPDATE edges SET evidence = ?", (json.dumps([999999]),))
     broken = findings(mem)["every cited message exists"]
     assert not broken.ok and not broken.advisory
+
+
+@pytest.mark.parametrize("other_is_self", [False, True])
+def test_copresence_sample_always_includes_the_quiet_participant(mem, other_is_self):
+    add_handle(mem, BOB)
+    room = add_chat(mem, [ADA, BOB])
+    for i in range(100):
+        add_message(mem, sender=ADA, chat_kind="group", chat_id=room, ts=T0 + i * 10)
+    quiet = add_message(mem, sender=None if other_is_self else BOB, from_me=int(other_is_self),
+                        chat_kind="group", chat_id=room, ts=T0 + 1)
+    built(mem)
+    raw, count = mem.execute("SELECT evidence, evidence_count FROM edges WHERE type='co_present'").fetchone()
+    cited = json.loads(raw)
+    assert quiet in cited and len(cited) <= 20 and count == 101
+    check = verify.check_copresence_evidence_covers_both_people
+    assert check(mem).ok
+    mem.execute("UPDATE edges SET evidence = ? WHERE type='co_present'",
+                (json.dumps([mid for mid in cited if mid != quiet]),))
+    assert not check(mem).ok
+
+
+def test_copresence_witnesses_must_share_the_same_room(mem):
+    add_handle(mem, BOB)
+    rooms = [add_chat(mem, [ADA, BOB]) for _ in range(2)]
+    ids = []
+    for room in rooms:
+        ids.append([add_message(mem, sender=raw, chat_kind="group", chat_id=room)
+                    for raw in (ADA, BOB)])
+    built(mem)
+    mem.execute("UPDATE edges SET evidence = ? WHERE type='co_present'",
+                (json.dumps([ids[0][0], ids[1][1]]),))
+    assert not verify.check_copresence_evidence_covers_both_people(mem).ok
 
 
 def test_a_node_whose_person_is_gone_fails(mem):

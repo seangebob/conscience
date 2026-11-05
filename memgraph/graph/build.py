@@ -102,25 +102,32 @@ def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
             posts[chat_id][self_node].append((message_id, ts))
 
     pairs: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
+    witnesses: dict[tuple[int, int], list[int]] = {}
     for by_node in posts.values():
         present = sorted(by_node)
         for i, a in enumerate(present):
             for b in present[i + 1:]:
                 pairs[(a, b)].extend(by_node[a] + by_node[b])
+                witnesses.setdefault((a, b), [by_node[a][0][0], by_node[b][0][0]])
     for (source, target), rows in pairs.items():
-        _write_edge(conn, source, target, "co_present", sorted(rows, key=lambda r: (r[1], r[0])))
+        _write_edge(conn, source, target, "co_present", sorted(rows, key=lambda r: (r[1], r[0])),
+                    witnesses=witnesses[(source, target)])
     return len(pairs)
 
 
 def _write_edge(conn: sqlite3.Connection, source: int, target: int, type_: str,
-                rows: list[tuple[int, int]]) -> None:
+                rows: list[tuple[int, int]], *, witnesses: list[int] = ()) -> None:
     ids = [message_id for message_id, _ in rows]
     stamps = [ts for _, ts in rows]
+    evidence = ids
+    if len(ids) > EVIDENCE_SAMPLE:
+        kept = set(witnesses) | set(sample(ids, EVIDENCE_SAMPLE - len(witnesses)))
+        evidence = [mid for mid in ids if mid in kept]
     conn.execute(
         "INSERT INTO edges (source_id, target_id, type, weight, first_ts, last_ts,"
         " evidence, evidence_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (source, target, type_, len(ids), min(stamps), max(stamps),
-         json.dumps(sample(ids)), len(ids)))
+         json.dumps(evidence), len(ids)))
 
 
 def _authors(conn: sqlite3.Connection, self_person: int | None) -> dict[int, int]:

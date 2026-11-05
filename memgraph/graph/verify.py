@@ -11,6 +11,7 @@ built from people who have since been rebuilt. That is enforced by the teardown
 order rather than checked here, which is the stronger place for it.
 """
 
+import json
 import sqlite3
 
 from memgraph.resolve.verify import Finding, _q
@@ -95,6 +96,28 @@ def check_undirected_edges_are_single(conn) -> Finding:
                    "no mirrored pairs" if not doubled else f"{doubled} pair(s) stored both ways")
 
 
+def check_copresence_evidence_covers_both_people(conn) -> Finding:
+    authors = {mid: (chat, person) for mid, chat, person in conn.execute("""
+        SELECT m.id, m.chat_id, CASE WHEN m.is_from_me = 1
+          THEN (SELECT id FROM persons WHERE is_self = 1) ELSE pm.person_id END
+        FROM messages m LEFT JOIN person_messages pm ON pm.message_id = m.id
+        WHERE m.chat_kind = 'group' AND m.chat_id IS NOT NULL""")}
+    people = dict(conn.execute("SELECT id, person_id FROM nodes WHERE kind = 'person'"))
+    broken = 0
+    for source, target, raw in conn.execute(
+            "SELECT source_id, target_id, evidence FROM edges WHERE type = 'co_present'"):
+        rooms = {source: set(), target: set()}
+        for mid in json.loads(raw):
+            room, author = authors.get(mid, (None, None))
+            for node in rooms:
+                if author is not None and author == people.get(node):
+                    rooms[node].add(room)
+        broken += not (rooms[source] & rooms[target])
+    return Finding("co-presence citations show both people in one room", not broken,
+                   "every pair witnessed" if not broken else f"{broken} pair(s) without both authors",
+                   "Re-run `memgraph graph`: evidence must include both participants")
+
+
 def check_gaps_are_recorded(conn) -> Finding:
     """Everyone M2 flagged must appear as a gap, or the graph reads as one-way."""
     missing = _q(conn, """SELECT count(*) FROM person_reciprocity pr
@@ -135,6 +158,7 @@ def review_isolated_people(conn) -> Finding:
 
 INVARIANTS = [check_evidence_exists, check_nodes_have_people, check_weights_match_m2,
               check_places_are_reachable, check_undirected_edges_are_single,
+              check_copresence_evidence_covers_both_people,
               check_gaps_are_recorded]
 REVIEWS = [review_thin_places, review_isolated_people]
 
