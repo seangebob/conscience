@@ -193,22 +193,47 @@ def find_person(conn: sqlite3.Connection, query: str, out) -> tuple[int | None, 
     # Matched in Python, not with SQL LIKE: SQLite's lower() only folds ASCII,
     # so "Élise" could never be found by typing "élise" — and LIKE would read
     # an underscore in the query as "any character".
-    wanted = query.casefold()
-    matches = [pid for pid, name, keys in conn.execute(
-        "SELECT p.id, p.name, group_concat(ph.key, char(31)) FROM persons p"
-        " JOIN person_handles ph ON ph.person_id = p.id"
-        " WHERE p.kind = 'person' AND p.is_self = 0 GROUP BY p.id ORDER BY p.id")
-        if wanted in (name or "").casefold()
-        or any(wanted in key.casefold() for key in keys.split("\x1f"))]
+    wanted = query.strip().casefold()
+    matches, exact = [], []
+    for pid, name, keys in conn.execute(
+            "SELECT p.id, p.name, group_concat(ph.key, char(31)) FROM persons p"
+            " JOIN person_handles ph ON ph.person_id = p.id"
+            " WHERE p.kind = 'person' AND p.is_self = 0 GROUP BY p.id ORDER BY p.id"):
+        name = " ".join((name or "").split()).casefold()
+        keys = [key.casefold() for key in keys.split("\x1f")]
+        if wanted in name or any(wanted in key for key in keys):
+            matches.append(pid)
+            # A whole name or handle beats a piece of one: a contact called
+            # "Ar" must stay findable however many names contain "ar".
+            if wanted == name or any(wanted in (key, key.partition(":")[2]) for key in keys):
+                exact.append(pid)
     if not matches:
         print(f"No one matches {query!r}.", file=out)
         return None, 0
+    if len(exact) == 1 and len(matches) > 1:
+        others = len(matches) - 1
+        print(f"Showing {_who(conn, exact[0])}, the only exact match for {query!r}"
+              f" ({others} other {'name contains' if others == 1 else 'names contain'} it).",
+              file=out)
+        return exact[0], 1
     if len(matches) > 1:
-        print(f"{len(matches)} people match {query!r} — be more specific:", file=out)
-        for pid in matches[:12]:
-            print(f"  {_who(conn, pid)}", file=out)
-        return None, len(matches)
+        # Each with a handle, since two people can share a name; the handle is
+        # what tells them apart, and typing it picks exactly one.
+        shown = exact if exact else matches
+        print(f"{len(shown)} people match {query!r}{' exactly' if exact else ''}"
+              " — be more specific, or type a phone number or email from this list:", file=out)
+        for pid in shown[:12]:
+            print(f"  {_who(conn, pid)}  ({_handles(conn, pid)})", file=out)
+        if len(shown) > 12:
+            print(f"  … and {len(shown) - 12} more", file=out)
+        return None, len(shown)
     return matches[0], 1
+
+
+def _handles(conn, person_id: int) -> str:
+    """A person's handles, scheme dropped: the things you can type to pick them."""
+    return ", ".join(key.partition(":")[2] or key for (key,) in conn.execute(
+        "SELECT key FROM person_handles WHERE person_id = ? ORDER BY key", (person_id,)))
 
 
 def show_person(conn: sqlite3.Connection, query: str, out=None) -> int:

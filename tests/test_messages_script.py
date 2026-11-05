@@ -115,3 +115,74 @@ def test_never_writes(db):
     assert db.read_bytes() == before
     with pytest.raises(sqlite3.OperationalError, match="readonly"):
         messages.open_readonly(db).execute("DELETE FROM messages")
+
+
+# --- names that are part of other names (shared find_person, every --person view) ---
+
+AR, ARTHUR, MARK, SAM1, SAM2, SAMANTHA = ("+16135550131", "+16135550132", "+16135550133",
+                                          "+16135550134", "+16135550135", "+16135550136")
+
+
+@pytest.fixture
+def crowd(tmp_path):
+    path = tmp_path / "memory.db"
+    conn = memory_db(path)
+    add_handle(conn, ME, is_self=1)
+    # "Ar " as Contacts can store it: a stray space must not cost the exact match.
+    names = {AR: "Ar ", ARTHUR: "Arthur Dent", MARK: "Mark", SAM1: "Sam", SAM2: "Sam",
+             SAMANTHA: "Samantha"}
+    for i, raw in enumerate(names):
+        add_handle(conn, raw)
+        add_message(conn, sender=raw, counterpart=raw, ts=ts("2025-03-01") + i,
+                    text=f"from {names[raw]} at {raw}")
+    resolve(conn)
+    for raw, name in names.items():
+        conn.execute("UPDATE persons SET name = ? WHERE id = (SELECT person_id FROM person_handles"
+                     " WHERE key = ?)", (name, f"tel:{raw}"))
+    conn.commit()
+    conn.close()
+    return path
+
+
+@pytest.mark.parametrize("query", ["ar", "AR", " Ar "])
+def test_a_whole_name_wins_over_names_containing_it(crowd, query):
+    code, out = run(crowd, "--person", query)
+    assert code == 0
+    assert shown(out) == [f"from Ar at {AR}"]
+    assert "only exact match" in out and "2 other names contain it" in out
+
+
+def test_one_other_name_is_counted_in_the_singular(crowd):
+    conn = sqlite3.connect(crowd)
+    conn.execute("UPDATE persons SET name = 'Bob' WHERE name = 'Mark'")
+    conn.commit()
+    conn.close()
+    _, out = run(crowd, "--person", "ar")
+    assert "(1 other name contains it)" in out
+
+
+def test_a_piece_of_a_name_still_lists_everyone_it_matches(crowd):
+    code, out = run(crowd, "--person", "a")
+    assert code == 1 and not shown(out)
+    assert "6 people match" in out
+    assert all(raw in out for raw in (AR, ARTHUR, MARK, SAM1, SAM2, SAMANTHA))
+
+
+def test_two_people_with_one_name_are_told_apart_by_handle(crowd):
+    code, out = run(crowd, "--person", "sam")
+    assert code == 1 and not shown(out)
+    assert "2 people match 'sam' exactly" in out
+    assert SAM1 in out and SAM2 in out          # the list says what to type instead
+    assert SAMANTHA not in out                  # only the exact matches are the question
+    code, out = run(crowd, "--person", SAM2)
+    assert code == 0 and shown(out) == [f"from Sam at {SAM2}"]
+
+
+def test_a_whole_handle_wins_over_longer_ones(crowd, tmp_path):
+    conn = sqlite3.connect(crowd)
+    conn.execute("UPDATE person_handles SET key = 'shortcode:12' WHERE key = ?", (f"tel:{MARK}",))
+    conn.execute("UPDATE person_handles SET key = 'shortcode:123' WHERE key = ?", (f"tel:{AR}",))
+    conn.commit()
+    conn.close()
+    _, out = run(crowd, "--person", "12")
+    assert "Showing Mark" in out
