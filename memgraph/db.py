@@ -82,8 +82,8 @@ def open_memory(path: Path = MEMORY_DB) -> sqlite3.Connection:
     memory.db holds message text from M1 onward, so it gets the same
     never-in-a-synced-folder rule as the snapshots.
     """
-    path = Path(path)
-    ensure_local(path.parent)
+    path = Path(path).expanduser().resolve()
+    ensure_local(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.row_factory = sqlite3.Row

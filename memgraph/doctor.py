@@ -72,7 +72,7 @@ def responsible_app(pid: int | None = None) -> str:
 
 
 def check_data_dir_local() -> Check:
-    where = synced_location(DATA_DIR)
+    where = synced_location(DATA_DIR) or synced_location(MEMORY_DB)
     return Check(
         "Data dir is not cloud-synced",
         where is None,

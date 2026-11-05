@@ -69,6 +69,30 @@ def test_open_memory_refuses_synced_folder(synced_dir):
     assert not target.parent.exists(), "nothing should be created before refusing"
 
 
+@pytest.mark.parametrize("existing", [False, True])
+def test_database_filename_symlink_cannot_bypass_sync_check(tmp_path, synced_dir, existing):
+    target = synced_dir / "actual.db"
+    if existing:
+        with sqlite3.connect(target) as conn:
+            conn.execute("CREATE TABLE original (x)")
+    link = tmp_path / "memory.db"
+    link.symlink_to(target)
+    before = target.read_bytes() if existing else None
+    with pytest.raises(SyncedLocationError, match="cloud-synced"):
+        open_memory(link)
+    assert (target.read_bytes() if target.exists() else None) == before
+
+
+def test_doctor_checks_the_database_symlink_target(tmp_path, synced_dir, monkeypatch):
+    from memgraph import doctor
+
+    link = tmp_path / "memory.db"
+    link.symlink_to(synced_dir / "actual.db")
+    monkeypatch.setattr(doctor, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(doctor, "MEMORY_DB", link)
+    assert not doctor.check_data_dir_local().ok
+
+
 def test_snapshot_refuses_synced_folder(tmp_path, synced_dir, chat_db):
     data = synced_dir / "data"
     result = run_snapshot(chat_db, data, tmp_path)
