@@ -149,6 +149,14 @@ def test_a_small_relationship_gives_all_it_has():
     assert len(pick(groups, {1: 1.0, 2: 1.0}, index, {1: 1, 2: 2}, k=8)) == 2
 
 
+def test_exact_repetitions_cannot_fill_another_anchor_or_fallback_slot():
+    index = StubIndex({i: np.eye(5)[i] for i in range(1, 5)})
+    chosen = pick({"earliest": [1], "latest": [2]}, {i: 1.0 for i in range(1, 5)},
+                  index, {i: i for i in range(1, 5)}, everything=[1, 2, 3, 4],
+                  text_hashes={1: "same", 2: "same", 3: "other", 4: "another"})
+    assert [w for w, _, _ in chosen] == [1, 3, 4]
+
+
 def test_when_the_moments_run_out_the_rest_of_the_relationship_fills_in():
     """A steady relationship has no changes, and its busiest weeks may be its
     first: without this, its middle would never be read."""
@@ -175,6 +183,16 @@ def test_every_relationship_with_a_shape_gets_k_windows(story):
     assert report["windows"] == 2 * K
     for raw, kind in ((ADA, "direct"), (BOB, "group")):
         assert len(picks(story, raw, kind)) == K
+
+
+def test_repetitive_history_returns_fewer_picks_and_passes_verification(story):
+    story.execute("UPDATE messages SET text = 'the same exchange' WHERE chat_kind = 'direct'")
+    build_windows(story)
+    embed_windows(story, FakeEmbedder())
+    build_selections(story, model_id=FAKE)
+    assert len(picks(story, ADA, "direct")) == 1
+    findings = verify.run_checks(story, model_id=FAKE, dim=FakeEmbedder.dim)
+    assert not [f for f in findings if not f.ok and not f.advisory]
 
 
 def test_the_fade_is_stood_for_on_its_near_side(story):

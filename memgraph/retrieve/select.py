@@ -135,7 +135,8 @@ def slot(anchor: str) -> str:
 
 def pick(groups: dict[str, list[int]], rel: dict[int, float], index: Index,
          first_ts: dict[int, int], k: int = K,
-         everything: list[int] = ()) -> list[tuple[int, str, float | None]]:
+         everything: list[int] = (), *,
+         text_hashes: dict[int, str] | None = None) -> list[tuple[int, str, float | None]]:
     """(window, slot it filled, its highest similarity to earlier picks), in order.
 
     `everything` is all of the relationship's windows: the moments are picked
@@ -148,17 +149,21 @@ def pick(groups: dict[str, list[int]], rel: dict[int, float], index: Index,
     at = {w: i for i, w in enumerate(pool)}
     closest = np.full(len(pool), -np.inf)          # max similarity to anything picked
     chosen: list[tuple[int, str, float | None]] = []
+    used_texts: set = set()
+    text_key = text_hashes if text_hashes is not None else {w: w for w in pool}
     standing: Counter = Counter()                  # picks that stand for each moment
 
+    def remaining(ids: list[int]) -> list[int]:
+        return [w for w in ids if text_key[w] not in used_texts]
+
     def best(ids: list[int]) -> int:
-        taken = {w for w, _, _ in chosen}
-        options = [w for w in ids if w not in taken]
-        return max(options, key=lambda w: (
+        return max(remaining(ids), key=lambda w: (
             LAMBDA * rel[w] - (1 - LAMBDA) * max(closest[at[w]], 0.0),
             -first_ts[w], -w))
 
     def take(w: int, why: str) -> None:
         chosen.append((w, why, None if not chosen else float(closest[at[w]])))
+        used_texts.add(text_key[w])
         np.maximum(closest, sims[at[w]], out=closest)
         standing.update({slot(a) for a, ids in groups.items() if w in ids})
 
@@ -171,22 +176,21 @@ def pick(groups: dict[str, list[int]], rel: dict[int, float], index: Index,
         for name, ids in members.items():
             if len(chosen) == k:
                 break
-            taken = {w for w, _, _ in chosen}
-            if standing[name] > turn or all(w in taken for w in ids):
+            if standing[name] > turn or not remaining(ids):
                 continue       # already stood for this turn, or nothing left
             take(best(ids), name)
             moved = True
         if not moved:
             break
         turn += 1
-    while len(chosen) < min(k, len(pool)):
+    while len(chosen) < min(k, len(pool)) and remaining(pool):
         take(best(pool), "elsewhere")
     return chosen
 
 
 def _load(conn: sqlite3.Connection):
     windows = {r[0]: r for r in conn.execute(
-        "SELECT id, chat_kind, person_id, chat_id, first_ts, words, from_me, messages"
+        "SELECT id, chat_kind, person_id, chat_id, first_ts, words, from_me, messages, text_hash"
         " FROM windows")}
     members: dict[int, list[int]] = {}
     for window_id, message_id in conn.execute(
@@ -207,7 +211,7 @@ def candidates(person_id: int, kind: str, windows, members, authored) -> list[Wi
     or the group windows its person wrote in."""
     out = []
     mine = authored.get(person_id, set())
-    for wid, (_, w_kind, w_person, _, first_ts, words, from_me, n) in windows.items():
+    for wid, (_, w_kind, w_person, _, first_ts, words, from_me, n, _) in windows.items():
         if w_kind != kind:
             continue
         ids = members.get(wid, [])
@@ -258,7 +262,8 @@ def build_selections(conn: sqlite3.Connection, *, model_id: str = model.MODEL_ID
             groups = anchors_for(cands, weeks=weeks, changes=changes, place_messages=places)
             rel = {w.id: relevance(w) for w in cands}
             first_ts = {w.id: w.first_ts for w in cands}
-            chosen = pick(groups, rel, index, first_ts, everything=[w.id for w in cands])
+            chosen = pick(groups, rel, index, first_ts, everything=[w.id for w in cands],
+                          text_hashes={w.id: windows[w.id][-1] for w in cands})
             for rank, (wid, why, closest) in enumerate(chosen):
                 anchors = [a for a, ids in groups.items() if wid in ids] or ["elsewhere"]
                 anchor_counts.update({slot(a).split(":")[0] for a in anchors})
@@ -305,7 +310,7 @@ def format_report(r: dict) -> str:
     lines = [
         f"relationships selected for {r['selected']:>6,}   of {r['eligible']:,} with a shape",
         f"windows picked             {r['windows']:>6,}   (up to {K} each;"
-        f" {r['short']:,} relationship(s) had fewer in all)",
+        f" {r['short']:,} relationship(s) had fewer distinct texts)",
         f"  with both of you in it   {r['exchanges']:>6,}",
     ]
     names = {"earliest": "earliest on record", "busiest": "busiest stretch",
