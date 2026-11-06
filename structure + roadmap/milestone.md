@@ -512,10 +512,17 @@ Built ahead of the real narration (M6.4), against stand-in models and synthetic 
 | # | Task | Deliverable | Done when |
 |---|---|---|---|
 | **M7.1** ✅ | Tier 1 | `ground/evidence.py`, `ground/checks.py`, `ground/verify.py`, `memgraph ground` (counts only) | **Done, against stand-ins.** Every kept sentence gets a check: its cosine to its cited messages, rendered exactly as the prompt showed them, and a verdict — under LOW unsupported, at HIGH or above supported, between them left for tier 2 and counted `undecided` until it answers. 3 invariants and a review, in `memgraph verify` too. 17 of 17 deliberate breakages fail a test |
-| **M7.2** | Tier 2 | `ground/judge.py`: a versioned yes/no prompt to the pinned local model, answers cached by claim | |
+| **M7.2** ✅ | Tier 2 | `ground/judge.py`: a versioned yes/no question to the pinned local model, answers cached by what was asked | **Done, against a stand-in.** Every sentence is asked, the middle band takes its answer, the ends ignore it. Only a plain yes or no is an answer; anything else leaves the sentence undecided. A re-run asks nothing; a new model, question or source text asks again, only where it changed. Without the model, `ground` still runs tier 1 and says tier 2 was not asked. 13 of 13 deliberate breakages fail a test |
 | **M7.3** | Gold labels | `ground/gold.py`, `memgraph ground --label` (owner-run: shows text) | Labels survive re-ingest; labelling is blind to the verifier's verdict |
 | **M7.4** | Calibrate + report | `ground/calibrate.py`, the report, `memgraph ground --examples` (owner-run) | Thresholds fitted on half the labels, agreement measured on the other half |
 | **M7.5** | Real run | needs M6.4 | The three boxes below |
+
+**M7.2 notes (built):**
+- **Every sentence is asked, not only the middle band.** Which tier's answer counts is a matter of thresholds, and M7.4 fits those to the owner's labels; asking everything once means a new threshold never needs a new question, and the judge's agreement with the owner can be reported on its own.
+- **Only `yes` or `no` is an answer** — case, a full stop and stray quotes forgiven, nothing more. "Yes, they planned dinner" is `unparsed`, and the sentence stays undecided: reading the first word would turn a hedge into a verdict.
+- **The question is versioned and hashed** like the narration prompt (`judge-1`), and it shows the cited messages exactly as the narrator saw them, numbers included, plus the sentence. Nothing else: not the other messages in the prompt, not the narration's other sentences.
+- **Answers are cached by what was asked** — the sentence, its sources' own ids, the text the judge read, the question's version, the model — and, like M5's embeddings, kept across `ingest` and `resolve`. Only the one-word answer is stored, never the model's words, and answers about sentences that no longer exist are removed on the next run.
+- **The judge is the narrator.** Same pinned model, so it may be lenient on its own writing. That is not hidden: the owner's labels are the check on it, and the report gives the judge's agreement with them alone, beside the two tiers together.
 
 **M7.1 notes (built):**
 - **A sentence is checked against what the narrator saw, not what is stored.** The same number, the same speaker ("you", their name, someone else's), the same 300-character cut. A test holds every cited line to the prompt's own line, for a named and an unnamed person.

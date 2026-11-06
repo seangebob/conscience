@@ -6,7 +6,10 @@ import pytest
 from memgraph.ground import checks
 from memgraph.ground import verify as verify_ground
 from memgraph.ground.checks import HIGH, LOW, ground, verdict
+from memgraph.ground import judge as judges
 from memgraph.ground.evidence import claim_key, claims
+from memgraph.narrate import llm
+from memgraph.narrate.llm import Reply
 from memgraph.narrate.generate import narrate
 from memgraph.narrate.prompt import build
 from memgraph.retrieve.select import build_selections
@@ -254,10 +257,12 @@ def test_ground_prints_counts_and_never_what_was_written(story, tmp_path, monkey
     narrate(story, FakeLLM(["You and them discussed the secretword plan. [1]"] * 4))
     story.commit()
     monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
+    monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")   # never a real model
     monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["ground"]) == 0
     out = capsys.readouterr()
     assert "sentences checked" in out.out and "every verdict follows" in out.out
+    assert "tier 2 not asked" in out.err and "brew install ollama" in out.err
     assert "secretword" not in out.out + out.err and "dinner" not in out.out + out.err
     assert main(["verify"]) in (0, 1)
     assert "Groundedness (M7):" in capsys.readouterr().out
@@ -273,3 +278,166 @@ def test_ground_before_narrate_names_the_step(story, tmp_path, monkeypatch, caps
     monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["ground"]) == 1
     assert "memgraph narrate" in capsys.readouterr().err
+
+
+def closed_port() -> int:
+    import socket
+
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return sock.getsockname()[1]
+
+
+# --- tier 2: the judge -------------------------------------------------------------------
+
+class FakeJudge:
+    """Scripted yes/no answers, by statement; records every question. Never a real model."""
+    model_id = "fake-judge@test"
+
+    def __init__(self, answers=None, default="yes"):
+        self.answers = answers or {}
+        self.default = default
+        self.asked: list[tuple[str, str, int]] = []
+
+    def generate(self, system, user, *, seed):
+        self.asked.append((system, user, seed))
+        statement = user.split("Statement: ", 1)[1].split("\n", 1)[0]
+        return Reply(self.answers.get(statement, self.default), "stop", 80, 1, 0.01)
+
+
+@pytest.mark.parametrize("reply, answer", [
+    ("yes", "yes"), ("No", "no"), (" YES. ", "yes"), ("no!", "no"), ('"yes"', "yes"),
+    ("**No**", "no"),
+    ("Yes, they planned dinner.", "unparsed"),      # an answer and a reason: not one word
+    ("maybe", "unparsed"), ("", "unparsed"), ("yes no", "unparsed"), ("nope", "unparsed"),
+])
+def test_only_a_plain_yes_or_no_is_an_answer(reply, answer):
+    assert judges.parse_answer(reply) == answer
+
+
+def test_the_question_cannot_change_without_a_new_version():
+    assert judges.wording_hash() == judges.VERSIONS[judges.JUDGE_VERSION]
+    assert len(set(judges.VERSIONS.values())) == len(judges.VERSIONS)
+
+
+def test_the_judge_is_shown_the_sentence_and_only_its_cited_messages(narrated):
+    for c in claims(narrated):
+        q = judges.question(c)
+        prompt = build(narrated, c.person_id, c.chat_kind).user.splitlines()
+        shown = [line for line in q.splitlines() if line.startswith("[")]
+        assert shown == [f"[{x.number}] {x.speaker}: {x.text}" for x in c.cited]
+        assert all(line in prompt for line in shown)
+        assert f"Statement: {c.text}" in q
+
+
+def test_the_judge_decides_the_middle_band_and_only_the_middle(narrated):
+    scripted = Scripted(narrated, {FIRST: 0.45, SECOND: 0.9})
+    fake = FakeJudge({FIRST: "no", SECOND: "no"})
+    r = ground(narrated, scripted, fake)
+    called = dict(narrated.execute(
+        "SELECT c.text || '/' || k.tier, k.verdict FROM claim_checks k JOIN claims c"
+        " USING (person_id, chat_kind, position)").fetchall())
+    assert called == {f"{FIRST}/2": "unsupported", f"{SECOND}/1": "supported"}
+    assert len(fake.asked) == 4                     # every sentence, so thresholds can move
+    assert all(seed == judges.SEED for _, _, seed in fake.asked)
+    assert (r["tier2_unsupported"], r["tier1_supported"], r["asked"]) == (2, 2, 4)
+
+
+def test_an_unparsed_answer_leaves_the_sentence_undecided(narrated):
+    r = ground(narrated, Scripted(narrated, {FIRST: 0.45, SECOND: 0.45}),
+               FakeJudge(default="Probably yes."))
+    assert r["undecided"] == 4
+    assert {j for (j,) in narrated.execute("SELECT judge FROM claim_checks")} == {"unparsed"}
+    assert "not yes or no" in checks.format_report(r)
+
+
+def test_the_run_names_the_judge_and_its_question(narrated):
+    ground(narrated, FakeEmbedder(), FakeJudge())
+    assert tuple(narrated.execute("SELECT judge_model, judge_version FROM ground_runs"
+                                  ).fetchone()) == ("fake-judge@test", judges.JUDGE_VERSION)
+
+
+def test_a_second_run_asks_the_judge_nothing(narrated):
+    ground(narrated, FakeEmbedder(), FakeJudge())
+    again = FakeJudge()
+    r = ground(narrated, FakeEmbedder(), again)
+    assert again.asked == [] and (r["asked"], r["reused"]) == (0, 4)
+    assert "asked 0 now, 4 answers reused" in checks.format_report(r)
+
+
+def test_another_model_or_question_is_asked_everything_again(narrated, monkeypatch):
+    ground(narrated, FakeEmbedder(), FakeJudge())
+
+    class Other(FakeJudge):
+        model_id = "fake-judge@other"
+
+    other = Other()
+    ground(narrated, FakeEmbedder(), other)
+    assert len(other.asked) == 4
+    monkeypatch.setattr(judges, "JUDGE_VERSION", "judge-test")
+    reworded = FakeJudge()
+    ground(narrated, FakeEmbedder(), reworded)
+    assert len(reworded.asked) == 4
+
+
+def test_a_changed_source_is_asked_about_again_and_only_there(narrated):
+    ground(narrated, FakeEmbedder(), FakeJudge())
+    narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
+                     " (SELECT message_id FROM narration_messages WHERE number = 3 LIMIT 1)")
+    again = FakeJudge()
+    ground(narrated, FakeEmbedder(), again)
+    assert [u.split("Statement: ")[1].splitlines()[0] for _, u, _ in again.asked] == [SECOND]
+
+
+def test_answers_survive_a_rebuild_and_go_when_their_sentence_does(narrated):
+    """Kept across M1/M2 like the embedding cache — but nothing about a sentence outlives it."""
+    import re
+
+    from memgraph.derived import DERIVED_OBJECTS
+
+    created = {re.match(r"\s*CREATE TABLE IF NOT EXISTS (\w+)", stmt).group(1)
+               for stmt in judges.JUDGE_SCHEMA}
+    assert created == set(judges.PERSISTENT)
+    assert not created & {name for _, name in DERIVED_OBJECTS}
+
+    ground(narrated, FakeEmbedder(), FakeJudge())
+    narrate(narrated, type("Newer", (FakeLLM,), {"model_id": "fake-llm@newer"})(
+        ["You and them made dinner plans. [1]"] * 8))
+    r = ground(narrated, FakeEmbedder(), FakeJudge())
+    assert narrated.execute("SELECT count(*) FROM judgements").fetchone()[0] == 2
+    assert r["asked"] == 2
+
+
+def test_a_tampered_answer_fails(narrated):
+    ground(narrated, FakeEmbedder(), FakeJudge())
+    narrated.execute("UPDATE claim_checks SET judge = 'no' WHERE rowid = 1")
+    assert "every judge's answer is the one it gave" in failed(narrated)
+
+
+def test_an_answer_with_no_judge_behind_it_fails(narrated):
+    ground(narrated, FakeEmbedder())
+    narrated.execute("UPDATE claim_checks SET judge = 'yes' WHERE rowid = 1")
+    assert "every judge's answer is the one it gave" in failed(narrated)
+
+
+def test_a_fresh_judged_run_passes_every_invariant(narrated):
+    ground(narrated, FakeEmbedder(), FakeJudge({FIRST: "no"}))
+    assert all(f.ok for f in verify_ground.run_checks(narrated))
+
+
+def test_ground_with_the_judge_prints_counts_only(story, tmp_path, monkeypatch, capsys):
+    import memgraph.db
+    import memgraph.retrieve.embed as embed
+    from memgraph.__main__ import main
+
+    build_selections(story, model_id=FAKE)
+    narrate(story, FakeLLM(["You and them discussed the secretword plan. [1]"] * 4))
+    story.commit()
+    monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
+    monkeypatch.setattr(llm, "Ollama", lambda: FakeJudge())
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    assert main(["ground"]) == 0
+    out = capsys.readouterr()
+    assert "tier 2: supported" in out.out and "fake-judge@test" in out.out
+    assert "every judge's answer is the one it gave: all of them" in out.out
+    assert "secretword" not in out.out + out.err and "dinner" not in out.out + out.err

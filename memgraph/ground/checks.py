@@ -11,8 +11,8 @@ the same thing. So only the ends of the scale decide on their own:
     similarity >= HIGH  supported
     in between          tier 2: a local model asked whether the messages show it
 
-Until tier 2 exists, or when the model is not installed, the middle stays
-`undecided` and is counted as such, never guessed. LOW and HIGH are
+When the local model is not installed, tier 2 is not asked and the middle
+stays `undecided` — counted as such, never guessed. LOW and HIGH are
 provisional until the owner's labels calibrate them; the report says so on
 every line that depends on them.
 """
@@ -24,6 +24,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from memgraph.ground import GROUND_OBJECTS
+from memgraph.ground import judge as judges
 from memgraph.ground.evidence import Claim, claims as load_claims
 
 # Provisional: where MiniLM's cosine tends to separate on-topic from off-topic
@@ -83,10 +84,14 @@ def similarities(found: list[Claim], embedder) -> list[float]:
     return [float(np.clip(vectors[i] @ vectors[n + i], -1.0, 1.0)) for i in range(n)]
 
 
-def ground(conn: sqlite3.Connection, embedder, *, low: float = LOW, high: float = HIGH) -> dict:
-    """Rebuild every check from the claims as they are now."""
+def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
+           high: float = HIGH, progress=None) -> dict:
+    """Rebuild every check from the claims as they are now. `judge` is the local
+    model for tier 2, or None to leave the middle band undecided."""
     found = load_claims(conn)
     scores = similarities(found, embedder)
+    asked = judges.judge_all(conn, found, judge, progress=progress) if judge else None
+    answers = asked["answers"] if asked else {}
     conn.isolation_level = None
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -96,22 +101,27 @@ def ground(conn: sqlite3.Connection, embedder, *, low: float = LOW, high: float 
             conn.execute(stmt)
         rows = []
         for claim, score in zip(found, scores):
-            called, tier = verdict(score, None, low, high)
+            answer = answers.get((claim.person_id, claim.chat_kind, claim.position))
+            called, tier = verdict(round(score, 6), answer, low, high)
             rows.append((claim.person_id, claim.chat_kind, claim.position, claim.key,
-                         round(score, 6), None, tier, called))
+                         round(score, 6), answer, tier, called))
         conn.executemany(
             "INSERT INTO claim_checks (person_id, chat_kind, position, claim_key, similarity,"
             " judge, tier, verdict) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
         conn.execute(
             "INSERT INTO ground_runs (run_at, embedder, judge_model, judge_version, low, high,"
-            " calibrated, claims) VALUES (?, ?, NULL, NULL, ?, ?, 0, ?)",
+            " calibrated, claims) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
             (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), embedder.model_id,
+             judge.model_id if judge else None, judges.JUDGE_VERSION if judge else None,
              low, high, len(rows)))
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
         raise
-    return report(conn)
+    r = report(conn)
+    if asked:
+        r.update(asked=asked["asked"], reused=asked["reused"])
+    return r
 
 
 def report(conn: sqlite3.Connection) -> dict:
@@ -151,6 +161,9 @@ def format_report(r: dict) -> str:
     if r["judge_model"]:
         lines += [f"  tier 2: supported        {r['tier2_supported']:>6,}",
                   f"  tier 2: unsupported      {r['tier2_unsupported']:>6,}"]
+        if "asked" in r:
+            lines.append(f"judge ({r['judge_model']})   asked {r['asked']:,} now,"
+                         f" {r['reused']:,} answers reused")
     if r["undecided"]:
         why = "the judge's answer was not yes or no" if r["judge_model"] else "tier 2 not asked"
         lines.append(f"  undecided                {r['undecided']:>6,}   ({why})")

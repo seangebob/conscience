@@ -9,6 +9,7 @@ of a sentence since rewritten would report on text nobody can see.
 import sqlite3
 
 from memgraph.graph.verify import report  # noqa: F401  (one printer for M3–M7)
+from memgraph.ground import judge as judges
 from memgraph.ground.checks import verdict
 from memgraph.ground.evidence import claims as load_claims
 from memgraph.resolve.verify import Finding, _q
@@ -50,6 +51,27 @@ def check_the_run_adds_up(conn) -> Finding:
                    "Re-run `uv run python -m memgraph ground`")
 
 
+def check_judge_answers_are_the_judges(conn) -> Finding:
+    """Each stored answer is the one the run's judge gave this sentence — or, if
+    the run asked no judge, there is none."""
+    model, version = conn.execute(
+        "SELECT judge_model, judge_version FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
+    stored = {(p, k, pos): j for p, k, pos, j in conn.execute(
+        "SELECT person_id, chat_kind, position, judge FROM claim_checks")}
+    if model is None:
+        wrong = sum(j is not None for j in stored.values())
+    else:
+        cached = {(r[0], r[1]): r[2] for r in conn.execute(
+            "SELECT claim_key, evidence_hash, answer FROM judgements WHERE model = ?"
+            " AND version = ?", (model, version))} if _has(conn, "judgements") else {}
+        wrong = sum(stored[where] != cached.get((c.key, judges.evidence_hash(c)))
+                    for c in load_claims(conn)
+                    if (where := (c.person_id, c.chat_kind, c.position)) in stored)
+    return Finding("every judge's answer is the one it gave", not wrong,
+                   "all of them" if not wrong else f"{wrong:,} that are not",
+                   "Re-run `uv run python -m memgraph ground`")
+
+
 def review_every_sentence_checked(conn) -> Finding:
     unchecked = _q(conn, """SELECT count(*) FROM claims c WHERE NOT EXISTS (
         SELECT 1 FROM claim_checks k WHERE k.person_id = c.person_id
@@ -61,7 +83,8 @@ def review_every_sentence_checked(conn) -> Finding:
 
 
 INVARIANTS = [check_verdicts_follow_from_their_inputs,
-              check_checks_are_of_the_sentence_as_it_reads, check_the_run_adds_up]
+              check_checks_are_of_the_sentence_as_it_reads, check_the_run_adds_up,
+              check_judge_answers_are_the_judges]
 REVIEWS = [review_every_sentence_checked]
 
 

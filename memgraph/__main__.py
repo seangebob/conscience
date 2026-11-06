@@ -299,11 +299,20 @@ def cmd_ground() -> int:
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.ground import checks
     from memgraph.ground import verify as verify_ground
+    from memgraph.narrate import llm
     from memgraph.retrieve.embed import Embedder
 
     mem = open_memory(MEMORY_DB)
     mem.execute("SELECT 1 FROM claims LIMIT 1")     # nothing to check: say which step first
-    print(checks.format_report(checks.ground(mem, Embedder())))
+    try:
+        judge = llm.Ollama()
+    except ModelUnavailable as error:
+        # Tier 1 still runs; the middle band is reported undecided, not guessed.
+        print(f"memgraph: tier 2 not asked — {error}", file=sys.stderr)
+        judge = None
+    tick = lambda i, n: print(f"  asking the judge about sentence {i} of {n}…",  # noqa: E731
+                              file=sys.stderr, flush=True)
+    print(checks.format_report(checks.ground(mem, Embedder(), judge, progress=tick)))
     print()
     return 0 if verify_ground.report(verify_ground.run_checks(mem)) else 1
 
