@@ -28,7 +28,7 @@ memory-graph/                  # code only — may live in a synced folder
 │   ├── signal/                # M4: frequency.py, changepoints.py
 │   ├── retrieve/              # M5: embed.py, index.py, select.py
 │   ├── narrate/               # M6: prompt.py, generate.py
-│   └── verify/                # M7: citations.py, report.py
+│   └── ground/                # M7: evidence.py, checks.py, judge.py, gold.py, calibrate.py
 ├── ui/                        # M8: graph + timeline
 └── tests/
 ```
@@ -502,6 +502,26 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - `verify/citations.py` — two tiers: (1) embedding similarity between sentence and each cited message; (2) a second local LLM call, `"does message X support claim Y? yes/no"`, for anything near the threshold.
 - `verify/gold.py` — **hand-label 50–100 sentences yourself as supported/unsupported.** Calibrate the auto-verifier against these before reporting anything.
 - `verify/report.py` — emits citation coverage, citation validity rate, ungrounded-claim rate, plus 3–5 real examples of caught fabrications.
+
+Built as `memgraph/ground/` rather than `verify/`: `memgraph verify` already means "check the invariants", and one word for two reports is how the wrong one gets trusted.
+
+### Tasks
+
+Built ahead of the real narration (M6.4), against stand-in models and synthetic data, so the real run is one command and an afternoon of labelling.
+
+| # | Task | Deliverable | Done when |
+|---|---|---|---|
+| **M7.1** ✅ | Tier 1 | `ground/evidence.py`, `ground/checks.py`, `ground/verify.py`, `memgraph ground` (counts only) | **Done, against stand-ins.** Every kept sentence gets a check: its cosine to its cited messages, rendered exactly as the prompt showed them, and a verdict — under LOW unsupported, at HIGH or above supported, between them left for tier 2 and counted `undecided` until it answers. 3 invariants and a review, in `memgraph verify` too. 17 of 17 deliberate breakages fail a test |
+| **M7.2** | Tier 2 | `ground/judge.py`: a versioned yes/no prompt to the pinned local model, answers cached by claim | |
+| **M7.3** | Gold labels | `ground/gold.py`, `memgraph ground --label` (owner-run: shows text) | Labels survive re-ingest; labelling is blind to the verifier's verdict |
+| **M7.4** | Calibrate + report | `ground/calibrate.py`, the report, `memgraph ground --examples` (owner-run) | Thresholds fitted on half the labels, agreement measured on the other half |
+| **M7.5** | Real run | needs M6.4 | The three boxes below |
+
+**M7.1 notes (built):**
+- **A sentence is checked against what the narrator saw, not what is stored.** The same number, the same speaker ("you", their name, someone else's), the same 300-character cut. A test holds every cited line to the prompt's own line, for a named and an unnamed person.
+- **A claim's key is the sentence and the source's own ids for what it cites** — never message ids, which every `ingest` hands out afresh. The owner's labels (M7.3) attach to that key, so they survive a rebuild; a test renumbers every message and the keys do not move.
+- **Only the ends of the scale decide alone.** Close in meaning is necessary for support, not sufficient: "you grew close" and "you drifted apart" are about the same thing. So high similarity can call a sentence supported only above HIGH, and the band between goes to the judge. LOW and HIGH (0.30, 0.60) are provisional, and the report says so on every line that depends on them, until the owner's labels replace them.
+- **A check goes with its sentence.** `claim_checks` holds a foreign key into `claims` with `ON DELETE CASCADE`: when `narrate` asks again and replaces a relationship's sentences, their checks go too, and `verify` reports the new ones as not yet checked rather than wearing the old verdicts. `resolve` and `ingest` drop the layer whole, like every layer above M2.
 
 **Done when**
 - [ ] Auto-verifier agrees with your hand labels **≥85%** of the time. Report that agreement number alongside the results — an uncalibrated verifier measures nothing.

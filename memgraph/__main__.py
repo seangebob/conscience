@@ -4,7 +4,7 @@ Usage:
   uv run python -m memgraph doctor [--open-settings]
   uv run python -m memgraph ingest                 # M1: snapshot -> memory.db (prints counts only)
   uv run python -m memgraph resolve                # M2: handles -> people (counts only)
-  uv run python -m memgraph verify                 # M2.8: check the resolution (counts only)
+  uv run python -m memgraph verify                 # check every layer's invariants (counts only)
   uv run python -m memgraph graph                  # M3: build the graph (counts only)
   uv run python -m memgraph places [-n 20]         # extracted places: shows text, run it yourself
   uv run python -m memgraph shape                  # M4: how each relationship changed (counts only)
@@ -14,6 +14,7 @@ Usage:
   uv run python -m memgraph retrieve --person NAME # the windows picked for one person: shows message text
   uv run python -m memgraph narrate                # M6: cited narration by a local model (counts only)
   uv run python -m memgraph narrate --person NAME  # what it wrote about one person, with its sources
+  uv run python -m memgraph ground                 # M7: check each sentence against its sources (counts only)
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -45,6 +46,8 @@ NEXT_STEP = {
                 " produce. Embeddings are kept, so the rebuild is quick.",
     "narrate": "No narrations yet. Run `uv run python -m memgraph narrate` — it needs the local"
                " model, and `resolve` and `ingest` clear what it wrote.",
+    "ground": "No sentences checked yet. Run `uv run python -m memgraph ground` —"
+              " `resolve` and `ingest` clear the checks, and `narrate` replaces what they checked.",
 }
 
 
@@ -54,9 +57,11 @@ REQUIRES = {"ingest": (), "resolve": ("ingest",), "graph": ("ingest", "resolve")
             "shape": ("ingest", "resolve"),
             # Windows need only M2; picking from them reads M3's places and M4's changes.
             "retrieve": ("ingest", "resolve", "graph", "shape"),
-            "narrate": ("ingest", "resolve", "graph", "shape", "retrieve")}
+            "narrate": ("ingest", "resolve", "graph", "shape", "retrieve"),
+            "ground": ("ingest", "resolve", "graph", "shape", "retrieve", "narrate")}
 BUILDS = {"ingest": "messages", "resolve": "persons", "graph": "nodes", "shape": "shapes",
-          "retrieve": "windows", "narrate": "narrations"}
+          "retrieve": "windows", "narrate": "narrations",
+          "ground": "claim_checks"}
 
 
 def first_missing(step: str) -> str:
@@ -91,6 +96,7 @@ def missing_step(error: str) -> str | None:
     import re
 
     from memgraph.graph import ALL_OBJECTS as GRAPH
+    from memgraph.ground import GROUND_OBJECTS
     from memgraph.narrate import NARRATE_OBJECTS
     from memgraph.resolve import M2_OBJECTS
     from memgraph.retrieve import RETRIEVE_OBJECTS
@@ -100,6 +106,8 @@ def missing_step(error: str) -> str | None:
     if not found:
         return None   # a missing column: an older schema, left to the caller
     table = found.group(1)
+    if table in {name for _, name in GROUND_OBJECTS}:
+        return "ground"
     if table in {name for _, name in NARRATE_OBJECTS}:
         return "narrate"
     if table in {name for _, name in RETRIEVE_OBJECTS}:
@@ -175,6 +183,7 @@ def cmd_resolve(region: str | None) -> int:
 def cmd_verify() -> int:
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.graph import verify as verify_graph
+    from memgraph.ground import verify as verify_ground
     from memgraph.narrate import verify as verify_narrate
     from memgraph.resolve.verify import coverage, report, run_checks
     from memgraph.retrieve import verify as verify_retrieve
@@ -190,7 +199,9 @@ def cmd_verify() -> int:
     retrieve_ok = verify_retrieve.report(verify_retrieve.run_checks(mem))
     print("\nNarration (M6):")
     narrate_ok = verify_narrate.report(verify_narrate.run_checks(mem))
-    return 0 if people_ok and graph_ok and shapes_ok and retrieve_ok and narrate_ok else 1
+    print("\nGroundedness (M7):")
+    ground_ok = verify_ground.report(verify_ground.run_checks(mem))
+    return 0 if all((people_ok, graph_ok, shapes_ok, retrieve_ok, narrate_ok, ground_ok)) else 1
 
 
 def cmd_graph(extract: bool) -> int:
@@ -281,6 +292,20 @@ def cmd_narrate(person: str | None = None) -> int:
     print(generate.format_report(generate.narrate(mem, model, progress=tick)))
     print()
     return 0 if verify_narrate.report(verify_narrate.run_checks(mem)) else 1
+
+
+def cmd_ground() -> int:
+    """Check every kept sentence against the messages it cites. Counts only."""
+    from memgraph.db import MEMORY_DB, open_memory
+    from memgraph.ground import checks
+    from memgraph.ground import verify as verify_ground
+    from memgraph.retrieve.embed import Embedder
+
+    mem = open_memory(MEMORY_DB)
+    mem.execute("SELECT 1 FROM claims LIMIT 1")     # nothing to check: say which step first
+    print(checks.format_report(checks.ground(mem, Embedder())))
+    print()
+    return 0 if verify_ground.report(verify_ground.run_checks(mem)) else 1
 
 
 def cmd_places(n: int, rejected: bool) -> int:
@@ -399,7 +424,7 @@ def main(argv=None) -> int:
     r.add_argument("--region", default=None,
                    help="ISO country for phone numbers written in local form "
                         "(default: the region most handles carry)")
-    sub.add_parser("verify", help="M2.8: check people resolution (counts only)")
+    sub.add_parser("verify", help="check every layer's invariants, M2 to M7 (counts only)")
     gr = sub.add_parser("graph", help="M3: build people, places and evidence-bearing edges")
     gr.add_argument("--no-places", action="store_true",
                     help="skip the slow place extraction and keep the existing one")
@@ -416,6 +441,7 @@ def main(argv=None) -> int:
     nr.add_argument("--person", metavar="NAME",
                     help="what the model wrote about one person, each sentence with its sources"
                          " (shows message text)")
+    sub.add_parser("ground", help="M7: check each narrated sentence against its sources (counts only)")
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
@@ -449,6 +475,8 @@ def main(argv=None) -> int:
             return cmd_retrieve(args.person)
         if args.command == "narrate":
             return cmd_narrate(args.person)
+        if args.command == "ground":
+            return cmd_ground()
         if args.command == "places":
             return cmd_places(args.n, args.rejected)
         if args.command == "suggestions":

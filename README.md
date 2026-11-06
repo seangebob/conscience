@@ -98,6 +98,11 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```sh
    uv run python -m memgraph narrate --person NAME
    ```
+   Then check each sentence against the messages it cites (M7, counts only):
+   ```sh
+   uv run python -m memgraph ground
+   ```
+   Every sentence gets a similarity to its sources and a verdict: clearly unsupported, clearly supported, or in between — which a second, yes/no question to the local model will decide. Until your own labels calibrate the thresholds, the report marks every rate as provisional.
 10. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check

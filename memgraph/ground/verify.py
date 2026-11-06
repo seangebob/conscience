@@ -1,0 +1,76 @@
+"""M7: check the checks. Counts only.
+
+A verdict is only worth reporting if it is the verdict its own inputs give:
+the similarity stored beside it, the judge's answer, and the thresholds of the
+run that made it. And it must be about the sentence as it now reads — a check
+of a sentence since rewritten would report on text nobody can see.
+"""
+
+import sqlite3
+
+from memgraph.graph.verify import report  # noqa: F401  (one printer for M3–M7)
+from memgraph.ground.checks import verdict
+from memgraph.ground.evidence import claims as load_claims
+from memgraph.resolve.verify import Finding, _q
+
+
+def _has(conn, name: str) -> bool:
+    return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (name,)).fetchone())
+
+
+def check_verdicts_follow_from_their_inputs(conn) -> Finding:
+    low, high = conn.execute(
+        "SELECT low, high FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
+    wrong = sum(verdict(s, j, low, high) != (v, t) for s, j, t, v in conn.execute(
+        "SELECT similarity, judge, tier, verdict FROM claim_checks"))
+    return Finding("every verdict follows from its similarity, judge and thresholds", not wrong,
+                   "all of them" if not wrong else f"{wrong:,} that do not",
+                   "Re-run `uv run python -m memgraph ground`")
+
+
+def check_checks_are_of_the_sentence_as_it_reads(conn) -> Finding:
+    now = {(c.person_id, c.chat_kind, c.position): c.key for c in load_claims(conn)}
+    stale = sum(now.get((p, k, pos)) != key for p, k, pos, key in conn.execute(
+        "SELECT person_id, chat_kind, position, claim_key FROM claim_checks"))
+    return Finding("every check is of the sentence and sources as they now are", not stale,
+                   "all of them" if not stale else f"{stale:,} of a sentence since changed",
+                   "Re-run `uv run python -m memgraph ground`")
+
+
+def check_the_run_adds_up(conn) -> Finding:
+    stored = _q(conn, "SELECT claims FROM ground_runs ORDER BY rowid DESC LIMIT 1")
+    runs = _q(conn, "SELECT count(*) FROM ground_runs")
+    rows = _q(conn, "SELECT count(*) FROM claim_checks")
+    # Rows can only fall below the run's count: `narrate` replacing claims takes
+    # their checks with them. More rows than the run made cannot happen honestly.
+    ok = runs == 1 and rows <= stored
+    return Finding("one run recorded, and no check it did not make", ok,
+                   f"{rows:,} checks from a run of {stored:,}" if ok else
+                   f"{runs:,} runs recorded, {rows:,} checks against {stored:,} made",
+                   "Re-run `uv run python -m memgraph ground`")
+
+
+def review_every_sentence_checked(conn) -> Finding:
+    unchecked = _q(conn, """SELECT count(*) FROM claims c WHERE NOT EXISTS (
+        SELECT 1 FROM claim_checks k WHERE k.person_id = c.person_id
+          AND k.chat_kind = c.chat_kind AND k.position = c.position)""")
+    return Finding("every sentence kept has been checked", not unchecked,
+                   "all of them" if not unchecked else f"{unchecked:,} not yet",
+                   "`narrate` wrote since the last check: run `uv run python -m memgraph ground`",
+                   advisory=True)
+
+
+INVARIANTS = [check_verdicts_follow_from_their_inputs,
+              check_checks_are_of_the_sentence_as_it_reads, check_the_run_adds_up]
+REVIEWS = [review_every_sentence_checked]
+
+
+def run_checks(conn: sqlite3.Connection) -> list[Finding]:
+    if not _has(conn, "claims"):
+        return [Finding("sentences checked", False, "nothing to check yet",
+                        "Run `memgraph narrate` (needs the local model), then `memgraph ground`",
+                        advisory=True)]
+    if not _has(conn, "claim_checks"):
+        return [Finding("sentences checked", False, "not yet",
+                        "Run `uv run python -m memgraph ground`", advisory=True)]
+    return [check(conn) for check in INVARIANTS + REVIEWS]
