@@ -630,3 +630,257 @@ def test_each_label_is_saved_the_moment_it_is_given(narrated):
     import io
     gold.session(narrated, read=read, out=io.StringIO())
     assert seen == [0, 1, 2]
+
+
+# --- M7.4: calibration and the number -------------------------------------------------------
+
+from memgraph.ground import calibrate  # noqa: E402
+from memgraph.ground.calibrate import Labelled, fit, held_out, wilson  # noqa: E402
+
+
+def keys(n, side):
+    """n claim keys that fall on the given side of the split."""
+    out, i = [], 0
+    while len(out) < n:
+        k = f"key-{i}"
+        if held_out(k) == side:
+            out.append(k)
+        i += 1
+    return out
+
+
+def rows_for(side, n, make):
+    return [make(k, i) for i, k in enumerate(keys(n, side))]
+
+
+def test_the_split_is_fixed_by_the_key_and_about_half():
+    sample = [f"k{i}" for i in range(2000)]
+    assert [held_out(k) for k in sample] == [held_out(k) for k in sample]
+    assert 900 < sum(map(held_out, sample)) < 1100
+
+
+def test_the_interval_is_wilsons():
+    assert wilson(8, 10) == pytest.approx((0.4902, 0.9433), abs=1e-4)
+    assert wilson(0, 10) == pytest.approx((0.0, 0.2775), abs=1e-4)
+    assert wilson(10, 10)[1] == 1.0 and wilson(0, 0) == (0.0, 1.0)
+
+
+def separable(k, i):
+    """Low similarity unsupported, high supported, the middle told apart by a correct judge."""
+    band = i % 3
+    sim = (0.1, 0.45, 0.8)[band] + (i % 7) / 100
+    label = "unsupported" if band == 0 or (band == 1 and i % 2) else "supported"
+    return Labelled(k, sim, "no" if label == "unsupported" else "yes", label)
+
+
+def test_a_verifier_that_can_be_right_is_fitted_to_be_right():
+    rows = rows_for(False, 30, separable) + rows_for(True, 30, separable)
+    f = fit(rows)
+    assert (f.fitted_on, f.tested_on) == (30, 30)
+    assert f.agreement == 1.0 and f.meets_bar
+    assert f.judge_alone == 1.0
+
+
+def test_with_equal_scores_the_judge_gets_the_widest_band():
+    rows = rows_for(False, 20, separable) + rows_for(True, 20, separable)
+    f = fit(rows)
+    assert (f.low, f.high) == (calibrate.NEVER_BELOW, calibrate.NEVER_ABOVE)
+
+
+def test_the_fit_never_sees_the_held_out_half():
+    """Held-out labels that contradict everything cannot move the thresholds."""
+    def wrong_judge(k, i):          # the judge is wrong; only similarity can be right
+        r = separable(k, i)
+        return Labelled(k, r.similarity, "yes" if r.judge == "no" else "no", r.label)
+
+    tune = rows_for(False, 30, wrong_judge)
+    calm = fit(tune + rows_for(True, 30, wrong_judge))
+    flipped = fit(tune + rows_for(True, 30, lambda k, i: Labelled(
+        k, wrong_judge(k, i).similarity, wrong_judge(k, i).judge,
+        "supported" if wrong_judge(k, i).label == "unsupported" else "unsupported")))
+    assert (calm.low, calm.high) == (flipped.low, flipped.high)
+    assert calm.agreement > flipped.agreement
+
+
+def test_agreement_is_scored_on_the_held_out_half_only():
+    tune = rows_for(False, 20, separable)
+    test = rows_for(True, 20, lambda k, i: Labelled(k, 0.9, "yes", "unsupported" if i < 5
+                                                    else "supported"))
+    f = fit(tune + test)
+    assert f.agreement == calibrate.agreement(test, f.low, f.high) == 0.75
+    assert f.interval == wilson(15, 20)
+
+
+def test_undecided_counts_as_a_disagreement():
+    rows = rows_for(False, 10, lambda k, i: Labelled(k, 0.45, "unparsed", "supported")) + \
+        rows_for(True, 10, lambda k, i: Labelled(k, 0.45, "unparsed", "supported"))
+    f = fit(rows)
+    assert f.judge_alone is not None and f.judge_alone == 0.0
+
+
+def test_without_a_judge_there_is_no_judge_alone_and_similarity_does_the_work():
+    def no_judge(k, i):
+        r = separable(k, i)
+        return Labelled(k, r.similarity, None, r.label)
+    f = fit(rows_for(False, 30, no_judge) + rows_for(True, 30, no_judge))
+    assert f.judge_alone is None
+    assert f.similarity_alone == f.agreement
+
+
+def test_an_empty_half_cannot_be_fitted():
+    assert fit(rows_for(False, 10, separable)) is None
+
+
+# --- end to end ------------------------------------------------------------------------
+
+SIX = "\n".join(f"You and them talked about topic number {n} together. [{n}]" for n in range(1, 7))
+
+
+@pytest.fixture
+def many(story, monkeypatch):
+    """Twelve sentences, every one labelled, and a minimum low enough to fit them."""
+    build_selections(story, model_id=FAKE)
+    narrate(story, FakeLLM([SIX] * 4))
+    found = claims(story)
+    assert len(found) == 12 and {held_out(c.key) for c in found} == {True, False}
+    monkeypatch.setattr(gold, "MINIMUM", 10)
+    supported = {c.key for c in found if c.position % 2 == 0}
+    label(story, ["y" if c.key in supported else "n" for c in gold.order(found)])
+    return story
+
+
+def judged_right(conn):
+    keep = {c.text for c in claims(conn) if c.position % 2 == 0}
+    return FakeJudge({t: "yes" for t in keep}, default="no")
+
+
+def test_enough_labels_calibrate_the_run_and_its_verdicts(many):
+    r = ground(many, FakeEmbedder(), judged_right(many))
+    assert r["calibrated"]
+    run = many.execute("SELECT low, high, fitted_on, tested_on, agreement FROM ground_runs"
+                       ).fetchone()
+    assert run[2] + run[3] == 12 and run[4] == 1.0
+    assert not failed(many)
+    called = {(p, pos): v for p, pos, v in many.execute(
+        "SELECT person_id, position, verdict FROM claim_checks")}
+    assert all(v == ("supported" if pos % 2 == 0 else "unsupported")
+               for (_, pos), v in called.items())
+
+
+def test_the_report_gives_the_number_with_its_method(many):
+    text = checks.format_report(ground(many, FakeEmbedder(), judged_right(many)))
+    assert "PROVISIONAL" not in text
+    assert "UNGROUNDED: 6 of 12 sentences (50%) are not shown by the messages they cite" in text
+    assert "agreement with you" in text and "100%" in text and "meets the 85% bar" in text
+    assert "which it never saw" in text and "judge alone 100%" in text
+    assert "BELOW the 100 the milestone asks for" in text
+    assert "were refused for an uncited or unshown source" not in text or "0 (0%)" in text
+
+
+def test_m6s_refusals_are_counted_before_any_check(many):
+    narrate(many, type("Newer", (FakeLLM,), {"model_id": "fake-llm@newer"})(
+        [SIX + "\nYou grew close."] * 8))
+    text = checks.format_report(ground(many, FakeEmbedder(), judged_right(many)))
+    # Every attempt has an uncited line, so each narration is asked 3 times: 2 x 3 x 7
+    # lines, one refused in each — all attempts count, not only the one kept.
+    assert "the narrator wrote 42 lines; 6 (14%) were refused" in text
+
+
+def test_a_verifier_below_the_bar_says_so(many):
+    text = checks.format_report(ground(many, FakeEmbedder(), FakeJudge(default="yes")))
+    assert "BELOW the 85% bar" in text
+
+
+def test_too_few_labels_leave_it_provisional(many, monkeypatch):
+    monkeypatch.setattr(gold, "MINIMUM", 13)
+    r = ground(many, FakeEmbedder(), judged_right(many))
+    assert not r["calibrated"] and r["fit"] is None
+    assert many.execute("SELECT agreement FROM ground_runs").fetchone()[0] is None
+
+
+def test_labelling_after_the_run_asks_for_another(many):
+    ground(many, FakeEmbedder(), judged_right(many))
+    review = lambda: {f.name: f for f in verify_ground.run_checks(many)}[  # noqa: E731
+        "the thresholds are the ones your labels give now"]
+    assert review().ok
+    many.execute("UPDATE gold_labels SET label = 'supported'")
+    assert not review().ok and review().advisory
+
+
+def test_examples_show_the_catches_and_the_misses(many):
+    import io
+
+    from memgraph.ground.display import show_examples
+
+    ground(many, FakeEmbedder(), FakeJudge(default="yes"))
+    out = io.StringIO()
+    show_examples(many, 3, out)
+    text = out.getvalue()
+    assert "unsupported by the messages they cite" in text
+    assert "Where the verifier and your labels disagree" in text
+    assert "you said not shown, it said supported" in text
+    assert "a label it was scored on" in text or "a label it was fitted to" in text
+    assert "    [1] " in text or "      [1] " in text
+
+
+def test_examples_before_ground_say_what_to_run(narrated):
+    import io
+
+    from memgraph.ground.display import show_examples
+
+    narrated.execute("CREATE TABLE claim_checks (person_id, chat_kind, position, similarity,"
+                     " judge, tier, verdict)")
+    out = io.StringIO()
+    show_examples(narrated, 3, out)
+    assert "Run `uv run python -m memgraph ground` first" in out.getvalue()
+
+
+def test_the_calibrated_report_prints_no_text(many, tmp_path, monkeypatch, capsys):
+    import memgraph.db
+    import memgraph.retrieve.embed as embed
+    from memgraph.__main__ import main
+
+    many.commit()
+    monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
+    judge = judged_right(many)
+    monkeypatch.setattr(llm, "Ollama", lambda: judge)
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    assert main(["ground"]) == 0
+    out = capsys.readouterr()
+    assert "UNGROUNDED" in out.out and "topic number" not in out.out + out.err
+    assert main(["ground", "--examples", "-n", "2"]) == 0
+    assert "topic number" in capsys.readouterr().out          # the owner's view does show it
+
+
+def test_one_key_in_two_narrations_is_one_label_to_fit(narrated):
+    from memgraph.ground.checks import labelled
+
+    found = claims(narrated)
+    twin = found[0].__class__(found[1].person_id, "group", 9, found[0].text, found[0].key,
+                              found[0].cited)
+    rows = labelled([found[0], twin], [0.4, 0.4], {}, {found[0].key: "supported"})
+    assert len(rows) == 1
+
+
+def test_the_ungrounded_count_adds_both_tiers():
+    r = {"claims": 10, "narrations": 2, "quantiles": [0.1, 0.5, 0.9], "tier1_supported": 4,
+         "tier1_unsupported": 3, "tier2_supported": 1, "tier2_unsupported": 2, "undecided": 0,
+         "low": 0.3, "high": 0.6, "calibrated": True, "judge_model": "j",
+         "gold": {"labelled": 60, "supported": 40, "unsupported": 20, "waiting": 0},
+         "m6": {"lines": 0, "refused": 0},
+         "fit": {"fitted_on": 30, "tested_on": 30, "agreement": 0.9, "agreement_low": 0.75,
+                 "agreement_high": 0.97, "judge_alone": 0.8, "similarity_alone": 0.7}}
+    text = checks.format_report(r)
+    assert "UNGROUNDED: 5 of 10 sentences (50%)" in text
+    assert "(95% interval 75%–97%)" in text and "similarity alone            70%" in text
+
+
+def test_undecided_sentences_are_not_shown_as_caught(narrated):
+    import io
+
+    from memgraph.ground.display import show_examples
+
+    ground(narrated, Scripted(narrated, {FIRST: 0.45, SECOND: 0.45}), FakeJudge(default="hm"))
+    out = io.StringIO()
+    show_examples(narrated, 3, out)
+    assert "unsupported by the messages they cite: 0 of 4" in out.getvalue()

@@ -1,0 +1,101 @@
+"""M7.4: fit the verifier to the owner's labels, and measure it on labels it never saw.
+
+The two thresholds decide which tier speaks for a sentence. They are fitted
+to half of the owner's labels — the *fitting* half — and the verifier's
+agreement with the owner is then measured on the other half only. Fitting and
+scoring on the same labels would report how well the thresholds memorised
+them; the held-out half is the honest number, and it comes with its interval,
+because at fifty labels a few answers either way move it several points.
+
+Which half a label falls in is fixed by its claim's key, not chosen: a label
+cannot be moved to the side that flatters the result, and adding labels later
+never reshuffles the ones already split.
+
+The fit maximises agreement on the fitting half. A sentence the verifier
+leaves undecided counts as a disagreement — leaving the hard ones out would
+inflate the number. Among equally good thresholds the widest middle band
+wins, so the judge decides wherever similarity alone does no better: only the
+judge can see a claim that inverts its sources.
+
+Beside the combined verifier, the same held-out labels score each tier alone,
+so the report shows what each contributes — and whether the judge, which is
+also the narrator, is any better than similarity at all.
+"""
+
+import hashlib
+import math
+from dataclasses import dataclass
+
+from memgraph.ground.checks import verdict
+
+BAR = 0.85                      # the milestone's: agreement with the owner, held out
+NEVER_BELOW, NEVER_ABOVE = -1.0, 1.0001     # thresholds that switch a tier off
+
+
+@dataclass(frozen=True)
+class Labelled:
+    key: str
+    similarity: float
+    judge: str | None
+    label: str                  # the owner's: supported / unsupported
+
+
+@dataclass(frozen=True)
+class Fit:
+    low: float
+    high: float
+    fitted_on: int
+    tested_on: int
+    agreement: float            # held out
+    interval: tuple[float, float]
+    judge_alone: float | None   # held out; None when no judge was asked
+    similarity_alone: float     # held out, its single cut fitted on the fitting half
+
+    @property
+    def meets_bar(self) -> bool:
+        return self.agreement >= BAR
+
+
+def held_out(key: str) -> bool:
+    """Fixed by the key, half and half: True for the labels the fit never sees."""
+    return int(hashlib.sha256(f"fold\x00{key}".encode()).hexdigest()[:8], 16) % 2 == 1
+
+
+def agreement(rows: list[Labelled], low: float, high: float) -> float:
+    if not rows:
+        return 0.0
+    return sum(verdict(r.similarity, r.judge, low, high)[0] == r.label for r in rows) / len(rows)
+
+
+def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
+    """95% interval for a proportion, sound at small n and near 0 or 1."""
+    if n == 0:
+        return (0.0, 1.0)
+    p = k / n
+    centre = (p + z * z / (2 * n)) / (1 + z * z / n)
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / (1 + z * z / n)
+    return (max(0.0, centre - half), min(1.0, centre + half))
+
+
+def fit(rows: list[Labelled]) -> Fit | None:
+    """Thresholds fitted on one half, scored on the other. None if either half is empty."""
+    tune = [r for r in rows if not held_out(r.key)]
+    test = [r for r in rows if held_out(r.key)]
+    if not tune or not test:
+        return None
+    cuts = sorted({NEVER_BELOW, NEVER_ABOVE, *(r.similarity for r in tune)})
+    best = None
+    for i, low in enumerate(cuts):
+        for high in cuts[i:]:
+            score = agreement(tune, low, high)
+            # Ties: the wider band (more for the judge), then lower thresholds, for determinism.
+            rank = (score, high - low, -low)
+            if best is None or rank > best[0]:
+                best = (rank, low, high)
+    _, low, high = best
+    single = max(cuts, key=lambda t: (agreement(tune, t, t), -t))
+    asked = any(r.judge is not None for r in rows)    # asked, even if never a plain yes/no
+    k = sum(verdict(r.similarity, r.judge, low, high)[0] == r.label for r in test)
+    return Fit(low, high, len(tune), len(test), k / len(test), wilson(k, len(test)),
+               agreement(test, NEVER_BELOW, NEVER_ABOVE) if asked else None,
+               agreement(test, single, single))

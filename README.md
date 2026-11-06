@@ -108,7 +108,12 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```sh
    uv run python -m memgraph ground --label
    ```
-   For each sentence it shows the messages it cites and asks one question: *do these messages show it?* Answer from the messages alone, not from what you remember. You never see what the verifier decided, every answer is saved as you give it, and your labels survive every rebuild. Until your own labels calibrate the thresholds, the report marks every rate as provisional.
+   For each sentence it shows the messages it cites and asks one question: *do these messages show it?* Answer from the messages alone, not from what you remember. You never see what the verifier decided, every answer is saved as you give it, and your labels survive every rebuild.
+
+   With 50 or more labels, `ground` fits its thresholds to half of them and measures its agreement with you on the other half, which it never saw — then reports the **ungrounded rate**: the share of sentences not shown by the messages they cite. To read what it caught, and where it disagrees with you (shows text):
+   ```sh
+   uv run python -m memgraph ground --examples
+   ``` Until your own labels calibrate the thresholds, the report marks every rate as provisional.
 10. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check

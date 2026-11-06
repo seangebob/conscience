@@ -16,6 +16,7 @@ Usage:
   uv run python -m memgraph narrate --person NAME  # what it wrote about one person, with its sources
   uv run python -m memgraph ground                 # M7: check each sentence against its sources (counts only)
   uv run python -m memgraph ground --label         # label sentences yourself: shows message text
+  uv run python -m memgraph ground --examples      # what it caught, and its misses: shows text
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -295,7 +296,7 @@ def cmd_narrate(person: str | None = None) -> int:
     return 0 if verify_narrate.report(verify_narrate.run_checks(mem)) else 1
 
 
-def cmd_ground(label: bool = False) -> int:
+def cmd_ground(label: bool = False, examples: bool = False, n: int = 5) -> int:
     """Check every kept sentence against the messages it cites. Counts only —
     unless labelling, which shows sentences and messages to their owner."""
     from memgraph.db import MEMORY_DB, open_memory
@@ -308,6 +309,12 @@ def cmd_ground(label: bool = False) -> int:
     mem.execute("SELECT 1 FROM claims LIMIT 1")     # nothing to check: say which step first
     if label:
         gold.session(mem)                          # needs no model, and asks none
+        return 0
+    if examples:
+        from memgraph.ground import display
+
+        mem.execute("SELECT 1 FROM claim_checks LIMIT 1")
+        display.show_examples(mem, n)
         return 0
     try:
         judge = llm.Ollama()
@@ -458,6 +465,9 @@ def main(argv=None) -> int:
     gd = sub.add_parser("ground", help="M7: check each narrated sentence against its sources (counts only)")
     gd.add_argument("--label", action="store_true",
                     help="label sentences yourself, blind to the verifier (shows message text)")
+    gd.add_argument("--examples", action="store_true",
+                    help="what the verifier caught, and where it disagrees with you (shows text)")
+    gd.add_argument("-n", type=int, default=5)
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
@@ -492,7 +502,7 @@ def main(argv=None) -> int:
         if args.command == "narrate":
             return cmd_narrate(args.person)
         if args.command == "ground":
-            return cmd_ground(args.label)
+            return cmd_ground(args.label, args.examples, args.n)
         if args.command == "places":
             return cmd_places(args.n, args.rejected)
         if args.command == "suggestions":

@@ -61,7 +61,16 @@ SCHEMA = [
         high          REAL NOT NULL,
         calibrated    INTEGER NOT NULL CHECK (calibrated IN (0, 1)),
         claims        INTEGER NOT NULL,
-        CHECK (low <= high)
+        -- Set when calibrated: the fit's halves and what it scored on the held-out one.
+        fitted_on        INTEGER,
+        tested_on        INTEGER,
+        agreement        REAL,
+        agreement_low    REAL,
+        agreement_high   REAL,
+        judge_alone      REAL,
+        similarity_alone REAL,
+        CHECK (low <= high),
+        CHECK (calibrated = (agreement IS NOT NULL))
     )""",
 ]
 
@@ -84,14 +93,34 @@ def similarities(found: list[Claim], embedder) -> list[float]:
     return [float(np.clip(vectors[i] @ vectors[n + i], -1.0, 1.0)) for i in range(n)]
 
 
+def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict):
+    """The current sentences the owner labelled, once per key, with what the verifier read."""
+    from memgraph.ground.calibrate import Labelled
+
+    rows = {}
+    for claim, score in zip(found, scores):
+        if claim.key in have and claim.key not in rows:
+            rows[claim.key] = Labelled(claim.key, round(score, 6),
+                                       answers.get((claim.person_id, claim.chat_kind,
+                                                    claim.position)), have[claim.key])
+    return list(rows.values())
+
+
 def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
            high: float = HIGH, progress=None) -> dict:
     """Rebuild every check from the claims as they are now. `judge` is the local
-    model for tier 2, or None to leave the middle band undecided."""
+    model for tier 2, or None to leave the middle band undecided. With enough of
+    the owner's labels, the thresholds are fitted to them and `low`/`high` unused."""
+    from memgraph.ground import calibrate
+
     found = load_claims(conn)
     scores = similarities(found, embedder)
     asked = judges.judge_all(conn, found, judge, progress=progress) if judge else None
     answers = asked["answers"] if asked else {}
+    rows_labelled = labelled(found, scores, answers, gold.labels(conn))
+    fitted = calibrate.fit(rows_labelled) if len(rows_labelled) >= gold.MINIMUM else None
+    if fitted:
+        low, high = fitted.low, fitted.high
     conn.isolation_level = None
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -108,12 +137,17 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
         conn.executemany(
             "INSERT INTO claim_checks (person_id, chat_kind, position, claim_key, similarity,"
             " judge, tier, verdict) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
+        f = fitted
         conn.execute(
             "INSERT INTO ground_runs (run_at, embedder, judge_model, judge_version, low, high,"
-            " calibrated, claims) VALUES (?, ?, ?, ?, ?, ?, 0, ?)",
+            " calibrated, claims, fitted_on, tested_on, agreement, agreement_low,"
+            " agreement_high, judge_alone, similarity_alone)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), embedder.model_id,
              judge.model_id if judge else None, judges.JUDGE_VERSION if judge else None,
-             low, high, len(rows)))
+             low, high, int(f is not None), len(rows),
+             *((f.fitted_on, f.tested_on, f.agreement, *f.interval, f.judge_alone,
+                f.similarity_alone) if f else (None,) * 7)))
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
@@ -125,8 +159,9 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
 
 
 def report(conn: sqlite3.Connection) -> dict:
-    run = conn.execute("SELECT embedder, judge_model, low, high, calibrated FROM ground_runs"
-                       " ORDER BY rowid DESC LIMIT 1").fetchone()
+    run = conn.execute("SELECT embedder, judge_model, low, high, calibrated, fitted_on,"
+                       " tested_on, agreement, agreement_low, agreement_high, judge_alone,"
+                       " similarity_alone FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
     by = Counter({(t, v): n for t, v, n in conn.execute(
         "SELECT tier, verdict, count(*) FROM claim_checks GROUP BY 1, 2")})
     scores = [s for (s,) in conn.execute("SELECT similarity FROM claim_checks ORDER BY 1")]
@@ -136,6 +171,10 @@ def report(conn: sqlite3.Connection) -> dict:
             "SELECT count(DISTINCT person_id || '/' || chat_kind) FROM claim_checks").fetchone()[0],
         "embedder": run[0], "judge_model": run[1], "low": run[2], "high": run[3],
         "calibrated": bool(run[4]),
+        "fit": dict(zip(("fitted_on", "tested_on", "agreement", "agreement_low",
+                         "agreement_high", "judge_alone", "similarity_alone"), run[5:]))
+               if run[4] else None,
+        "m6": _m6(conn),
         "quantiles": [float(np.quantile(scores, q)) for q in (0.1, 0.5, 0.9)] if scores else [],
         "tier1_supported": by[(1, "supported")],
         "tier1_unsupported": by[(1, "unsupported")],
@@ -144,6 +183,22 @@ def report(conn: sqlite3.Connection) -> dict:
         "undecided": by[(2, "undecided")],
         "gold": gold.counts(conn),
     }
+
+
+def _m6(conn) -> dict:
+    """What happened before any check: the lines the narrator wrote that M6 refused."""
+    lines = conn.execute(
+        "SELECT coalesce(sum(accepted + rejected), 0) FROM narration_attempts").fetchone()[0]
+    refused = conn.execute(
+        "SELECT count(*) FROM claim_rejections WHERE reason IN ('uncited', 'unknown_citation',"
+        " 'malformed')").fetchone()[0]
+    headings = conn.execute(
+        "SELECT count(*) FROM claim_rejections WHERE reason = 'preamble'").fetchone()[0]
+    return {"lines": lines - headings, "refused": refused}
+
+
+def pct(x: float) -> str:
+    return f"{100 * x:.0f}%"
 
 
 def format_report(r: dict) -> str:
@@ -176,4 +231,35 @@ def format_report(r: dict) -> str:
     if not r["calibrated"]:
         lines.append("\nThe thresholds are provisional, not fitted to your labels: no rate above"
                      " is a measurement yet.")
+        return "\n".join(lines)
+
+    f = r["fit"]
+    unsupported = r["tier1_unsupported"] + r["tier2_unsupported"]
+    m6 = r["m6"]
+    from memgraph.ground.calibrate import BAR as bar   # here, not above: it imports this module
+    lines += [
+        "",
+        f"thresholds fitted to your labels: under {r['low']:.2f} unsupported,"
+        f" {r['high']:.2f} or more supported, the judge between",
+        f"  fitted on {f['fitted_on']:,} of your labels; scored on the other {f['tested_on']:,},"
+        " which it never saw",
+        f"agreement with you          {pct(f['agreement']):>5}   (95% interval"
+        f" {pct(f['agreement_low'])}–{pct(f['agreement_high'])})   "
+        + ("meets" if f["agreement"] >= bar else "BELOW") + f" the {pct(bar)} bar",
+        "  similarity alone          " + f"{pct(f['similarity_alone']):>5}"
+        + ("" if f["judge_alone"] is None else
+           f"   judge alone {pct(f['judge_alone'])}   (on the same held-out labels)"),
+        "",
+        f"UNGROUNDED: {unsupported:,} of {r['claims']:,} sentences ({pct(unsupported / r['claims'])})"
+        " are not shown by the messages they cite"
+        + (f"; {r['undecided']:,} undecided" if r["undecided"] else ""),
+        f"  sentences scored          {r['claims']:>5,}   "
+        + ("meets" if r["claims"] >= 100 else "BELOW") + " the 100 the milestone asks for",
+    ]
+    if m6["lines"]:
+        lines.append(
+            f"  before any check, the narrator wrote {m6['lines']:,} lines; {m6['refused']:,}"
+            f" ({pct(m6['refused'] / m6['lines'])}) were refused for an uncited or unshown source")
+    lines.append("  every sentence kept cites only messages its prompt showed (M6: enforced,"
+                 " not measured)")
     return "\n".join(lines)

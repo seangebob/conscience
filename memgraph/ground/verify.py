@@ -82,6 +82,32 @@ def review_every_sentence_checked(conn) -> Finding:
                    advisory=True)
 
 
+def review_calibration_current(conn) -> Finding:
+    """The fit is the one today's labels give. Labelling after `ground` is normal,
+    so a mismatch is a nudge to re-run, not a fault."""
+    from memgraph.ground import calibrate, gold
+    from memgraph.ground.checks import labelled
+
+    run = conn.execute("SELECT calibrated, low, high, agreement FROM ground_runs"
+                       " ORDER BY rowid DESC LIMIT 1").fetchone()
+    found = load_claims(conn)
+    stored = {(p, k, pos): (s, j) for p, k, pos, s, j in conn.execute(
+        "SELECT person_id, chat_kind, position, similarity, judge FROM claim_checks")}
+    found = [c for c in found if (c.person_id, c.chat_kind, c.position) in stored]
+    at = [stored[(c.person_id, c.chat_kind, c.position)] for c in found]
+    rows = labelled(found, [s for s, _ in at],
+                    {(c.person_id, c.chat_kind, c.position): j for c, (_, j) in zip(found, at)},
+                    gold.labels(conn))
+    fit = calibrate.fit(rows) if len(rows) >= gold.MINIMUM else None
+    now = (1, fit.low, fit.high, fit.agreement) if fit else (0,)
+    ok = tuple(run[:4] if fit else run[:1]) == now
+    return Finding("the thresholds are the ones your labels give now", ok,
+                   ("fitted to your labels" if fit else "not fitted: too few labels yet")
+                   if ok else "your labels changed since the last run",
+                   "Re-run `uv run python -m memgraph ground` to fit and score again",
+                   advisory=True)
+
+
 def review_enough_labels(conn) -> Finding:
     from memgraph.ground import gold
 
@@ -95,7 +121,7 @@ def review_enough_labels(conn) -> Finding:
 INVARIANTS = [check_verdicts_follow_from_their_inputs,
               check_checks_are_of_the_sentence_as_it_reads, check_the_run_adds_up,
               check_judge_answers_are_the_judges]
-REVIEWS = [review_every_sentence_checked, review_enough_labels]
+REVIEWS = [review_every_sentence_checked, review_enough_labels, review_calibration_current]
 
 
 def run_checks(conn: sqlite3.Connection) -> list[Finding]:
