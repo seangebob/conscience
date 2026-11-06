@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 import numpy as np
 
 from memgraph.ground import GROUND_OBJECTS
-from memgraph.ground import judge as judges
+from memgraph.ground import gold, judge as judges
 from memgraph.ground.evidence import Claim, claims as load_claims
 
 # Provisional: where MiniLM's cosine tends to separate on-topic from off-topic
@@ -142,6 +142,7 @@ def report(conn: sqlite3.Connection) -> dict:
         "tier2_supported": by[(2, "supported")],
         "tier2_unsupported": by[(2, "unsupported")],
         "undecided": by[(2, "undecided")],
+        "gold": gold.counts(conn),
     }
 
 
@@ -167,6 +168,11 @@ def format_report(r: dict) -> str:
     if r["undecided"]:
         why = "the judge's answer was not yes or no" if r["judge_model"] else "tier 2 not asked"
         lines.append(f"  undecided                {r['undecided']:>6,}   ({why})")
+    g = r["gold"]
+    lines.append(f"your labels                {g['labelled']:>6,}   ({g['supported']:,} shown by their"
+                 f" messages, {g['unsupported']:,} not)"
+                 + (f"; {gold.MINIMUM} needed to calibrate: `memgraph ground --label`"
+                    if g["labelled"] < gold.MINIMUM else ""))
     if not r["calibrated"]:
         lines.append("\nThe thresholds are provisional, not fitted to your labels: no rate above"
                      " is a measurement yet.")

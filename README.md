@@ -102,7 +102,13 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```sh
    uv run python -m memgraph ground
    ```
-   Every sentence gets a similarity to its sources and a verdict: clearly unsupported, clearly supported, or in between — which a second, yes/no question to the same local model decides ("do these messages show this is true?"). Its answers are cached, so a re-run asks nothing; without the model, the middle is reported as undecided rather than guessed. Until your own labels calibrate the thresholds, the report marks every rate as provisional.
+   Every sentence gets a similarity to its sources and a verdict: clearly unsupported, clearly supported, or in between — which a second, yes/no question to the same local model decides ("do these messages show this is true?"). Its answers are cached, so a re-run asks nothing; without the model, the middle is reported as undecided rather than guessed.
+
+   No rate means anything until the verifier is checked against you. Label at least 50 sentences yourself (this shows message text, so run it in your own terminal):
+   ```sh
+   uv run python -m memgraph ground --label
+   ```
+   For each sentence it shows the messages it cites and asks one question: *do these messages show it?* Answer from the messages alone, not from what you remember. You never see what the verifier decided, every answer is saved as you give it, and your labels survive every rebuild. Until your own labels calibrate the thresholds, the report marks every rate as provisional.
 10. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check

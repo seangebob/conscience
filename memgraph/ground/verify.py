@@ -82,10 +82,20 @@ def review_every_sentence_checked(conn) -> Finding:
                    advisory=True)
 
 
+def review_enough_labels(conn) -> Finding:
+    from memgraph.ground import gold
+
+    have = gold.counts(conn)["labelled"]
+    return Finding("enough of your labels to calibrate the verifier", have >= gold.MINIMUM,
+                   f"{have:,} of the {gold.MINIMUM} needed",
+                   "Label sentences yourself (shows text): `uv run python -m memgraph ground --label`",
+                   advisory=True)
+
+
 INVARIANTS = [check_verdicts_follow_from_their_inputs,
               check_checks_are_of_the_sentence_as_it_reads, check_the_run_adds_up,
               check_judge_answers_are_the_judges]
-REVIEWS = [review_every_sentence_checked]
+REVIEWS = [review_every_sentence_checked, review_enough_labels]
 
 
 def run_checks(conn: sqlite3.Connection) -> list[Finding]:

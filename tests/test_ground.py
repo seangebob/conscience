@@ -1,5 +1,7 @@
 """M7: each kept sentence checked against the messages it cites."""
 
+import json
+
 import numpy as np
 import pytest
 
@@ -206,9 +208,15 @@ def failed(conn):
     return {f.name for f in verify_ground.run_checks(conn) if not f.ok and not f.advisory}
 
 
+def unlabelled_only(conn):
+    """Nothing open but the review asking for the owner's labels."""
+    return {f.name for f in verify_ground.run_checks(conn) if not f.ok} == {
+        "enough of your labels to calibrate the verifier"}
+
+
 def test_a_fresh_check_passes_every_invariant(narrated):
     ground(narrated, FakeEmbedder())
-    assert all(f.ok for f in verify_ground.run_checks(narrated))
+    assert not failed(narrated) and unlabelled_only(narrated)
 
 
 def test_a_verdict_its_inputs_do_not_give_fails(narrated):
@@ -422,7 +430,7 @@ def test_an_answer_with_no_judge_behind_it_fails(narrated):
 
 def test_a_fresh_judged_run_passes_every_invariant(narrated):
     ground(narrated, FakeEmbedder(), FakeJudge({FIRST: "no"}))
-    assert all(f.ok for f in verify_ground.run_checks(narrated))
+    assert not failed(narrated) and unlabelled_only(narrated)
 
 
 def test_ground_with_the_judge_prints_counts_only(story, tmp_path, monkeypatch, capsys):
@@ -441,3 +449,184 @@ def test_ground_with_the_judge_prints_counts_only(story, tmp_path, monkeypatch, 
     assert "tier 2: supported" in out.out and "fake-judge@test" in out.out
     assert "every judge's answer is the one it gave: all of them" in out.out
     assert "secretword" not in out.out + out.err and "dinner" not in out.out + out.err
+
+
+# --- M7.3: the owner's labels ---------------------------------------------------------------
+
+from memgraph.ground import gold  # noqa: E402
+
+
+def label(conn, answers, **kw):
+    import io
+
+    out = io.StringIO()
+    feed = iter(answers)
+
+    def read(prompt):
+        out.write(prompt)
+        try:
+            return next(feed)
+        except StopIteration:
+            raise EOFError from None
+
+    added = gold.session(conn, read=read, out=out, **kw)
+    return added, out.getvalue()
+
+
+def stored(conn):
+    keys = {c.key: c.text for c in claims(conn)}
+    return sorted((keys[k], v) for k, v in conn.execute("SELECT claim_key, label FROM gold_labels"))
+
+
+def test_yes_and_no_are_stored_skip_is_not_and_quit_keeps_everything(narrated):
+    order = [c.text for c in gold.order(claims(narrated))]
+    added, out = label(narrated, ["y", "s", "n", "q"])
+    assert added == 2
+    assert stored(narrated) == sorted([(order[0], "supported"), (order[2], "unsupported")])
+    assert "2 labelled now; 2 of 4 sentences labelled in all." in out
+    assert "M7 needs 50" in out
+
+
+def test_the_session_asks_the_verifiers_question_and_shows_what_the_judge_saw(narrated):
+    _, out = label(narrated, ["q"])
+    first = gold.order(claims(narrated))[0]
+    assert "do the messages under it show" in out and 'is a "no"' in out
+    assert f"  {first.text}" in out
+    for c in first.cited:
+        assert f"    [{c.number}] {c.speaker}: {c.text}" in out
+
+
+def test_labelling_is_blind_to_the_verifier(narrated):
+    ground(narrated, Scripted(narrated, {FIRST: 0.45, SECOND: 0.9}), FakeJudge({FIRST: "no"}))
+    _, out = label(narrated, ["s", "s", "s", "s"])
+    for hint in ("supported", "similarity", "0.45", "0.9", "judge", "tier"):
+        assert hint not in out.lower()
+
+
+def test_a_second_session_picks_up_where_the_first_stopped(narrated):
+    label(narrated, ["y", "q"])
+    added, out = label(narrated, ["n", "n", "n"])
+    assert added == 3 and len(stored(narrated)) == 4
+    assert "— 2 of 4 —" in out
+    assert label(narrated, [])[1].startswith("Every one of the 4 sentences is labelled.")
+
+
+def test_undo_takes_back_the_last_label_and_asks_it_again(narrated):
+    order = [c.text for c in gold.order(claims(narrated))]
+    added, out = label(narrated, ["y", "y", "u", "n", "q"])
+    assert "(last label undone)" in out
+    assert stored(narrated) == sorted([(order[0], "supported"), (order[1], "unsupported")])
+    assert added == 2
+
+
+def test_undo_with_nothing_this_session_changes_nothing(narrated):
+    label(narrated, ["y", "q"])
+    _, out = label(narrated, ["u", "q"])
+    assert "(nothing to undo this session)" in out and len(stored(narrated)) == 1
+
+
+def test_anything_else_is_asked_again(narrated):
+    added, out = label(narrated, ["yes please", "maybe", "Y", "q"])
+    assert out.count("Type y, n, s, u or q.") == 2 and added == 1
+
+
+def test_running_out_of_input_saves_what_was_given(narrated):
+    added, _ = label(narrated, ["n"])
+    assert added == 1 and len(stored(narrated)) == 1
+
+
+def test_a_limit_stops_the_session(narrated):
+    added, _ = label(narrated, ["y"] * 4, limit=2)
+    assert added == 2
+
+
+def test_one_sentence_and_its_sources_in_two_narrations_is_asked_once(narrated):
+    first = claims(narrated)[0]
+    narrated.execute("PRAGMA foreign_keys = OFF")
+    narrated.execute("UPDATE claims SET text = ?, cited_message_ids = ? WHERE person_id = ?"
+                     " AND position = 1", (first.text, json.dumps(
+                         json.loads(narrated.execute(
+                             "SELECT cited_message_ids FROM claims WHERE person_id = ? AND"
+                             " position = 0", (first.person_id,)).fetchone()[0])),
+                         first.person_id))
+    keys = [c.key for c in claims(narrated)]
+    assert len(set(keys)) == 3
+    added, _ = label(narrated, ["y"] * 4)
+    assert added == 3
+
+
+def test_labels_survive_every_rebuild_and_wait_for_their_sentence(narrated):
+    import re
+
+    from memgraph.derived import DERIVED_OBJECTS
+
+    created = {re.match(r"\s*CREATE TABLE IF NOT EXISTS (\w+)", stmt).group(1)
+               for stmt in gold.GOLD_SCHEMA}
+    assert created == set(gold.PERSISTENT)
+    assert not created & {name for _, name in DERIVED_OBJECTS}
+
+    label(narrated, ["y", "y", "n", "n"])
+    narrate(narrated, type("Newer", (FakeLLM,), {"model_id": "fake-llm@newer"})(
+        ["You and them made dinner plans. [1]"] * 8))
+    assert gold.counts(narrated) == {"labelled": 0, "supported": 0, "unsupported": 0, "waiting": 4}
+    narrate(narrated, FakeLLM())                    # the same words from the same messages
+    assert gold.counts(narrated)["labelled"] == 4
+
+
+def test_the_report_counts_labels_and_says_how_many_are_needed(narrated):
+    label(narrated, ["y", "n", "n", "q"])
+    text = checks.format_report(ground(narrated, FakeEmbedder()))
+    assert "your labels" in text and "(1 shown by their messages, 2 not)" in text
+    assert "50 needed to calibrate: `memgraph ground --label`" in text
+    review = {f.name: f for f in verify_ground.run_checks(narrated)}[
+        "enough of your labels to calibrate the verifier"]
+    assert review.advisory and not review.ok and "3 of the 50" in review.detail
+
+
+def test_with_nothing_narrated_there_is_nothing_to_label(story):
+    build_selections(story, model_id=FAKE)
+    narrate(story, FakeLLM(["You grew close."] * 6))
+    assert label(story, ["y"])[1].startswith("No sentences to label")
+
+
+def test_label_command_needs_no_model_and_asks_none(narrated, tmp_path, monkeypatch, capsys):
+    import builtins
+
+    import memgraph.db
+    from memgraph.__main__ import main
+
+    narrated.commit()
+    monkeypatch.setattr(llm, "Ollama", lambda: pytest.fail("labelling must not reach a model"))
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    replies = iter(["y", "q"])
+    monkeypatch.setattr(builtins, "input", lambda prompt="": next(replies))
+    assert main(["ground", "--label"]) == 0
+    assert "1 labelled now" in capsys.readouterr().out
+
+
+def test_the_order_is_a_fixed_shuffle_whatever_order_the_sentences_come_in(narrated):
+    found = claims(narrated)
+    first = [c.key for c in gold.order(found)]
+    assert [c.key for c in gold.order(list(reversed(found)))] == first
+    assert [c.key for c in gold.order(found[1:] + found[:1])] == first
+
+
+def test_each_label_is_saved_the_moment_it_is_given(narrated):
+    """Seen from another connection mid-session: a crash after an answer loses nothing."""
+    import sqlite3
+
+    narrated.isolation_level = ""                 # as a fresh connection opens
+    path = narrated.execute("PRAGMA database_list").fetchone()[2]
+    seen = []
+
+    def read(prompt):
+        other = sqlite3.connect(path)
+        seen.append(other.execute(
+            "SELECT count(*) FROM sqlite_master WHERE name = 'gold_labels'").fetchone()[0]
+            and other.execute("SELECT count(*) FROM gold_labels").fetchone()[0])
+        other.close()
+        return "y" if len(seen) < 3 else "q"
+
+    import io
+    gold.session(narrated, read=read, out=io.StringIO())
+    assert seen == [0, 1, 2]
