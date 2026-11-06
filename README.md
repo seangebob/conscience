@@ -110,7 +110,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    A template: fill in the block at the top of [`scripts/messages.py`](scripts/messages.py) or pass options (`--chat direct|group`, `--who them|me`, `--limit N --newest`). Read-only, and **shows message text** — run it in your own terminal.
 9. Run the tests: `uv run pytest`
 
-Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M4 are done: all 20 of the owner's top 20 relationship shapes match what they remember. M5 (local retrieval) is built; its last check is yours: whether the windows picked for 3 relationships are ones you'd have picked yourself (`memgraph retrieve --person NAME`). M6 (cited narration) is built and tested against a stand-in model; its real run waits on installing the local model.
+Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is built and tested against a stand-in model; its real run waits on installing the local model.
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 

@@ -46,13 +46,13 @@ Each milestone writes into `memory.db` and reads only from the milestone before 
 | M2 ✅ | Entity resolution | `person` table, handles merged | M1 | Yes |
 | M3 ✅ | Graph schema | Nodes + evidence-bearing edges | M2 | Yes |
 | M4 ✅ | Frequency shape | Per-relationship time series + changepoints | M2 | **Yes — first real "wow"** |
-| M5 | Retrieval | Local embeddings + top-k selection | M2 | No |
+| M5 ✅ | Retrieval | Local embeddings + top-k selection | M2 | No |
 | M6 | Narration | Cited sentences from local LLM | M5 | Yes |
 | M7 | Verification | Groundedness rate — **the deliverable** | M6 | **Yes — the headline number** |
 | M8 | Visualization | Force graph + timeline scrubber | M3, M4, M7 | Yes |
 | M9 | Proof & packaging | Offline recording, README, repro | M7 | — |
 
-M0–M4 done as of 2026-09-24. Two owner-run checks stay open, neither blocking: M1's timestamps against the Messages app (`memgraph spot-check`), and M2's confirmation that each of the top 20 is one human with nobody merged wrongly (`memgraph people`) — the structure behind that one is verified, and the M4 check touched the same people without finding a wrong one.
+M0–M4 done as of 2026-09-24; M5 done 2026-11-06. **Every owner-run check through M5 is closed (2026-11-06)**, on data refreshed that day with the 2026-11-05 audit fixes in: M1's timestamps against the Messages app, M2's top 20 each one human, M4's top-20 shapes still matching after six more weeks, and M5.4's picks for 3 relationships. M6 is built; its real run (M6.4) waits on the local model.
 
 ```mermaid
 graph LR
@@ -126,7 +126,7 @@ Measured before M1, as aggregates only. These correct the original plan:
 
 ## M1 — Ingestion
 
-> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 281 repository tests passing. Refactored behind a source interface (schema v4): only `sources/imessage.py` knows about Apple; the measured real-data numbers are unchanged. Follow-up hardening covers multi-chat attribution, marker-decoder strictness, retry-consistent manifest timestamps, source-specific regions, full M2 invalidation, spot-check sampling, and CLI errors. One box left: the timestamp spot-check, which shows message text and so is yours to run: `uv run python -m memgraph spot-check`.
+> **Status (2026-09-19):** built and run on real data — 18,371 messages, **99.78% text coverage**, 281 repository tests passing. Refactored behind a source interface (schema v4): only `sources/imessage.py` knows about Apple; the measured real-data numbers are unchanged. Follow-up hardening covers multi-chat attribution, marker-decoder strictness, retry-consistent manifest timestamps, source-specific regions, full M2 invalidation, spot-check sampling, and CLI errors. The timestamp spot-check, the last box, was owner-confirmed 2026-11-06.
 
 **Goal:** every message in `chat.db` becomes a row with real text and a real timestamp.
 
@@ -139,7 +139,7 @@ Measured before M1, as aggregates only. These correct the original plan:
 
 **Done when**
 - [x] **≥98% of non-attachment, non-tapback rows have non-empty text.** 99.78% of 17,186. Misses tracked in `ingest_misses`: 37 `no_text` (26 empty rows with nothing to decode, 4 Digital Touch sketches, 7 others), 142 `unknown_recipient`.
-- [ ] Timestamps spot-check correctly against the Messages app for 10 random messages across different years. *(Owner-run: `uv run python -m memgraph spot-check`.)*
+- [x] Timestamps spot-check correctly against the Messages app for 10 random messages across different years. **Owner-confirmed 2026-11-06** (`memgraph spot-check`).
 - [x] Group chats resolve to all participants, not just the last sender — including 5 people who posted and later left (`chat_members.is_current = 0`).
 - [x] Every message row is tagged `direct` or `group`, so M4 can separate the two. 6,439 direct / 11,932 group.
 - [x] `text_source` records whether text came from `text` or `attributedBody`: 17,103 column, 245 blob.
@@ -206,7 +206,7 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - Nothing merged automatically: all 263 raw handles produced distinct keys, confirming Apple had already canonicalized them.
 
 **Done when**
-- [~] Hand-verify your **top 20 contacts by volume**: each has exactly one `person_id`, and no two people are merged. **Structure verified 2026-09-20:** all 20 hold exactly one handle, so none is a merge; no person carries handles from two Contacts cards, and no card is split across two people. 13 are named, 7 anonymous. *The remaining half — whether each person is the human you think — is yours: `uv run python -m memgraph people`.*
+- [x] Hand-verify your **top 20 contacts by volume**: each has exactly one `person_id`, and no two people are merged. **Structure verified 2026-09-20:** all 20 hold exactly one handle, so none is a merge; no person carries handles from two Contacts cards, and no card is split across two people. 13 are named, 7 anonymous. **Identity owner-confirmed 2026-11-06** (`memgraph people`): each is the human expected.
 - [x] A report prints: handles matched, handles anonymous, people with ≥2 handles. 45 named / 184 anonymous / 0 with more than one handle. The third number is the one that catches a wrong merge: a bad merge shows up as one person where there were two, and nothing else in the report moves.
 - [x] Re-running with a changed `overrides.toml` rebuilds identities without re-ingesting. Proven by test: M1's six tables are compared against their state before the first resolve, and a merge, a separate and a plain re-run all leave them untouched.
 - [x] No email handle is merged onto a phone handle without recorded evidence and confirmation. Exactly one person mixes the two: **you**, from the handles the source itself flags as yours. 7 suggestions are stored and none is applied.
@@ -413,7 +413,7 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 | **M5.1** ✅ | The model | `retrieve/model.py` (pin), `retrieve/wordpiece.py`, `retrieve/embed.py`, `scripts/fetch_model.py`, an advisory `doctor` check | **Done.** Pinned by revision and sha256, fetched once, verified on every load. Reproduces sentence-transformers to 5.6e-6 on 12 reference sentences and token for token on 30 tokenizer edge cases. **~470 windows/s** on this Mac's CPU |
 | **M5.2** ✅ | Windows + cache | `retrieve/windows.py`, the embedding cache, `memgraph retrieve` (counts + runtime) | **Done.** 17,153 messages → 2,077 conversations → **4,550 windows**, 4,313 distinct texts. **Full pass: 6.1 s on CPU** (710 windows/s), logged in `embedding_runs`. **Re-run: 0 embedded, 0.5 s.** Every one of the 25 eligible relationships has windows |
 | **M5.3** ✅ | Selection | `retrieve/index.py`, `retrieve/select.py`, `retrieve/verify.py`, run by `retrieve` and `verify` | **Done.** 25 of 25 relationships, 8 windows each. Every pick labelled with the moment it stands for — earliest 64, busiest 67, a change 74, most recent 51, a place 24 — and **all 284 labels verified** against the source. Picks average **0.16** similarity to each other, against 0.23 for the wordiest windows. 7 invariants hold on real data |
-| **M5.4** | Owner check | `retrieve/display.py` — `memgraph retrieve --person NAME` (owner-run: shows text) | **Built; your judgement is what is left.** For 3 relationships, are the windows ones you'd have picked yourself? Each is shown whole, oldest first, with the moment it stands for ("last before it went quiet, Mar 2025"). Runs cleanly for all 21 people with a selection, checked without reading any of it |
+| **M5.4** ✅ | Owner check | `retrieve/display.py` — `memgraph retrieve --person NAME` (owner-run: shows text) | **Done: owner-confirmed 2026-11-06** on refreshed data. For 3 relationships, are the windows ones you'd have picked yourself? Each is shown whole, oldest first, with the moment it stands for ("last before it went quiet, Mar 2025"). Runs cleanly for all 21 people with a selection, checked without reading any of it |
 
 **M5.1 notes (built):**
 - **ONNX Runtime, not PyTorch.** The same network and the same weights, run by a ~15 MB inference library; the plan's model needed a training framework several hundred MB larger to do less. The reference output comes from real sentence-transformers, run once in a throwaway environment on made-up sentences (`tests/fixtures/make_minilm_reference.py`); the fixture it wrote is what the test suite holds this code to.
@@ -440,7 +440,7 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 **Done when**
 - [x] Full embed pass over your corpus completes on CPU and the runtime is recorded. **6.1 s for 4,313 windows** (2026-09-24), in `embedding_runs` with every later run.
 - [x] Re-running after adding messages only embeds the new ones. A re-run embeds 0; tests show new messages re-embed only the (at most two) windows they change, plus any new conversation — and that a re-ingest, which renumbers every message, re-embeds nothing.
-- [ ] For 3 relationships, the selected windows are ones you'd have picked yourself.
+- [x] For 3 relationships, the selected windows are ones you'd have picked yourself. **Owner-confirmed 2026-11-06.**
 
 **Gotchas**
 - Lone texts ("lol", "ok") embed to noise. Windowing is what makes retrieval work here.
