@@ -124,6 +124,12 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python scripts/messages.py --person NAME --from 2025-03-01 --to 2025-03-31 --grep dinner
    ```
    A template: fill in the block at the top of [`scripts/messages.py`](scripts/messages.py) or pass options (`--chat direct|group`, `--who them|me`, `--limit N --newest`). Read-only, and **shows message text** — run it in your own terminal.
+12. Read unread messages without opening them:
+   ```sh
+   ./scripts/unread.sh                 # takes a fresh snapshot first
+   ./scripts/unread.sh --no-snapshot   # from the last snapshot
+   ```
+   Every unread message this Mac has received, oldest first, senders named where `memory.db` knows them. It reads the snapshot copy only, so nothing is marked read and no read receipt is sent. **Shows message text** — run it in your own terminal.
 9. Run the tests: `uv run pytest`
 
 Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is built and tested against a stand-in model; its real run waits on installing the local model.
