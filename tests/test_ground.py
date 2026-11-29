@@ -1392,6 +1392,19 @@ def test_the_results_table_reads_counts_only(narrated):
         assert c.text not in text
 
 
+def test_trial_balanced_accuracy_is_untested_with_one_kind_of_label(narrated):
+    for answers in (["y", "y", "y", "y"], ["n", "n", "n", "n"]):
+        gold.ensure(narrated)
+        narrated.execute("DELETE FROM gold_labels")
+        label(narrated, answers)
+        line = trial.format_results(trial.run(narrated, ByWording(), ["fair"])).splitlines()[1]
+        assert line.split()[1] == "untested" and "%" not in line
+    narrated.execute("DELETE FROM gold_labels")
+    label(narrated, ["y", "n", "y", "n"])
+    line = trial.format_results(trial.run(narrated, ByWording(), ["fair"])).splitlines()[1]
+    assert line.split()[1] == "50%"
+
+
 def test_the_trial_script_prints_counts_and_needs_labels(narrated, capsys):
     import importlib.util
     import io

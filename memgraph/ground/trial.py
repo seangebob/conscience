@@ -102,7 +102,9 @@ def format_results(results: dict) -> str:
     for name, r in results.items():
         ck, cn = r["caught"]
         fk, fn = r["false_alarms"]
-        lines.append(f"{name:<9} {pct(r['balanced']):>8}   {f'{ck} of {cn}':<22} {f'{fk} of {fn}':<23}"
+        # With one kind of label it is only agreement on that kind, not balanced.
+        both = pct(r["balanced"]) if cn and fn else "untested"
+        lines.append(f"{name:<9} {both:>8}   {f'{ck} of {cn}':<22} {f'{fk} of {fn}':<23}"
                      f" {r['unparsed']:>8}  {r['asked']:,} now, {r['seconds']:.0f}s")
     lines += ["", "balanced: the mean of its agreement with your yes and with your no; 50% is a"
               " coin flip.", "A good judge says no to most of your no, and to few of your yes."]
