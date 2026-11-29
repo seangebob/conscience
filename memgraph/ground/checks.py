@@ -275,7 +275,9 @@ def format_report(r: dict) -> str:
         f"thresholds fitted to your labels: under {r['low']:.2f} unsupported,"
         f" {r['high']:.2f} or more supported, the judge between",
         f"  fitted on {f['fitted_on']:,} of your labels; scored on the other {f['tested_on']:,},"
-        " which it never saw",
+        " which it never saw"
+        + ("" if r["gold"]["unsupported"] else
+           "\n  arbitrary: none of your labels says \"not shown\", so there is nothing to tell apart"),
         f"agreement with you          {pct(f['agreement']):>5}   (95% interval"
         f" {pct(f['agreement_low'])}–{pct(f['agreement_high'])})",
         f"  calling everything supported would score {pct(f['baseline'])}"
@@ -284,8 +286,12 @@ def format_report(r: dict) -> str:
         + (f" ({pct(f['caught'] / f['not_shown'])}, 95% interval {pct(c_lo)}–{pct(c_hi)})"
            if f["not_shown"] else " — none in the held-out half, so catching is untested"),
         f"  flagged {f['false_alarms']:,} of the {f['shown']:,} you said are shown, by mistake",
-        f"  balanced accuracy {pct(f['balanced'])}   similarity alone {pct(f['similarity_alone'])}"
-        + ("" if f["judge_alone"] is None else f"   judge alone {pct(f['judge_alone'])}"),
+        # With one kind of label held out, "balanced" is only agreement on that
+        # kind: printed as balanced accuracy it reads as a measurement it is not.
+        (f"  balanced accuracy {pct(f['balanced'])}   similarity alone {pct(f['similarity_alone'])}"
+         + ("" if f["judge_alone"] is None else f"   judge alone {pct(f['judge_alone'])}"))
+        if f["not_shown"] and f["shown"] else
+        "  balanced accuracy untested: the held-out half has only one kind of label",
         ("meets" if meets else "BELOW") + f" the {pct(bar)} bar"
         + ("" if beats or f["agreement"] < bar else ": above it only by calling things supported"),
         "",

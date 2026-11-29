@@ -974,6 +974,23 @@ def test_no_not_shown_label_held_out_means_catching_is_untested():
     assert "none in the held-out half, so catching is untested" in text
 
 
+def test_one_kind_of_label_held_out_means_balanced_accuracy_is_untested():
+    for held in ({"not_shown": 0, "shown": 40}, {"not_shown": 40, "shown": 0}):
+        text = checks.format_report(report_with(balanced=0.97, similarity_alone=1.0, **held))
+        assert "balanced accuracy untested: the held-out half has only one kind of label" in text
+        assert "balanced accuracy 97%" not in text and "similarity alone" not in text
+    text = checks.format_report(report_with(balanced=0.82))
+    assert "balanced accuracy 82%" in text and "untested" not in text.split("balanced")[1][:20]
+
+
+def test_thresholds_fitted_with_no_not_shown_label_are_called_arbitrary():
+    r = report_with()
+    assert "arbitrary" not in checks.format_report(r)
+    r["gold"] = {"labelled": 129, "supported": 129, "unsupported": 0, "waiting": 0}
+    assert ('arbitrary: none of your labels says "not shown", so there is nothing to tell apart'
+            in checks.format_report(r))
+
+
 def test_your_own_rate_is_given_with_its_interval_and_what_is_unlabelled():
     text = checks.format_report(report_with())
     lo, hi = wilson(7, 94)
