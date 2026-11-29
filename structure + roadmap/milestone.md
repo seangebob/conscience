@@ -47,7 +47,7 @@ Each milestone writes into `memory.db` and reads only from the milestone before 
 | M3 ✅ | Graph schema | Nodes + evidence-bearing edges | M2 | Yes |
 | M4 ✅ | Frequency shape | Per-relationship time series + changepoints | M2 | **Yes — first real "wow"** |
 | M5 ✅ | Retrieval | Local embeddings + top-k selection | M2 | No |
-| M6 | Narration | Cited sentences from local LLM | M5 | Yes |
+| M6 ✅ | Narration | Cited sentences from local LLM | M5 | Yes |
 | M7 | Verification | Groundedness rate — **the deliverable** | M6 | **Yes — the headline number** |
 | M8 | Visualization | Force graph + timeline scrubber | M3, M4, M7 | Yes |
 | M9 | Proof & packaging | Offline recording, README, repro | M7 | — |
@@ -464,7 +464,7 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 | **M6.1** ✅ | Prompt + parser | `narrate/prompt.py`, `narrate/parse.py` | **Done.** The prompt is M5's windows as numbered messages and nothing else; its wording is held to a hash under its version. The parser keeps only sentences ending in numbers the model was shown, and rejects everything else with a reason. 12 of 12 deliberate breakages fail a test |
 | **M6.2** ✅ | Generate + store | `narrate/llm.py` (pinned local model), `narrate/generate.py`, `narrate/verify.py`, `memgraph narrate` (counts only), a `doctor` check | **Done, against a stand-in model.** Uncited and out-of-set claims cannot be stored: the parser refuses them, and so does the database (a CHECK and a trigger). 5 invariants, 3 reviews. 30 of 30 deliberate breakages fail a test |
 | **M6.3** ✅ | Owner view | `narrate/display.py` — `memgraph narrate --person NAME` (owner-run: shows text) | **Done.** Each kept sentence over the messages it cites, numbered as the model saw them; then every line it wrote and was not allowed to keep, with the reason. Needs no running model |
-| **M6.4** | Real run | Ollama + `qwen3.5:9b` installed by the owner (2026-11-28; re-pinned from `qwen2.5:7b`, which had written nothing) | Every eligible relationship narrated on this Mac, offline |
+| **M6.4** ✅ | Real run | Ollama + `qwen3.5:9b` installed by the owner (2026-11-28; re-pinned from `qwen2.5:7b`, which had written nothing) | **Done 2026-11-28.** All 25 relationships narrated on this Mac in 3 min 23 s of asking: 29 attempts (3 retried), 151 lines written, **130 sentences kept**, 18 refused — 16 of them two sentences sharing one citation, 2 with more than one citation. Every M6 invariant holds. 1 to 7 sentences per relationship, median 6 |
 
 **M6.1 notes (built):**
 - **Citations use square brackets, `… [3, 5]`, not the braces sketched above.** The model is shown its messages numbered as `[3] you: …`; asking it to cite in a different bracket invites its likeliest mistake, copying the one it saw. One notation for both makes that drift the format itself.
@@ -485,6 +485,8 @@ Dependency: `phonenumbers` (pure-Python libphonenumber port, fully offline) for 
 - [x] **100% of persisted sentences carry ≥1 parsed citation** — enforced by the parser, so this is structural, not measured. *Enforced twice: the parser, and a CHECK on `claims` that the database applies to any code path.*
 - [x] Cited IDs are constrained to the IDs actually shown in that prompt; out-of-set IDs are rejected at parse time. *And by a trigger: a claim citing a message outside its prompt's `narration_messages` cannot be stored or updated.*
 - [x] `prompt_version` is stored, so M7's numbers are attributable to a specific prompt. *And the wording is held to its version's hash, so a version cannot quietly mean two prompts.*
+
+**The real run (2026-11-28):** on the snapshot of 2026-11-05. The refusals are the parser doing its job: the commonest mistake, 16 of 18, is two sentences under one closing citation, which would record one source list for two claims. 130 kept clears M7's bar of 100 scored sentences. Measured as counts and patterns only, without reading a sentence.
 
 **Before the real run (2026-09-26):** all 25 real prompts build — 25 to 39 messages each, at most 3,041 characters, about 1,200 tokens even at a pessimistic estimate, against a context budget of 7,680. None will be cut. Measured by building them and counting, without sending them anywhere.
 
@@ -515,7 +517,7 @@ Built ahead of the real narration (M6.4), against stand-in models and synthetic 
 | **M7.2** ✅ | Tier 2 | `ground/judge.py`: a versioned yes/no question to the pinned local model, answers cached by what was asked | **Done, against a stand-in.** Every sentence is asked, the middle band takes its answer, the ends ignore it. Only a plain yes or no is an answer; anything else leaves the sentence undecided. A re-run asks nothing; a new model, question or source text asks again, only where it changed. Without the model, `ground` still runs tier 1 and says tier 2 was not asked. 13 of 13 deliberate breakages fail a test |
 | **M7.3** ✅ | Gold labels | `ground/gold.py`, `memgraph ground --label` (owner-run: shows text) | **Done.** One question per sentence — *do these messages show it?* — y / n / skip / undo / quit, each label saved as it is given. Blind to the verifier, in a fixed shuffle across relationships, resumable, and kept across every rebuild under the claim's stable key. `ground` and `verify` count labels and say how many are still needed. 14 of 14 deliberate breakages fail a test |
 | **M7.4** ✅ | Calibrate + report | `ground/calibrate.py`, the report, `ground/display.py` — `memgraph ground --examples` (owner-run) | **Done, against stand-ins.** With 50+ labels, the thresholds are fitted on one half and agreement is scored on the other, with its 95% interval, beside each tier alone; the report then gives the ungrounded rate, both milestone bars, and how many lines M6 refused before any check. `--examples` shows the catches and the disagreements. 20 of 20 deliberate breakages fail a test (a 21st is equivalent) |
-| **M7.5** | Real run | needs M6.4 | The three boxes below |
+| **M7.5** | Real run | `memgraph ground` on the real narrations, then the owner's labels | **First run 2026-11-28**: 130 sentences checked in 80 s, the judge asked about all 130 (72 yes, 58 no), every M7 invariant holds. Thresholds still provisional: no rate is a measurement until 50+ labels are in. Waiting on the owner's labels |
 
 **M7.4 notes (built):**
 - **Fitted on half, scored on the other.** Which half a label lands in is fixed by a hash of its claim's key — not chosen, so nothing can be moved to the flattering side, and new labels never reshuffle old ones. Agreement is reported only on the half the fit never saw, with a Wilson 95% interval: at 25 held-out labels, one answer is four points.

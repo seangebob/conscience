@@ -132,7 +132,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    Every unread message this Mac has received, oldest first, senders named where `memory.db` knows them. It reads the snapshot copy only, so nothing is marked read and no read receipt is sent. **Shows message text** — run it in your own terminal.
 9. Run the tests: `uv run pytest`
 
-Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is built and tested against a stand-in model; its real run waits on installing the local model.
+Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is done: on 2026-11-28 the local model narrated all 25 relationships, 130 sentences kept, each citing only messages it was shown. M7 (groundedness) is built and has run once on those sentences; its number waits on the owner labelling 50 of them.
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 
