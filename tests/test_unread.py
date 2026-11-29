@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from memgraph.sources.imessage import STYLE_DIRECT, STYLE_GROUP
-from tests.fixtures.chatdb import APPLE_EPOCH, ChatDB, ns
+from memgraph.demo.chatdb import APPLE_EPOCH, ChatDB, ns
 from tests.fixtures.memdb import add_handle, memory_db
 from tests.fixtures.story import resolve
 

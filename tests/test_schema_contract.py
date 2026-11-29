@@ -15,7 +15,7 @@ from memgraph.ingest.pipeline import ingest
 from memgraph.sources.imessage import (
     REQUIRED_SCHEMA, IMessageSource, STYLE_DIRECT, missing_schema,
 )
-from tests.fixtures.chatdb import ChatDB, ns
+from memgraph.demo.chatdb import ChatDB, ns
 
 T0 = 1_700_000_000
 

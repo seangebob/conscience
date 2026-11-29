@@ -6,7 +6,7 @@ from memgraph.resolve.contacts import load_contacts
 from memgraph.resolve.handles import resolve_handles
 from memgraph.resolve.overrides import Overrides, OverridesError, load, parse
 from memgraph.resolve.people import build_people
-from tests.fixtures.contactsdb import ContactsDB
+from memgraph.demo.contactsdb import ContactsDB
 from tests.fixtures.memdb import add_handle, add_message, memory_db
 
 ADA, BOB, CARL = "+16135550123", "+16135550124", "+16135550125"

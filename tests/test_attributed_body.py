@@ -1,7 +1,7 @@
 import pytest
 
 from memgraph.sources.attributed_body import HEADER, clean, decode, decode_by_markers
-from tests.fixtures.blobs import make_blob
+from memgraph.demo.blobs import make_blob
 
 TEXTS = [
     "hi",

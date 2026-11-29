@@ -12,7 +12,7 @@ from memgraph.resolve.overrides import Overrides
 from memgraph.resolve.people import build_people
 from memgraph.resolve.suggest import DAY, Profile, _profiles, report, score_pair, suggest_merges
 from memgraph.sources.imessage import IMessageSource, STYLE_DIRECT, STYLE_GROUP
-from tests.fixtures.chatdb import ChatDB, ns
+from memgraph.demo.chatdb import ChatDB, ns
 
 YEAR = 365 * 86_400
 T2023 = 1_700_000_000                 # Nov 2023
@@ -145,7 +145,7 @@ def test_quiet_handles_are_left_alone(world):
 
 def test_named_contacts_are_not_candidates(world, tmp_path):
     """An email Contacts already resolved needs no suggestion."""
-    from tests.fixtures.contactsdb import ContactsDB
+    from memgraph.demo.contactsdb import ContactsDB
 
     old = world.group([EMAIL, FRIEND_A, FRIEND_B])
     new = world.group([PHONE, FRIEND_A, FRIEND_B])

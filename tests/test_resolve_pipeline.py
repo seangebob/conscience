@@ -79,7 +79,7 @@ def configure_doctor(monkeypatch, data, memory):
 
 @pytest.mark.parametrize("change", ["edit", "add", "remove", "overrides"])
 def test_contacts_and_override_changes_make_resolution_stale(tmp_path, monkeypatch, change):
-    from tests.fixtures.contactsdb import ContactsDB
+    from memgraph.demo.contactsdb import ContactsDB
 
     data, memory = configure(tmp_path, monkeypatch)
     directory = data / "snapshots/contacts"

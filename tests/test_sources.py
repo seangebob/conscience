@@ -8,7 +8,7 @@ from memgraph.db import open_memory, open_snapshot
 from memgraph.ingest.pipeline import SCHEMA_VERSION, ingest
 from memgraph.sources.base import ChatRecord, MessageRecord, Source, SourceData
 from memgraph.sources.imessage import IMessageSource, STYLE_DIRECT
-from tests.fixtures.chatdb import ChatDB, ns
+from memgraph.demo.chatdb import ChatDB, ns
 
 T0 = 1_700_000_000
 

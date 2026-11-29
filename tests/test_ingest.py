@@ -14,7 +14,7 @@ from memgraph.ingest.pipeline import format_report, ingest, spot_check
 from memgraph.sources.imessage import (
     APPLE_EPOCH, STYLE_DIRECT, STYLE_GROUP, IMessageSource, apple_time_to_unix,
 )
-from tests.fixtures.chatdb import ChatDB, ns
+from memgraph.demo.chatdb import ChatDB, ns
 
 T0 = 1_700_000_000  # 2023-11-14T22:13:20Z
 ALICE, BOB, CAROL, DAVE = 1, 2, 3, 4

@@ -526,7 +526,7 @@ def test_the_whole_pipeline_runs_twice_with_retrieval_on_top(tmp_path):
     from memgraph.graph.ner import extract_places, load_model
     from memgraph.ingest.pipeline import ingest
     from memgraph.sources.imessage import STYLE_DIRECT, STYLE_GROUP, IMessageSource
-    from tests.fixtures.chatdb import ChatDB, ns
+    from memgraph.demo.chatdb import ChatDB, ns
 
     db = ChatDB(tmp_path / "chat.db")
     db.handle(1, ADA)

@@ -208,7 +208,7 @@ def test_schema_check_detects_missing_tables(doctor, tmp_path):
 
 def test_schema_check_passes_on_a_realistic_chat_db(doctor, tmp_path):
     """Uses the shared builder, so this cannot drift from what the reader needs."""
-    from tests.fixtures.chatdb import ChatDB
+    from memgraph.demo.chatdb import ChatDB
 
     messages = Path(os.environ["MEMGRAPH_MESSAGES_DIR"])
     (messages / "chat.db").unlink(missing_ok=True)

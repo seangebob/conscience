@@ -409,7 +409,7 @@ def test_the_whole_chain_runs_in_order_and_again(tmp_path):
     from memgraph.db import open_memory, open_snapshot
     from memgraph.ingest.pipeline import ingest
     from memgraph.sources.imessage import STYLE_DIRECT, IMessageSource
-    from tests.fixtures.chatdb import ChatDB, ns
+    from memgraph.demo.chatdb import ChatDB, ns
 
     db = ChatDB(tmp_path / "chat.db")
     db.handle(1, "+16135550123")

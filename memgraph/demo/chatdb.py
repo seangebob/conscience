@@ -3,7 +3,7 @@
 import sqlite3
 from pathlib import Path
 
-from tests.fixtures.blobs import make_blob
+from memgraph.demo.blobs import make_blob
 
 APPLE_EPOCH = 978_307_200
 
