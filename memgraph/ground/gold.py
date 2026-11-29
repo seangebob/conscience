@@ -137,3 +137,70 @@ def session(conn: sqlite3.Connection, *, read=None, out=None, limit: int | None 
     if total < MINIMUM:
         print(f"M7 needs {MINIMUM} before it can calibrate; {TARGET} is the aim.", file=out)
     return len(added)
+
+
+REVIEW_INTRO = """\
+Your labels, one at a time, with the messages each sentence cites. The
+question is the same as before: do these messages show the sentence is true?
+
+  Enter or k  keep it as it is       y / n  change it to yes / no
+  d  delete it (it comes back unlabelled)  q  stop (every change so far is saved)
+"""
+
+
+def review(conn: sqlite3.Connection, *, read=None, out=None, only: str | None = None) -> dict:
+    """Go back over labels already given, and keep, change or delete each. Still
+    blind to the verifier. Shows text: for the owner's own terminal."""
+    out = out or sys.stdout
+    read = read or input
+    conn.isolation_level = None          # every change commits as it is made
+    ensure(conn)
+    have = labels(conn)
+    wanted = {"y": "supported", "n": "unsupported"}.get(only)
+    # Same order as labelling, once per key, only what the owner asked to see.
+    todo = [c for c in dict((c.key, c) for c in reversed(order(load_claims(conn)))).values()
+            if c.key in have and (wanted is None or have[c.key] == wanted)][::-1]
+    done = {"reviewed": 0, "changed": 0, "deleted": 0}
+    if not todo:
+        print("No labels to review" + (f" marked {only}" if only else "") + ".", file=out)
+        return done
+    print(REVIEW_INTRO, file=out)
+    i = 0
+    while i < len(todo):
+        claim = todo[i]
+        now = have[claim.key]            # each key comes up once, so this is still current
+        print(f"\n— {i + 1} of {len(todo)} —   your label: "
+              + ("y — the messages show it" if now == "supported" else "n — they do not"),
+              file=out)
+        print(f"\n  {claim.text}\n", file=out)
+        for c in claim.cited:
+            print(f"    [{c.number}] {c.speaker}: {c.text}", file=out)
+        try:
+            answer = read("\n  Keep, change or delete? [Enter/k, y, n, d, q] ").strip().lower()
+        except EOFError:
+            break
+        if answer == "q":
+            break
+        if answer in ("", "k"):
+            pass
+        elif answer in ("y", "n"):
+            new = "supported" if answer == "y" else "unsupported"
+            if new != now:
+                conn.execute("UPDATE gold_labels SET label = ?, labelled_at = ? WHERE claim_key = ?",
+                             (new, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+                              claim.key))
+                have[claim.key] = new
+                done["changed"] += 1
+                print("  (changed)", file=out)
+        elif answer == "d":
+            conn.execute("DELETE FROM gold_labels WHERE claim_key = ?", (claim.key,))
+            done["deleted"] += 1
+            print("  (deleted: `ground --label` will ask it again)", file=out)
+        else:
+            print("  Type Enter, k, y, n, d or q.", file=out)
+            continue
+        done["reviewed"] += 1
+        i += 1
+    print(f"\n{done['reviewed']:,} reviewed: {done['changed']:,} changed, {done['deleted']:,}"
+          " deleted. Re-run `memgraph ground` to fit and score with them.", file=out)
+    return done

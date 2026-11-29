@@ -110,7 +110,11 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```sh
    uv run python -m memgraph ground --label
    ```
-   For each sentence it shows the messages it cites and asks one question: *do these messages show it?* Answer from the messages alone, not from what you remember. You never see what the verifier decided, every answer is saved as you give it, and your labels survive every rebuild.
+   For each sentence it shows the messages it cites and asks one question: *do these messages show it?* Answer from the messages alone, not from what you remember. You never see what the verifier decided, every answer is saved as you give it, and your labels survive every rebuild. To go back over them — keep, change or delete each, again blind to the verifier:
+   ```sh
+   uv run python -m memgraph ground --labelled            # every label
+   uv run python -m memgraph ground --labelled --only n   # just the ones you said are not shown
+   ```
 
    With 50 or more labels, `ground` fits its thresholds to half of them and measures its agreement with you on the other half, which it never saw — then reports the **ungrounded rate**: the share of sentences not shown by the messages they cite. Your own labels give that rate directly for the sentences you labelled; the verifier's job is to match you on the rest. Because made-up sentences are rare, plain agreement flatters a verifier that waves everything through, so it is fitted for balanced accuracy and the report shows how many of your "not shown" sentences it caught and what doing nothing would score. To read what it caught, and where it disagrees with you (shows text):
    ```sh

@@ -1058,3 +1058,130 @@ def test_passing_means_the_bar_and_beating_doing_nothing(many):
     assert verifier_passes(many) is False
     many.execute("UPDATE ground_runs SET agreement = 0.8, baseline = 0.5")
     assert verifier_passes(many) is False
+
+
+# --- going back over labels --------------------------------------------------------------
+
+def review(conn, answers, **kw):
+    import io
+
+    out = io.StringIO()
+    feed = iter(answers)
+
+    def read(prompt):
+        out.write(prompt)
+        try:
+            return next(feed)
+        except StopIteration:
+            raise EOFError from None
+
+    done = gold.review(conn, read=read, out=out, **kw)
+    return done, out.getvalue()
+
+
+def labelled_all(conn, answers=("y", "n", "y", "n")):
+    label(conn, list(answers))
+    return {c.text: v for c, v in ((c, gold.labels(conn).get(c.key)) for c in gold.order(claims(conn)))}
+
+
+def test_keep_change_and_delete_each_take_effect(narrated):
+    first = [c for c in gold.order(claims(narrated))]
+    labelled_all(narrated)                    # y n y n, in labelling order
+    done, out = review(narrated, ["", "y", "d", "k"])
+    have = gold.labels(narrated)
+    assert have.get(first[0].key) == "supported"           # kept
+    assert have.get(first[1].key) == "supported"           # n -> y
+    assert first[2].key not in have                        # deleted
+    assert have.get(first[3].key) == "unsupported"         # kept
+    assert done == {"reviewed": 4, "changed": 1, "deleted": 1}
+    assert "4 reviewed: 1 changed, 1 deleted." in out
+
+
+def test_giving_the_same_answer_again_is_not_a_change(narrated):
+    labelled_all(narrated)
+    done, _ = review(narrated, ["y", "n", "q"])
+    assert done["changed"] == 0 and done["reviewed"] == 2
+
+
+def test_a_deleted_label_is_asked_again_by_the_labelling_session(narrated):
+    labelled_all(narrated)
+    first = gold.order(claims(narrated))[0]
+    review(narrated, ["d", "q"])
+    added, out = label(narrated, ["n"])
+    assert added == 1 and f"  {first.text}" in out
+    assert gold.labels(narrated)[first.key] == "unsupported"
+
+
+def test_only_shows_the_labels_with_that_answer(narrated):
+    labelled_all(narrated)
+    done, out = review(narrated, ["k", "k", "k"], only="n")
+    assert done["reviewed"] == 2 and "— 1 of 2 —" in out and "— 3 of" not in out
+    assert out.count("your label: n — they do not") == 2
+
+
+def test_each_sentence_shows_your_label_and_its_messages_but_not_the_verifier(narrated):
+    labelled_all(narrated)
+    ground(narrated, Scripted(narrated, {FIRST: 0.45, SECOND: 0.9}), FakeJudge({FIRST: "no"}))
+    first = gold.order(claims(narrated))[0]
+    _, out = review(narrated, ["q"])
+    assert "your label: y — the messages show it" in out and f"  {first.text}" in out
+    for c in first.cited:
+        assert f"    [{c.number}] {c.speaker}: {c.text}" in out
+    for hint in ("similarity", "judge", "verdict", "0.45", "tier"):
+        assert hint not in out.lower()
+
+
+def test_anything_else_is_asked_again_and_running_out_saves_what_was_done(narrated):
+    labelled_all(narrated)
+    done, out = review(narrated, ["maybe", "n"])
+    assert out.count("Type Enter, k, y, n, d or q.") == 1
+    assert done == {"reviewed": 1, "changed": 1, "deleted": 0}
+
+
+def test_each_change_is_saved_the_moment_it_is_made(narrated):
+    import sqlite3
+
+    labelled_all(narrated)
+    narrated.isolation_level = ""
+    path = narrated.execute("PRAGMA database_list").fetchone()[2]
+    seen = []
+
+    def read(prompt):
+        other = sqlite3.connect(path)
+        seen.append(other.execute(
+            "SELECT count(*) FROM gold_labels WHERE label = 'unsupported'").fetchone()[0])
+        other.close()
+        return "n" if len(seen) < 3 else "q"
+
+    import io
+    gold.review(narrated, read=read, out=io.StringIO())
+    assert seen == [2, 3, 3]          # first y->n saved before the next is asked
+
+
+def test_nothing_to_review_is_said_plainly(narrated):
+    assert review(narrated, [])[1].startswith("No labels to review.")
+    labelled_all(narrated, ("y", "y", "y", "y"))
+    assert review(narrated, [], only="n")[1].startswith("No labels to review marked n.")
+
+
+def test_review_command_needs_no_model(narrated, tmp_path, monkeypatch, capsys):
+    import builtins
+
+    import memgraph.db
+    from memgraph.__main__ import main
+
+    labelled_all(narrated)
+    narrated.commit()
+    monkeypatch.setattr(llm, "Ollama", lambda: pytest.fail("reviewing must not reach a model"))
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    # The first "n" label, not the first label: --only must reach the review.
+    replies = iter(["y", "q"])
+    monkeypatch.setattr(builtins, "input", lambda prompt="": next(replies))
+    assert main(["ground", "--labelled", "--only", "n"]) == 0
+    assert "1 reviewed: 1 changed, 0 deleted." in capsys.readouterr().out
+
+
+def test_answers_are_read_in_any_case(narrated):
+    labelled_all(narrated)
+    done, _ = review(narrated, ["N", "Y", "K", "Q"])
+    assert done == {"reviewed": 3, "changed": 2, "deleted": 0}

@@ -535,6 +535,7 @@ Built ahead of the real narration (M6.4), against stand-in models and synthetic 
 - **Shown as the narrator and the judge saw it**: the sentence, then its cited messages with the same numbers, speakers and cut.
 - **A fixed shuffle**, keyed by each claim's hash, so the first fifty labels spread across relationships instead of exhausting the first person — and so stopping and resuming meets the same next sentence.
 - **Kept forever, by key, and never pruned.** Labels are the owner's work. Each is filed under the claim's stable key and holds one word and a time, no text; a sentence narrated again, word for word from the same messages, finds its label waiting. Labels for sentences not currently narrated are counted as waiting, not used.
+- **Labels can be gone back over** (`ground --labelled`, added 2026-11-28 when the owner wanted to re-check theirs): each labelled sentence again, with its messages and the label given, to keep, flip or delete — a deleted one is asked again by `--label`. `--only n` shows just the "not shown" ones. Still blind to the verifier; each change saved as it is made.
 - **Saved as given.** Each answer commits on its own, so quitting, Ctrl-C or a crash loses nothing; a test watches the count rise from a second connection mid-session. `u` takes back the last label of the session and asks it again.
 
 **M7.2 notes (built):**
