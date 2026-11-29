@@ -5,7 +5,9 @@
 
 For each narrated relationship: the exact prompt the narrator was sent, the
 sentences it kept (with their citation numbers) and the lines it wrote and was
-refused, then every yes/no question the judge was asked about those sentences.
+refused, then every yes/no question the judge was asked about those sentences
+— the same sentence and messages `ground --label` showed you — with your own
+label under each.
 
 Holds names, messages and what a model wrote about them, so it is written to
 your private data folder (owner-only, never in a cloud-synced folder), not
@@ -92,11 +94,18 @@ def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
             for c in mine:
                 at = checks.get((c.person_id, c.chat_kind, c.position))
                 out += [f"**Sentence {c.position + 1}**", "", "```", judges.question(c), "```"]
+                # Your own answer is always shown: it cannot sway itself. The
+                # judge's stays hidden until labelling is done.
+                mark = {"supported": "y — the messages show it",
+                        "unsupported": "n — they do not"}.get(labels.get(c.key))
+                yours = f"your label **{mark}**" if mark else \
+                    "your label: none yet (not reached, or skipped — skips are not saved)"
                 if at and reveal:
                     sim, answer, verdict = at
-                    mark = {"supported": "y", "unsupported": "n"}.get(labels.get(c.key), "–")
                     out.append(f"judge: **{answer or 'not asked'}** · similarity {sim:.2f}"
-                               f" · verdict **{verdict}** · your label **{mark}**")
+                               f" · verdict **{verdict}** · {yours}")
+                else:
+                    out.append(yours)
                 out.append("")
                 counts["questions"] += 1
         out.append("")

@@ -71,12 +71,17 @@ def test_the_judges_answers_stay_hidden_until_every_sentence_is_labelled(judged)
     text = path.read_text()
     assert "judge: **" not in text and "verdict **" not in text
     assert "3 of 4 sentences are labelled" in text
+    # Your own answers are there all along; only the judge's wait.
+    assert text.count("your label **y — the messages show it**") == 2
+    assert text.count("your label **n — they do not**") == 1
+    assert text.count("your label: none yet") == 1
     assert "hidden until labelling is done (3 of 4 labelled)" in printed
 
     label(judged, ["n"])
     _, printed, path = run(judged)
     text = path.read_text()
-    assert text.count("judge: **no**") == 4 and "your label **y**" in text
+    assert text.count("judge: **no**") == 4 and "your label **y — the messages show it**" in text
+    assert "your label: none yet" not in text
     assert "judge's answers: shown" in printed
 
 
