@@ -119,7 +119,8 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    With 50 or more labels, `ground` fits its thresholds to half of them and measures its agreement with you on the other half, which it never saw — then reports the **ungrounded rate**: the share of sentences not shown by the messages they cite. Your own labels give that rate directly for the sentences you labelled; the verifier's job is to match you on the rest. Because made-up sentences are rare, plain agreement flatters a verifier that waves everything through, so it is fitted for balanced accuracy and the report shows how many of your "not shown" sentences it caught and what doing nothing would score. To read what it caught, and where it disagrees with you (shows text):
    ```sh
    uv run python -m memgraph ground --examples
-   ``` Until your own labels calibrate the thresholds, the report marks every rate as provisional.
+   ```
+   Until your own labels calibrate the thresholds, the report marks every rate as provisional.
 10. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
@@ -142,7 +143,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python scripts/review_run.py --show-verdicts  # include the judge's answers before labelling is done
    ```
    One file with every prompt the narrator was sent, the sentences it kept and the lines it was refused, and every yes/no question put to the judge. It holds message text, so it goes to your private data folder (owner-only, never cloud-synced) and only the path is printed. The judge's answers stay out of it until every sentence is labelled, so they cannot sway your labels.
-9. Run the tests: `uv run pytest`
+14. Run the tests: `uv run pytest`
 
 Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is done: on 2026-11-28 the local model narrated all 25 relationships, 130 sentences kept, each citing only messages it was shown. M7 (groundedness) has its number: see [Results](#results-does-the-narrator-make-things-up-m7) below.
 
