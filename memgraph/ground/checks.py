@@ -278,9 +278,15 @@ def format_report(r: dict) -> str:
         ("meets" if meets else "BELOW") + f" the {pct(bar)} bar"
         + ("" if beats or f["agreement"] < bar else ": above it only by calling things supported"),
         "",
-        f"BY THE VERIFIER: {unsupported:,} of {r['claims']:,} sentences ({pct(unsupported / r['claims'])})"
-        " are not shown by the messages they cite"
-        + (f"; {r['undecided']:,} undecided" if r["undecided"] else ""),
+        # A verifier below the bar has not shown it can tell the two kinds apart,
+        # so its count is not a rate of anything: say so rather than print it as one.
+        (f"BY THE VERIFIER: {unsupported:,} of {r['claims']:,} sentences"
+         f" ({pct(unsupported / r['claims'])}) are not shown by the messages they cite"
+         + (f"; {r['undecided']:,} undecided" if r["undecided"] else ""))
+        if meets else
+        (f"BY THE VERIFIER: not a measurement. It is below the bar, so the {unsupported:,} of"
+         f" {r['claims']:,} it flags say nothing about the sentences"
+         + ("; your own rate above is the number" if r["gold"]["labelled"] else "")),
         f"  sentences scored          {r['claims']:>5,}   "
         + ("meets" if r["claims"] >= 100 else "BELOW") + " the 100 the milestone asks for",
     ]

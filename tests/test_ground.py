@@ -961,6 +961,8 @@ def test_a_verifier_that_calls_everything_supported_is_named_as_such():
     assert "calling everything supported would score 90% — the verifier does NO BETTER" in text
     assert "caught 0 of the 4 you said are not shown (0%" in text
     assert "BELOW the 85% bar: above it only by calling things supported" in text
+    assert ("BY THE VERIFIER: not a measurement. It is below the bar, so the 0 of 130 it flags"
+            " say nothing about the sentences; your own rate above is the number") in text
 
 
 def test_no_not_shown_label_held_out_means_catching_is_untested():
@@ -1004,3 +1006,11 @@ def test_the_stored_catches_and_false_alarms_reach_the_report(many):
     flagged, shown = map(int, re.search(r"flagged (\d+) of the (\d+) you said are shown", text).groups())
     tested = int(re.search(r"scored on the other (\d+)", text).group(1))
     assert caught == of > 0 and flagged == 0 and of + shown == tested
+
+
+def test_a_verifier_below_the_bar_on_its_own_merits_gives_no_rate(many):
+    """The real first run: harsh judge, worse than chance. Its count is not a number."""
+    text = checks.format_report(ground(many, FakeEmbedder(), FakeJudge(default="no")))
+    assert "BELOW the 85% bar" in text
+    assert "BY THE VERIFIER: not a measurement" in text
+    assert "BY YOUR OWN JUDGEMENT: 6 of 12" in text
