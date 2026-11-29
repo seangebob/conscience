@@ -155,23 +155,24 @@ Measured 2026-11-29 on the owner's own message history.
 
 **Method.** The local model narrated all 25 relationships. It wrote 151 lines. 18 of them (12%) were refused before any check, because they cited nothing or cited a message the model was never shown. That left 130 sentences. The owner labelled 129 of them by hand with one question: *do the messages this sentence cites show that it is true?* The labelling screen shows the sentence and its cited messages exactly as the model saw them, dates included, and nothing the automatic checker thought.
 
-**Result: 2 of 129 sentences (2%, 95% interval 0–5%) are not shown by the messages they cite.** The first pass of labelling found 7 (5%). On a second look the owner judged all 7 fair and found 2 others.
+**Result: 0 of 129 sentences are not shown by the messages they cite (95% interval 0–3%).** The first pass of labelling marked 7 as "not shown". On re-reading, the owner judged every one a fair summary of its messages. The citation rule throws away the worst lines before any check, and of what got through, the owner found nothing unsupported.
 
-<!-- Examples: paste 3–5 from `uv run python -m memgraph ground --examples` (owner-run), with
-     names and details changed: the 2 "not shown" sentences, and 1–3 the checker wrongly rejected. -->
+<!-- Examples: paste 2–4 from `uv run python -m memgraph ground --examples` (owner-run), with
+     names and details changed: sentences the checker wrongly rejected, and one first labelled
+     "not shown" that turned out fair on a second read. -->
 
 **The automatic checker does not work, and the report says so.** The plan was two tiers. First, embedding similarity between a sentence and its sources. Second, for the unclear middle, a yes/no question to the same local model. Its thresholds were fitted on half the owner's labels and scored on the other half:
 
 | | |
 |---|---|
-| Agreement with the owner, held-out half | 94% (95% interval 85–98%) |
-| Calling every sentence supported would score | 97% |
-| "Not shown" sentences caught, held-out half | 0 of 2 |
-| Balanced accuracy (50% is a coin flip) | 48% |
+| Agreement with the owner, held-out half | 97% (95% interval 89–99%) |
+| Calling every sentence supported would score | 100% |
+| Sentences wrongly flagged, held-out half | 2 of 64 |
+| Made-up sentences caught | untested: there were none |
 
-The yes/no judge alone, on all 129 labels, rejects 35 of the 127 sentences the owner accepts (28%). Three ways of asking it were tried: as written, reworded to accept a fair summary, and allowed to reason before answering. They scored 54–61% balanced accuracy, against a bar of 85%. So `memgraph ground` reports the owner's 2% as the result, and gives the checker's flags as a count, not a rate.
+The yes/no judge on its own rejects 36 of the 129 sentences the owner accepts (28%). Rewording it to accept a fair summary didn't help (38 of 129). Letting it reason before answering didn't either: on a sample of 35 it rejected 12, and 5 of its answers weren't a plain yes or no. So `memgraph ground` reports the owner's labels as the result and gives the checker's flags as a count, not a rate.
 
-**Limits.** This is one person's history, labelled by one person, who also built the tool. With 2 made-up sentences in 129, no checker can be validated on this data: measuring how many it catches would need many more labelled failures. The numbers will move if the labels are revised. The full record, including the judge trials, is in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md).
+**Limits.** This is one person's history, labelled by one person, who also built the tool. With no made-up sentences among 129, nothing can show whether a checker would catch one. Testing that would need narrations with known failures planted in them. The numbers will move if the labels are revised. The full record, including the judge trials, is in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md).
 
 ## Privacy guarantees
 
