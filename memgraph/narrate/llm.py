@@ -22,14 +22,21 @@ import urllib.request
 from dataclasses import dataclass
 
 HOST = "http://127.0.0.1:11434"
-MODEL = "qwen2.5:7b"
-DIGEST = "845dbda0ea48ed749caafd9e6037047aa19acfcfd82e704d7ca97d631a0b697e"
+# Re-pinned 2026-11-28 from qwen2.5:7b to the build the owner installed. No
+# narration had been written by the old pin, so no number changes meaning.
+MODEL = "qwen3.5:9b"
+DIGEST = "d63f830f28d515fefea546f213fca7a75e9dd5176ef51a6deabc952d1c99a911"
 MODEL_ID = f"{MODEL}@{DIGEST[:12]}"
 OPTIONS = {
     "temperature": 0.2,     # low: the same question should get the same answer
     "num_ctx": 8192,        # Ollama's default is smaller, and it cuts a long prompt silently
     "num_predict": 512,     # short outputs: small models drift over long ones
 }
+# Qwen3.5 reasons out loud before answering unless told not to. Left on, it
+# spent its whole 512-token budget thinking and returned an empty answer (tried
+# on made-up messages, 2026-11-28); off, it wrote four cited sentences in 2 s.
+# Thinking also is not what M7 measures: only the answer is parsed and kept.
+THINK = False
 SETUP = f"brew install ollama && brew services start ollama && ollama pull {MODEL}"
 
 
@@ -90,6 +97,7 @@ class Ollama:
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}],
             "stream": False,
+            "think": THINK,
             "options": {**OPTIONS, "seed": seed},
         })
         return Reply(reply.get("message", {}).get("content", ""), reply.get("done_reason", ""),

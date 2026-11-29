@@ -474,6 +474,7 @@ def test_the_client_asks_the_pinned_model_with_the_pinned_options(server):
     assert reply == Reply("You planned a trip together. [1]", "stop", 321, 12, reply.seconds)
     sent, = _Ollama.chats
     assert sent["model"] == llm.MODEL and sent["stream"] is False
+    assert sent["think"] is False       # reasoning out loud ate the whole answer budget
     assert sent["options"] == {**llm.OPTIONS, "seed": 7}
     assert [m["role"] for m in sent["messages"]] == ["system", "user"]
 

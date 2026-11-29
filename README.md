@@ -89,10 +89,10 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```
 9. Narrate each relationship, with citations (M6):
    ```sh
-   brew install ollama && brew services start ollama && ollama pull qwen2.5:7b   # once
+   brew install ollama && brew services start ollama && ollama pull qwen3.5:9b   # once (or the Ollama app)
    uv run python -m memgraph narrate
    ```
-   A local model (Qwen2.5 7B, served by Ollama on 127.0.0.1 only) writes a few sentences about each relationship from the windows `retrieve` picked. Every sentence must end with the numbers of the messages behind it. One that doesn't, or that cites a message it was never shown, is rejected and counted, never repaired, and the database refuses it as well. The model is pinned to one build; `doctor` says whether it is installed. Counts only.
+   A local model (Qwen3.5 9B, served by Ollama on 127.0.0.1 only, with its step-by-step "thinking" turned off) writes a few sentences about each relationship from the windows `retrieve` picked. Every sentence must end with the numbers of the messages behind it. One that doesn't, or that cites a message it was never shown, is rejected and counted, never repaired, and the database refuses it as well. The model is pinned to one build; `doctor` says whether it is installed. Counts only.
 
    To read what it wrote about someone, each sentence over the messages it cites, and the lines it was not allowed to keep, run this in your own terminal:
    ```sh
