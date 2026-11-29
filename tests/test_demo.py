@@ -230,3 +230,36 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
     assert q("SELECT count(*) FROM claim_checks") == q("SELECT count(*) FROM claims")
     # and nothing tried to leave the machine
     assert offline_watch == []
+
+
+def fake_steps(monkeypatch, fail=None):
+    """Stand in for each `python -m memgraph STEP`, recording the steps; every
+    other subprocess (the cloud-sync check's xattr) runs for real."""
+    import subprocess
+    real, ran = subprocess.run, []
+
+    def run(cmd, **kw):
+        if cmd[1:3] != ["-m", "memgraph"]:
+            return real(cmd, **kw)
+        ran.append(cmd[-1])
+        return subprocess.CompletedProcess(cmd, 3 if cmd[-1] == fail else 0, "")
+    monkeypatch.setattr(demo_script.subprocess, "run", run)
+    return ran
+
+
+def test_without_the_model_narrate_and_ground_are_skipped_and_said_to_be(tmp_path, monkeypatch):
+    import io
+    monkeypatch.setattr(demo_script, "model_ready", lambda: False)
+    ran = fake_steps(monkeypatch)
+    out = io.StringIO()
+    assert demo_script.main(["--dir", str(tmp_path / "d")], out=out) == 0
+    assert ran == ["ingest", "resolve", "graph", "shape", "retrieve", "verify"]
+    assert "=== narrate: skipped" in out.getvalue() and "=== ground: skipped" in out.getvalue()
+
+
+def test_a_failing_step_stops_the_run(tmp_path, monkeypatch):
+    import io
+    monkeypatch.setattr(demo_script, "model_ready", lambda: True)
+    ran = fake_steps(monkeypatch, fail="graph")
+    assert demo_script.main(["--dir", str(tmp_path / "d")], out=io.StringIO()) == 3
+    assert ran == ["ingest", "resolve", "graph"]
