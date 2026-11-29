@@ -144,9 +144,33 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    One file with every prompt the narrator was sent, the sentences it kept and the lines it was refused, and every yes/no question put to the judge. It holds message text, so it goes to your private data folder (owner-only, never cloud-synced) and only the path is printed. The judge's answers stay out of it until every sentence is labelled, so they cannot sway your labels.
 9. Run the tests: `uv run pytest`
 
-Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is done: on 2026-11-28 the local model narrated all 25 relationships, 130 sentences kept, each citing only messages it was shown. M7 (groundedness) is built and has run once on those sentences; its number waits on the owner labelling 50 of them.
+Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is done: on 2026-11-28 the local model narrated all 25 relationships, 130 sentences kept, each citing only messages it was shown. M7 (groundedness) has its number: see [Results](#results-does-the-narrator-make-things-up-m7) below.
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
+
+## Results: does the narrator make things up? (M7)
+
+Measured 2026-11-29 on the owner's own message history.
+
+**Method.** The local model narrated all 25 relationships. It wrote 151 lines. 18 of them (12%) were refused before any check, because they cited nothing or cited a message the model was never shown. That left 130 sentences. The owner labelled 129 of them by hand with one question: *do the messages this sentence cites show that it is true?* The labelling screen shows the sentence and its cited messages exactly as the model saw them, dates included, and nothing the automatic checker thought.
+
+**Result: 2 of 129 sentences (2%, 95% interval 0–5%) are not shown by the messages they cite.** The first pass of labelling found 7 (5%). On a second look the owner judged all 7 fair and found 2 others.
+
+<!-- Examples: paste 3–5 from `uv run python -m memgraph ground --examples` (owner-run), with
+     names and details changed: the 2 "not shown" sentences, and 1–3 the checker wrongly rejected. -->
+
+**The automatic checker does not work, and the report says so.** The plan was two tiers. First, embedding similarity between a sentence and its sources. Second, for the unclear middle, a yes/no question to the same local model. Its thresholds were fitted on half the owner's labels and scored on the other half:
+
+| | |
+|---|---|
+| Agreement with the owner, held-out half | 94% (95% interval 85–98%) |
+| Calling every sentence supported would score | 97% |
+| "Not shown" sentences caught, held-out half | 0 of 2 |
+| Balanced accuracy (50% is a coin flip) | 48% |
+
+The yes/no judge alone, on all 129 labels, rejects 35 of the 127 sentences the owner accepts (28%). Three ways of asking it were tried: as written, reworded to accept a fair summary, and allowed to reason before answering. They scored 54–61% balanced accuracy, against a bar of 85%. So `memgraph ground` reports the owner's 2% as the result, and gives the checker's flags as a count, not a rate.
+
+**Limits.** This is one person's history, labelled by one person, who also built the tool. With 2 made-up sentences in 129, no checker can be validated on this data: measuring how many it catches would need many more labelled failures. The numbers will move if the labels are revised. The full record, including the judge trials, is in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md).
 
 ## Privacy guarantees
 
