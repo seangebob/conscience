@@ -6,6 +6,15 @@ a system that reads message histories that can turn into:
     - every sentence points back to the exact messages that justify it.
 
 nothing leaves the machine.
+## Try it without your data
+
+```sh
+uv sync
+uv run python scripts/fetch_model.py   # once: the small embedding model
+uv run python scripts/demo.py
+```
+This builds three years of made-up texts with six people who don't exist, then runs every step on them in a folder of their own (`~/Library/Application Support/memgraph-demo`, never your real data folder). Each relationship is written to have a known shape, and both of the real chat.db's encoding quirks are in there. With the local model running (step 9 below), it narrates and checks those relationships too; without it, those two steps are skipped. Everything it prints is about made-up people, so it's safe to show. CI runs it on every push.
+
 ## Setup
 
 Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinstalled).
@@ -157,9 +166,12 @@ Measured 2026-11-29 on the owner's own message history.
 
 **Result: 0 of 129 sentences are not shown by the messages they cite (95% interval 0–3%).** The first pass of labelling marked 7 as "not shown". On re-reading, the owner judged every one a fair summary of its messages. The citation rule throws away the worst lines before any check, and of what got through, the owner found nothing unsupported.
 
-<!-- Examples: paste 2–4 from `uv run python -m memgraph ground --examples` (owner-run), with
-     names and details changed: sentences the checker wrongly rejected, and one first labelled
-     "not shown" that turned out fair on a second read. -->
+**A made-up sentence, on made-up data.** The demo history shows what a failure looks like, with nothing private in it. Narrating "Maya Chen", the model was shown 23 messages: her signing up for a climbing gym, a long weekend in Montreal, a new job, holiday plans. It wrote only this:
+
+> You and Maya Chen planned a hiking trip for the long weekend. [3, 5]
+> Maya Chen asked you to bring the tent. [6]
+
+The messages it cites are "intro class is thursday at 7, come with me", "I will absolutely laugh" and "I finally sent the V3 on the overhang". No message mentions hiking or a tent. Both sentences cite messages the model really was shown, so the citation rule couldn't stop them, and the checker flagged both.
 
 **The automatic checker does not work, and the report says so.** The plan was two tiers. First, embedding similarity between a sentence and its sources. Second, for the unclear middle, a yes/no question to the same local model. Its thresholds were fitted on half the owner's labels and scored on the other half:
 
@@ -172,7 +184,17 @@ Measured 2026-11-29 on the owner's own message history.
 
 The yes/no judge on its own rejects 36 of the 129 sentences the owner accepts (28%). Rewording it to accept a fair summary didn't help (38 of 129). Letting it reason before answering didn't either: on a sample of 35 it rejected 12, and 5 of its answers weren't a plain yes or no. So `memgraph ground` reports the owner's labels as the result and gives the checker's flags as a count, not a rate.
 
-**Limits.** This is one person's history, labelled by one person, who also built the tool. With no made-up sentences among 129, nothing can show whether a checker would catch one. Testing that would need narrations with known failures planted in them. The numbers will move if the labels are revised. The full record, including the judge trials, is in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md).
+**On sentences with known answers, the judge works, and the two tiers hide it.** With no made-up sentences among the owner's labels, there was nothing to catch. So `scripts/planted.py` plants them on the demo history: 14 true sentences and 39 false ones, each wrong in one way (an added detail, the wrong person, the wrong time, the opposite, or a swapped fact). Each is checked exactly as `ground` checks a narrated sentence:
+
+| How it decides | False sentences caught | True sentences rejected |
+|---|---|---|
+| Similarity alone | 0 of 39 | 0 of 14 |
+| The yes/no judge alone | 36 of 39 (92%) | 3 of 14 |
+| Both tiers, as `ground` decides | 6 of 39 (15%) | 0 of 14 |
+
+Similarity measures whether a sentence is about the same thing as its sources, not whether it's true, and every planted falsehood is on topic. The design let high similarity mark a sentence supported before the judge's answer counted, which throws away most of what the judge catches. Planted falsehoods are cleaner than the model's own mistakes, and on the owner's real sentences the judge rejects more true ones (28%). So this shows the judge can catch made-up sentences, not how often it would catch the narrator's.
+
+**Limits.** This is one person's history, labelled by one person, who also built the tool. With no made-up sentences among 129, the owner's labels can't show whether a checker would catch one; the planted sentences can, but only for simpler mistakes than the model's own. The numbers will move if the labels are revised. The full record, including the judge trials, is in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md).
 
 ## Privacy guarantees
 
