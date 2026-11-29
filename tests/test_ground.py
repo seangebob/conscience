@@ -770,9 +770,11 @@ def test_enough_labels_calibrate_the_run_and_its_verdicts(many):
 def test_the_report_gives_the_number_with_its_method(many):
     text = checks.format_report(ground(many, FakeEmbedder(), judged_right(many)))
     assert "PROVISIONAL" not in text
-    assert "UNGROUNDED: 6 of 12 sentences (50%) are not shown by the messages they cite" in text
+    assert "BY THE VERIFIER: 6 of 12 sentences (50%) are not shown by the messages they cite" in text
+    assert "BY YOUR OWN JUDGEMENT: 6 of 12 sentences (50%" in text
     assert "agreement with you" in text and "100%" in text and "meets the 85% bar" in text
     assert "which it never saw" in text and "judge alone 100%" in text
+    assert "calling everything supported would score" in text and "NO BETTER" not in text
     assert "BELOW the 100 the milestone asks for" in text
     assert "were refused for an uncited or unshown source" not in text or "0 (0%)" in text
 
@@ -847,7 +849,7 @@ def test_the_calibrated_report_prints_no_text(many, tmp_path, monkeypatch, capsy
     monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["ground"]) == 0
     out = capsys.readouterr()
-    assert "UNGROUNDED" in out.out and "topic number" not in out.out + out.err
+    assert "BY THE VERIFIER" in out.out and "topic number" not in out.out + out.err
     assert main(["ground", "--examples", "-n", "2"]) == 0
     assert "topic number" in capsys.readouterr().out          # the owner's view does show it
 
@@ -869,10 +871,15 @@ def test_the_ungrounded_count_adds_both_tiers():
          "gold": {"labelled": 60, "supported": 40, "unsupported": 20, "waiting": 0},
          "m6": {"lines": 0, "refused": 0},
          "fit": {"fitted_on": 30, "tested_on": 30, "agreement": 0.9, "agreement_low": 0.75,
-                 "agreement_high": 0.97, "judge_alone": 0.8, "similarity_alone": 0.7}}
+                 "agreement_high": 0.97, "judge_alone": 0.8, "similarity_alone": 0.7,
+                 "balanced": 0.82, "caught": 6, "not_shown": 8, "false_alarms": 1, "shown": 22,
+                 "baseline": 22 / 30}}
     text = checks.format_report(r)
-    assert "UNGROUNDED: 5 of 10 sentences (50%)" in text
-    assert "(95% interval 75%–97%)" in text and "similarity alone            70%" in text
+    assert "BY THE VERIFIER: 5 of 10 sentences (50%)" in text
+    assert "(95% interval 75%–97%)" in text and "similarity alone 70%" in text
+    assert "caught 6 of the 8 you said are not shown (75%, 95% interval" in text
+    assert "flagged 1 of the 22 you said are shown, by mistake" in text
+    assert "balanced accuracy 82%" in text and "meets the 85% bar" in text
 
 
 def test_undecided_sentences_are_not_shown_as_caught(narrated):
@@ -884,3 +891,116 @@ def test_undecided_sentences_are_not_shown_as_caught(narrated):
     out = io.StringIO()
     show_examples(narrated, 3, out)
     assert "unsupported by the messages they cite: 0 of 4" in out.getvalue()
+
+
+# --- few "not shown" labels: agreement alone would flatter a verifier that does nothing ------
+
+def lopsided(k, i):
+    """Mostly supported, as the owner's real labels were: 1 in 10 not shown. Similarity
+    sees nothing; the judge is right."""
+    label = "unsupported" if i % 10 == 0 else "supported"
+    return Labelled(k, 0.5 + (i % 7) / 100, "no" if label == "unsupported" else "yes", label)
+
+
+def test_the_fit_weighs_both_kinds_of_label_equally():
+    """Plain agreement would let the 1-in-10 "not shown" be thrown away; balanced cannot."""
+    def judge_wrong_on_negatives(k, i):
+        r = lopsided(k, i)
+        return Labelled(k, 0.2 if r.label == "unsupported" else r.similarity, "yes", r.label)
+    rows = rows_for(False, 40, judge_wrong_on_negatives) + rows_for(True, 40, judge_wrong_on_negatives)
+    f = fit(rows)
+    assert f.caught == (4, 4)               # low similarity catches what the judge waves through
+    assert f.balanced == 1.0
+
+
+def test_balanced_accuracy_is_the_mean_of_each_kind():
+    rows = [Labelled("a", 0.9, None, "supported"), Labelled("b", 0.9, None, "supported"),
+            Labelled("c", 0.9, None, "supported"), Labelled("d", 0.9, None, "unsupported")]
+    assert calibrate.agreement(rows, 0.5, 0.5) == 0.75
+    assert calibrate.balanced(rows, 0.5, 0.5) == 0.5
+    assert calibrate.balanced(rows[:3], 0.5, 0.5) == 1.0     # one kind only: its own agreement
+    assert calibrate.balanced([], 0.5, 0.5) == 0.0
+
+
+def test_catches_false_alarms_and_the_do_nothing_baseline_are_counted_on_held_out_labels():
+    def mixed(k, i):
+        r = lopsided(k, i)
+        judge = r.judge if i % 5 else ("yes" if r.judge == "no" else "no")   # 1 in 5 wrong
+        return Labelled(k, r.similarity, judge, r.label)
+    test = rows_for(True, 40, mixed)
+    f = fit(rows_for(False, 40, lopsided) + test)
+    called = [verdict(r.similarity, r.judge, f.low, f.high)[0] for r in test]
+    no = [c for c, r in zip(called, test) if r.label == "unsupported"]
+    yes = [c for c, r in zip(called, test) if r.label == "supported"]
+    assert f.caught == (no.count("unsupported"), len(no)) and len(no) == 4
+    assert f.false_alarms == (yes.count("unsupported"), len(yes))
+    assert f.baseline == len(yes) / 40 == 0.9
+
+
+def test_beating_85_percent_is_not_enough_if_doing_nothing_scores_higher():
+    f = calibrate.Fit(0.3, 0.6, 40, 40, 0.88, (0.7, 0.95), None, 0.5, 0.5, (0, 4), (1, 36), 0.9)
+    assert not f.meets_bar
+    g = calibrate.Fit(0.3, 0.6, 40, 40, 0.95, (0.8, 0.99), None, 0.5, 0.9, (3, 4), (1, 36), 0.9)
+    assert g.meets_bar
+
+
+def report_with(**fit):
+    base = {"fitted_on": 40, "tested_on": 40, "agreement": 0.9, "agreement_low": 0.77,
+            "agreement_high": 0.96, "judge_alone": 0.5, "similarity_alone": 0.5, "balanced": 0.5,
+            "caught": 0, "not_shown": 4, "false_alarms": 0, "shown": 36, "baseline": 0.9}
+    return {"claims": 130, "narrations": 25, "quantiles": [0.3, 0.66, 0.8],
+            "tier1_supported": 130, "tier1_unsupported": 0, "tier2_supported": 0,
+            "tier2_unsupported": 0, "undecided": 0, "low": -1.0, "high": -1.0,
+            "calibrated": True, "judge_model": "j",
+            "gold": {"labelled": 94, "supported": 87, "unsupported": 7, "waiting": 0},
+            "m6": {"lines": 0, "refused": 0}, "fit": {**base, **fit}}
+
+
+def test_a_verifier_that_calls_everything_supported_is_named_as_such():
+    text = checks.format_report(report_with())
+    assert "calling everything supported would score 90% — the verifier does NO BETTER" in text
+    assert "caught 0 of the 4 you said are not shown (0%" in text
+    assert "BELOW the 85% bar: above it only by calling things supported" in text
+
+
+def test_no_not_shown_label_held_out_means_catching_is_untested():
+    text = checks.format_report(report_with(caught=0, not_shown=0, shown=40, baseline=1.0))
+    assert "none in the held-out half, so catching is untested" in text
+
+
+def test_your_own_rate_is_given_with_its_interval_and_what_is_unlabelled():
+    text = checks.format_report(report_with())
+    lo, hi = wilson(7, 94)
+    assert (f"BY YOUR OWN JUDGEMENT: 7 of 94 sentences (7%, 95% interval"
+            f" {checks.pct(lo)}–{checks.pct(hi)})") in text
+    assert "36 not labelled yet" in text
+
+
+def test_your_own_rate_shows_before_any_calibration(narrated):
+    label(narrated, ["y", "n", "q"])
+    text = checks.format_report(ground(narrated, FakeEmbedder()))
+    assert "BY YOUR OWN JUDGEMENT: 1 of 2 sentences (50%" in text and "PROVISIONAL" in text
+
+
+def test_catching_rare_fabrications_is_worth_a_few_false_alarms():
+    """The case plain agreement gets wrong. The judge waves everything through; a
+    similarity cut catches all the "not shown" sentences but also flags 5 shown ones.
+    Plain agreement prefers to catch nothing (90% vs 87.5%); balanced takes the cut."""
+    def costly(k, i):
+        label = "unsupported" if i % 10 == 0 else "supported"
+        low = label == "unsupported" or i % 10 == 1 or i % 40 == 2
+        return Labelled(k, 0.40 if low else 0.8, "yes", label)
+    tune = rows_for(False, 40, costly)
+    assert calibrate.agreement(tune, -1.0, -1.0) > calibrate.agreement(tune, 0.41, 0.41)
+    f = fit(tune + rows_for(True, 40, costly))
+    assert f.caught == (4, 4) and f.false_alarms == (5, 36)
+
+
+def test_the_stored_catches_and_false_alarms_reach_the_report(many):
+    import re
+
+    text = checks.format_report(ground(many, FakeEmbedder(), judged_right(many)))
+    caught, of = map(int, re.search(r"caught (\d+) of the (\d+) you said are not shown", text).groups())
+    flagged, shown = map(int, re.search(r"flagged (\d+) of the (\d+) you said are shown", text).groups())
+    tested = int(re.search(r"scored on the other (\d+)", text).group(1))
+    assert caught == of > 0 and flagged == 0 and of + shown == tested

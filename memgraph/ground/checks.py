@@ -67,8 +67,14 @@ SCHEMA = [
         agreement        REAL,
         agreement_low    REAL,
         agreement_high   REAL,
-        judge_alone      REAL,
-        similarity_alone REAL,
+        judge_alone      REAL,              -- balanced accuracy, held out
+        similarity_alone REAL,              -- balanced accuracy, held out
+        balanced         REAL,
+        caught           INTEGER,           -- of `not_shown` held-out labels
+        not_shown        INTEGER,
+        false_alarms     INTEGER,           -- of `shown` held-out labels
+        shown            INTEGER,
+        baseline         REAL,              -- agreement of calling everything supported
         CHECK (low <= high),
         CHECK (calibrated = (agreement IS NOT NULL))
     )""",
@@ -141,13 +147,15 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
         conn.execute(
             "INSERT INTO ground_runs (run_at, embedder, judge_model, judge_version, low, high,"
             " calibrated, claims, fitted_on, tested_on, agreement, agreement_low,"
-            " agreement_high, judge_alone, similarity_alone)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " agreement_high, judge_alone, similarity_alone, balanced, caught, not_shown,"
+            " false_alarms, shown, baseline)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), embedder.model_id,
              judge.model_id if judge else None, judges.JUDGE_VERSION if judge else None,
              low, high, int(f is not None), len(rows),
              *((f.fitted_on, f.tested_on, f.agreement, *f.interval, f.judge_alone,
-                f.similarity_alone) if f else (None,) * 7)))
+                f.similarity_alone, f.balanced, *f.caught, *f.false_alarms, f.baseline)
+               if f else (None,) * 13)))
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
@@ -161,7 +169,8 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
 def report(conn: sqlite3.Connection) -> dict:
     run = conn.execute("SELECT embedder, judge_model, low, high, calibrated, fitted_on,"
                        " tested_on, agreement, agreement_low, agreement_high, judge_alone,"
-                       " similarity_alone FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
+                       " similarity_alone, balanced, caught, not_shown, false_alarms, shown,"
+                       " baseline FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
     by = Counter({(t, v): n for t, v, n in conn.execute(
         "SELECT tier, verdict, count(*) FROM claim_checks GROUP BY 1, 2")})
     scores = [s for (s,) in conn.execute("SELECT similarity FROM claim_checks ORDER BY 1")]
@@ -172,7 +181,8 @@ def report(conn: sqlite3.Connection) -> dict:
         "embedder": run[0], "judge_model": run[1], "low": run[2], "high": run[3],
         "calibrated": bool(run[4]),
         "fit": dict(zip(("fitted_on", "tested_on", "agreement", "agreement_low",
-                         "agreement_high", "judge_alone", "similarity_alone"), run[5:]))
+                         "agreement_high", "judge_alone", "similarity_alone", "balanced",
+                         "caught", "not_shown", "false_alarms", "shown", "baseline"), run[5:]))
                if run[4] else None,
         "m6": _m6(conn),
         "quantiles": [float(np.quantile(scores, q)) for q in (0.1, 0.5, 0.9)] if scores else [],
@@ -228,6 +238,15 @@ def format_report(r: dict) -> str:
                  f" messages, {g['unsupported']:,} not)"
                  + (f"; {gold.MINIMUM} needed to calibrate: `memgraph ground --label`"
                     if g["labelled"] < gold.MINIMUM else ""))
+    if g["labelled"]:
+        from memgraph.ground.calibrate import wilson   # here, not above: it imports this module
+
+        lo, hi = wilson(g["unsupported"], g["labelled"])
+        lines.append(f"  BY YOUR OWN JUDGEMENT: {g['unsupported']:,} of {g['labelled']:,} sentences"
+                     f" ({pct(g['unsupported'] / g['labelled'])}, 95% interval {pct(lo)}–{pct(hi)})"
+                     " are not shown by the messages they cite"
+                     + ("" if g["labelled"] >= r["claims"] else
+                        f"; {r['claims'] - g['labelled']:,} not labelled yet"))
     if not r["calibrated"]:
         lines.append("\nThe thresholds are provisional, not fitted to your labels: no rate above"
                      " is a measurement yet.")
@@ -236,7 +255,10 @@ def format_report(r: dict) -> str:
     f = r["fit"]
     unsupported = r["tier1_unsupported"] + r["tier2_unsupported"]
     m6 = r["m6"]
-    from memgraph.ground.calibrate import BAR as bar   # here, not above: it imports this module
+    from memgraph.ground.calibrate import BAR as bar, wilson
+    beats = f["agreement"] > f["baseline"]
+    meets = f["agreement"] >= bar and beats
+    c_lo, c_hi = wilson(f["caught"], f["not_shown"])
     lines += [
         "",
         f"thresholds fitted to your labels: under {r['low']:.2f} unsupported,"
@@ -244,13 +266,19 @@ def format_report(r: dict) -> str:
         f"  fitted on {f['fitted_on']:,} of your labels; scored on the other {f['tested_on']:,},"
         " which it never saw",
         f"agreement with you          {pct(f['agreement']):>5}   (95% interval"
-        f" {pct(f['agreement_low'])}–{pct(f['agreement_high'])})   "
-        + ("meets" if f["agreement"] >= bar else "BELOW") + f" the {pct(bar)} bar",
-        "  similarity alone          " + f"{pct(f['similarity_alone']):>5}"
-        + ("" if f["judge_alone"] is None else
-           f"   judge alone {pct(f['judge_alone'])}   (on the same held-out labels)"),
+        f" {pct(f['agreement_low'])}–{pct(f['agreement_high'])})",
+        f"  calling everything supported would score {pct(f['baseline'])}"
+        + ("" if beats else " — the verifier does NO BETTER than that"),
+        f"  caught {f['caught']:,} of the {f['not_shown']:,} you said are not shown"
+        + (f" ({pct(f['caught'] / f['not_shown'])}, 95% interval {pct(c_lo)}–{pct(c_hi)})"
+           if f["not_shown"] else " — none in the held-out half, so catching is untested"),
+        f"  flagged {f['false_alarms']:,} of the {f['shown']:,} you said are shown, by mistake",
+        f"  balanced accuracy {pct(f['balanced'])}   similarity alone {pct(f['similarity_alone'])}"
+        + ("" if f["judge_alone"] is None else f"   judge alone {pct(f['judge_alone'])}"),
+        ("meets" if meets else "BELOW") + f" the {pct(bar)} bar"
+        + ("" if beats or f["agreement"] < bar else ": above it only by calling things supported"),
         "",
-        f"UNGROUNDED: {unsupported:,} of {r['claims']:,} sentences ({pct(unsupported / r['claims'])})"
+        f"BY THE VERIFIER: {unsupported:,} of {r['claims']:,} sentences ({pct(unsupported / r['claims'])})"
         " are not shown by the messages they cite"
         + (f"; {r['undecided']:,} undecided" if r["undecided"] else ""),
         f"  sentences scored          {r['claims']:>5,}   "

@@ -11,9 +11,16 @@ Which half a label falls in is fixed by its claim's key, not chosen: a label
 cannot be moved to the side that flatters the result, and adding labels later
 never reshuffles the ones already split.
 
-The fit maximises agreement on the fitting half. A sentence the verifier
-leaves undecided counts as a disagreement — leaving the hard ones out would
-inflate the number. Among equally good thresholds the widest middle band
+The fit maximises *balanced* accuracy on the fitting half — agreement on the
+sentences the owner said are shown and on those they said are not, weighted
+equally. Plain agreement cannot be the target: on the owner's first 94
+labels only 7 were "not shown", so a verifier calling everything supported
+agreed 93% of the time while catching nothing. For the same reason the report
+gives, beside plain agreement, what that do-nothing verifier would score, how
+many of the owner's "not shown" sentences were caught, and how many of their
+"shown" ones were flagged by mistake. A sentence the verifier leaves
+undecided counts as a disagreement — leaving the hard ones out would inflate
+every number. Among equally good thresholds the widest middle band
 wins, so the judge decides wherever similarity alone does no better: only the
 judge can see a claim that inverts its sources.
 
@@ -48,12 +55,17 @@ class Fit:
     tested_on: int
     agreement: float            # held out
     interval: tuple[float, float]
-    judge_alone: float | None   # held out; None when no judge was asked
-    similarity_alone: float     # held out, its single cut fitted on the fitting half
+    judge_alone: float | None   # held out, balanced; None when no judge was asked
+    similarity_alone: float     # held out, balanced, its single cut fitted on the fitting half
+    balanced: float             # held out
+    caught: tuple[int, int]     # held out: owner's "not shown" the verifier also called unsupported
+    false_alarms: tuple[int, int]   # held out: owner's "shown" the verifier called unsupported
+    baseline: float             # held out: plain agreement of calling everything supported
 
     @property
     def meets_bar(self) -> bool:
-        return self.agreement >= BAR
+        """The milestone's 85% — and better than doing nothing, which can score higher."""
+        return self.agreement >= BAR and self.agreement > self.baseline
 
 
 def held_out(key: str) -> bool:
@@ -65,6 +77,13 @@ def agreement(rows: list[Labelled], low: float, high: float) -> float:
     if not rows:
         return 0.0
     return sum(verdict(r.similarity, r.judge, low, high)[0] == r.label for r in rows) / len(rows)
+
+
+def balanced(rows: list[Labelled], low: float, high: float) -> float:
+    """Mean of the agreement on each kind of label present: one class cannot carry it."""
+    groups = [[r for r in rows if r.label == kind] for kind in ("supported", "unsupported")]
+    groups = [g for g in groups if g]
+    return sum(agreement(g, low, high) for g in groups) / len(groups) if groups else 0.0
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
@@ -87,15 +106,21 @@ def fit(rows: list[Labelled]) -> Fit | None:
     best = None
     for i, low in enumerate(cuts):
         for high in cuts[i:]:
-            score = agreement(tune, low, high)
+            score = balanced(tune, low, high)
             # Ties: the wider band (more for the judge), then lower thresholds, for determinism.
             rank = (score, high - low, -low)
             if best is None or rank > best[0]:
                 best = (rank, low, high)
     _, low, high = best
-    single = max(cuts, key=lambda t: (agreement(tune, t, t), -t))
+    single = max(cuts, key=lambda t: (balanced(tune, t, t), -t))
     asked = any(r.judge is not None for r in rows)    # asked, even if never a plain yes/no
-    k = sum(verdict(r.similarity, r.judge, low, high)[0] == r.label for r in test)
+    called = [verdict(r.similarity, r.judge, low, high)[0] for r in test]
+    k = sum(c == r.label for c, r in zip(called, test))
+    shown = [c for c, r in zip(called, test) if r.label == "supported"]
+    not_shown = [c for c, r in zip(called, test) if r.label == "unsupported"]
     return Fit(low, high, len(tune), len(test), k / len(test), wilson(k, len(test)),
-               agreement(test, NEVER_BELOW, NEVER_ABOVE) if asked else None,
-               agreement(test, single, single))
+               balanced(test, NEVER_BELOW, NEVER_ABOVE) if asked else None,
+               balanced(test, single, single), balanced(test, low, high),
+               (not_shown.count("unsupported"), len(not_shown)),
+               (shown.count("unsupported"), len(shown)),
+               len(shown) / len(test))
