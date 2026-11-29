@@ -306,9 +306,11 @@ class FakeJudge:
         self.answers = answers or {}
         self.default = default
         self.asked: list[tuple[str, str, int]] = []
+        self.options: list[dict] = []          # think / num_predict, when a trial sets them
 
-    def generate(self, system, user, *, seed):
+    def generate(self, system, user, *, seed, **options):
         self.asked.append((system, user, seed))
+        self.options.append(options)
         statement = user.split("Statement: ", 1)[1].split("\n", 1)[0]
         return Reply(self.answers.get(statement, self.default), "stop", 80, 1, 0.01)
 
@@ -382,7 +384,8 @@ def test_another_model_or_question_is_asked_everything_again(narrated, monkeypat
     other = Other()
     ground(narrated, FakeEmbedder(), other)
     assert len(other.asked) == 4
-    monkeypatch.setattr(judges, "JUDGE_VERSION", "judge-test")
+    monkeypatch.setattr(judges, "CURRENT", judges.Question("judge-test", judges.SYSTEM,
+                                                         judges.USER))
     reworded = FakeJudge()
     ground(narrated, FakeEmbedder(), reworded)
     assert len(reworded.asked) == 4
@@ -1240,6 +1243,7 @@ def test_without_its_window_a_message_is_dated_by_its_own_day(narrated):
 def test_judge_1_is_still_the_question_it_was_and_judge_2_is_another():
     assert judges.wording_hash(rendering=None) == judges.VERSIONS["judge-1"]
     assert judges.JUDGE_VERSION == "judge-2" and judges.RENDERING == "dated"
+    assert judges.CURRENT == judges.Question("judge-2", judges.SYSTEM, judges.USER)
 
 
 def test_labelling_and_reviewing_show_the_dates_too(narrated):
@@ -1263,3 +1267,140 @@ def test_a_message_past_midnight_keeps_its_windows_heading(narrated):
     again = next(x for x in claims(narrated) if x.position == c.position
                  and x.person_id == c.person_id and x.chat_kind == c.chat_kind)
     assert again.cited[-1].day == before
+
+
+# --- judge trials -----------------------------------------------------------------------
+
+from memgraph.ground import trial  # noqa: E402
+
+
+class ByWording(FakeJudge):
+    """Answers by which question it is asked: the fair wording says yes, the rest no."""
+    def generate(self, system, user, *, seed, **options):
+        super().generate(system, user, seed=seed, **options)
+        return Reply("yes" if system == trial.FAIR_SYSTEM else "no", "stop", 80, 1, 0.01)
+
+
+def test_a_variant_asks_with_its_own_wording_and_options():
+    from memgraph.ground.evidence import Cited, Claim
+
+    c = Claim(1, "direct", 0, "You met.", "k", (Cited(1, "you", "hi", "Sat 3 May 2025"),))
+    fair = trial.VARIANTS["fair"]
+    assert fair.ask(c) == judges.USER.format(messages=c.shown(), statement="You met.")
+    assert fair.generate_options() == {}
+    assert trial.VARIANTS["think"].generate_options() == {"think": True, "num_predict": 4096}
+    assert trial.VARIANTS["current"] is judges.CURRENT
+
+
+def test_a_variants_name_changes_with_how_it_asks():
+    assert trial._named("x", "s", "u", False) != trial._named("x", "s2", "u", False)
+    assert trial._named("x", "s", "u", False) != trial._named("x", "s", "u", True)
+    assert trial.VARIANTS["fair"].version.startswith("fair-1@")
+
+
+def test_variants_answers_sit_side_by_side_and_ground_keeps_its_own(narrated):
+    label(narrated, ["y", "n", "y", "n"])
+    ground(narrated, FakeEmbedder(), FakeJudge())
+    judge = ByWording()
+    r = trial.run(narrated, judge, ["current", "fair"])
+    assert r["current"]["asked"] == 0                 # ground already asked these
+    assert r["fair"]["asked"] == 4
+    again = FakeJudge()
+    ground(narrated, FakeEmbedder(), again)
+    assert again.asked == []                          # the trial pruned nothing of ground's
+    versions = {v for (v,) in narrated.execute("SELECT DISTINCT version FROM judgements")}
+    assert versions == {"judge-2", trial.VARIANTS["fair"].version}
+
+
+def test_a_trial_never_prunes_answers_about_unlabelled_sentences(narrated):
+    ground(narrated, FakeEmbedder(), FakeJudge())     # all 4 answered
+    label(narrated, ["y", "q"])                       # only 1 labelled
+    trial.run(narrated, ByWording(), ["fair"])
+    assert narrated.execute("SELECT count(*) FROM judgements WHERE version = 'judge-2'"
+                            ).fetchone()[0] == 4
+
+
+def test_the_judge_alone_is_scored_on_every_label():
+    from memgraph.ground.evidence import Claim
+
+    class Conn:
+        pass
+
+    found = [Claim(1, "d", i, f"s{i}", f"k{i}", ()) for i in range(7)]
+    have = {"k0": "unsupported", "k1": "unsupported", "k6": "unsupported", "k2": "supported",
+            "k3": "supported", "k4": "supported", "k5": "supported"}
+    answers = {(1, "d", 0): "no", (1, "d", 1): "yes", (1, "d", 6): "unparsed",
+               (1, "d", 2): "no", (1, "d", 3): "yes", (1, "d", 4): "unparsed",
+               (1, "d", 5): "yes"}
+    import memgraph.ground.gold as g
+    old = g.labels
+    g.labels = lambda conn: have
+    try:
+        r = trial.score(Conn(), found, answers)
+    finally:
+        g.labels = old
+    # An unparsed answer is neither a catch nor a false alarm: only a plain no is.
+    assert r["caught"] == (1, 3) and r["false_alarms"] == (1, 4) and r["unparsed"] == 2
+    # Agreement with your no: 1 of 3; with your yes: 2 of 4 (the unparsed one disagrees).
+    assert r["balanced"] == pytest.approx((1 / 3 + 2 / 4) / 2)
+    assert r["sentences"] == 7 and r["caught_interval"] == wilson(1, 3)
+
+
+def test_a_sample_keeps_every_rejection_and_some_acceptances(narrated):
+    label(narrated, ["y", "n", "y", "y"])
+    every = trial.sample(narrated)
+    assert len(every) == 4
+    some = trial.sample(narrated, extra_shown=1)
+    have = gold.labels(narrated)
+    assert len(some) == 2 and sorted(have[c.key] for c in some) == ["supported", "unsupported"]
+    assert [c.key for c in some] == [c.key for c in every if c in some]   # the fixed order
+
+
+def test_thinking_is_only_turned_on_for_the_think_variant(narrated):
+    label(narrated, ["y", "n", "y", "n"])
+    judge = ByWording()
+    trial.run(narrated, judge, ["current", "fair", "think"])
+    assert judge.options == [{}] * 8 + [{"think": True, "num_predict": 4096}] * 4
+
+
+def test_the_results_table_reads_counts_only(narrated):
+    label(narrated, ["y", "n", "y", "n"])
+    text = trial.format_results(trial.run(narrated, ByWording(), ["current", "fair"]))
+    assert "current" in text and "fair" in text
+    lines = {line.split()[0]: line for line in text.splitlines()[1:3]}
+    # current says no to everything: both of your no, and both of your yes
+    assert " 2 of 2 " in lines["current"] and lines["current"].count("2 of 2") == 2
+    assert lines["fair"].count("0 of 2") == 2                      # yes to everything
+    for c in claims(narrated):
+        assert c.text not in text
+
+
+def test_the_trial_script_prints_counts_and_needs_labels(narrated, capsys):
+    import importlib.util
+    import io
+    from pathlib import Path as P
+
+    spec = importlib.util.spec_from_file_location(
+        "judge_trial", P(__file__).resolve().parents[1] / "scripts" / "judge_trial.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    db = P(narrated.execute("PRAGMA database_list").fetchone()[2])
+    narrated.commit()
+    out = io.StringIO()
+    assert script.main(["--variants", "fair"], db=db, model=ByWording(), out=out) == 1
+    assert "No labels yet" in out.getvalue()
+    label(narrated, ["y", "n", "q"])
+    narrated.commit()
+    out = io.StringIO()
+    assert script.main(["--variants", "fair", "current", "--sample", "1"], db=db,
+                       model=ByWording(), out=out) == 0
+    text = out.getvalue()
+    assert text.splitlines()[1].startswith("fair") and "1 of 1" in text
+    for c in claims(narrated):
+        assert c.text not in text + capsys.readouterr().err
+
+
+def test_the_answer_cache_key_does_not_depend_on_the_wording(narrated, monkeypatch):
+    before = [judges.evidence_hash(c) for c in claims(narrated)]
+    monkeypatch.setattr(judges, "CURRENT", judges.Question("judge-x", "other rules", "{messages} / {statement}"))
+    assert [judges.evidence_hash(c) for c in claims(narrated)] == before

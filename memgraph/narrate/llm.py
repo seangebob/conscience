@@ -90,15 +90,22 @@ class Ollama:
                 " Every narration and M7's numbers are tied to the pinned build: pull that"
                 " one, or change the pin in memgraph/narrate/llm.py on purpose.")
 
-    def generate(self, system: str, user: str, *, seed: int) -> Reply:
+    def generate(self, system: str, user: str, *, seed: int, think: bool = THINK,
+                 num_predict: int | None = None) -> Reply:
+        """`think` and `num_predict` are for M7's judge trials only; narration
+        always asks with the pinned settings. Thinking spends tokens before the
+        answer, so a trial that turns it on gives it room."""
         started = time.perf_counter()
+        options = {**OPTIONS, "seed": seed}
+        if num_predict:
+            options["num_predict"] = num_predict
         reply = _call(self.host, "/api/chat", {
             "model": MODEL,
             "messages": [{"role": "system", "content": system},
                          {"role": "user", "content": user}],
             "stream": False,
-            "think": THINK,
-            "options": {**OPTIONS, "seed": seed},
+            "think": think,
+            "options": options,
         })
         return Reply(reply.get("message", {}).get("content", ""), reply.get("done_reason", ""),
                      int(reply.get("prompt_eval_count", 0)), int(reply.get("eval_count", 0)),

@@ -677,3 +677,11 @@ def test_narrate_person_before_narrating_says_what_to_run(selected, tmp_path, mo
     monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["narrate", "--person", "6135550123"]) == 1
     assert "memgraph narrate" in capsys.readouterr().err
+
+
+def test_a_judge_trial_can_turn_thinking_on_and_give_it_room(server):
+    llm.Ollama(server).generate("system text", "user text", seed=7, think=True, num_predict=4096)
+    sent = _Ollama.chats[-1]
+    assert sent["think"] is True and sent["options"]["num_predict"] == 4096
+    assert {k: v for k, v in sent["options"].items() if k != "num_predict"} == \
+        {**{k: v for k, v in llm.OPTIONS.items() if k != "num_predict"}, "seed": 7}

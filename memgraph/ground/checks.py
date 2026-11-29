@@ -162,7 +162,7 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
             " false_alarms, shown, baseline)"
             " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), embedder.model_id,
-             judge.model_id if judge else None, judges.JUDGE_VERSION if judge else None,
+             judge.model_id if judge else None, judges.CURRENT.version if judge else None,
              low, high, int(f is not None), len(rows),
              *((f.fitted_on, f.tested_on, f.agreement, *f.interval, f.judge_alone,
                 f.similarity_alone, f.balanced, *f.caught, *f.false_alarms, f.baseline)
