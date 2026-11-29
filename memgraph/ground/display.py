@@ -22,8 +22,7 @@ from memgraph.signal.display import _who
 def _show(conn, claim, why: str, out) -> None:
     print(f"\n  {_who(conn, claim.person_id)} ({claim.chat_kind}) — {why}", file=out)
     print(f"  {claim.text}", file=out)
-    for c in claim.cited:
-        print(f"      [{c.number}] {c.speaker}: {c.text}", file=out)
+    print(claim.shown("      "), file=out)
 
 
 def _why(similarity: float, judge: str | None, tier: int) -> str:

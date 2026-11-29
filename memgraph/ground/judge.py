@@ -30,7 +30,11 @@ import sqlite3
 
 from memgraph.ground.evidence import Claim
 
-JUDGE_VERSION = "judge-1"
+# judge-2: the cited messages under the date headings the narrator saw. judge-1
+# showed them undated, and rejected 53% of the sentences the owner accepted
+# that mention a time, against 38% of those that do not.
+JUDGE_VERSION = "judge-2"
+RENDERING = "dated"      # part of what a version means, so part of its hash
 SEED = 7
 
 SYSTEM = """\
@@ -50,6 +54,7 @@ Do these messages show that the statement is true? Answer yes or no."""
 
 VERSIONS = {
     "judge-1": "aa69b52c74e757b85816c6f2caf41a7ed3f2480d5669196168ab2f885506b400",
+    "judge-2": "b67d9402c670a1b3f381936df5a0687c2d886e209f093dc624b00b44964390b4",
 }
 
 ANSWERS = ("yes", "no", "unparsed")
@@ -68,13 +73,15 @@ JUDGE_SCHEMA = [
 PERSISTENT = ("judgements",)
 
 
-def wording_hash(system: str = SYSTEM, user: str = USER) -> str:
-    return hashlib.sha256(f"{system}\x00{user}".encode("utf-8")).hexdigest()
+def wording_hash(system: str = SYSTEM, user: str = USER, rendering: str | None = RENDERING) -> str:
+    """The question's wording — and, from judge-2, how its messages are laid out,
+    which changes what is asked as surely as a reworded sentence does."""
+    text = f"{system}\x00{user}" + (f"\x00{rendering}" if rendering else "")
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def question(claim: Claim) -> str:
-    messages = "\n".join(f"[{c.number}] {c.speaker}: {c.text}" for c in claim.cited)
-    return USER.format(messages=messages, statement=claim.text)
+    return USER.format(messages=claim.shown(), statement=claim.text)
 
 
 def evidence_hash(claim: Claim) -> str:

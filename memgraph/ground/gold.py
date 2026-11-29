@@ -105,8 +105,7 @@ def session(conn: sqlite3.Connection, *, read=None, out=None, limit: int | None 
         claim = todo[i]
         print(f"\n— {done + len(added) + 1} of {min(TARGET, len(found))} —", file=out)
         print(f"\n  {claim.text}\n", file=out)
-        for c in claim.cited:
-            print(f"    [{c.number}] {c.speaker}: {c.text}", file=out)
+        print(claim.shown("    "), file=out)
         try:
             answer = read("\n  Do these messages show it? [y/n/s/u/q] ").strip().lower()
         except EOFError:
@@ -173,8 +172,7 @@ def review(conn: sqlite3.Connection, *, read=None, out=None, only: str | None = 
               + ("y — the messages show it" if now == "supported" else "n — they do not"),
               file=out)
         print(f"\n  {claim.text}\n", file=out)
-        for c in claim.cited:
-            print(f"    [{c.number}] {c.speaker}: {c.text}", file=out)
+        print(claim.shown("    "), file=out)
         try:
             answer = read("\n  Keep, change or delete? [Enter/k, y, n, d, q] ").strip().lower()
         except EOFError:

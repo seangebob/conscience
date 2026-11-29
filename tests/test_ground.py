@@ -1185,3 +1185,81 @@ def test_answers_are_read_in_any_case(narrated):
     labelled_all(narrated)
     done, _ = review(narrated, ["N", "Y", "K", "Q"])
     assert done == {"reviewed": 3, "changed": 2, "deleted": 0}
+
+
+# --- judge-2: the dates the narrator saw ---------------------------------------------------
+
+def heading_above(prompt: str, line: str) -> str:
+    """The date heading the prompt shows above a numbered line."""
+    lines = prompt.splitlines()
+    i = lines.index(line)
+    return next(x for x in reversed(lines[:i]) if x and not x.startswith("["))
+
+
+def test_each_cited_message_carries_the_date_the_prompt_showed_above_it(narrated):
+    for c in claims(narrated):
+        prompt = build(narrated, c.person_id, c.chat_kind).user
+        for x in c.cited:
+            assert x.day == heading_above(prompt, f"[{x.number}] {x.speaker}: {x.text}")
+
+
+def test_the_judge_sees_the_dates_as_the_prompt_laid_them_out(narrated):
+    for c in claims(narrated):
+        q = judges.question(c)
+        prompt = build(narrated, c.person_id, c.chat_kind).user.splitlines()
+        block = q.split("Messages:\n", 1)[1].split("\n\nStatement:", 1)[0].splitlines()
+        assert block == c.shown().splitlines()
+        assert [x for x in block if not x.startswith("[")] == \
+            [x for x in dict.fromkeys(y.day for y in c.cited)]
+        assert all(x in prompt for x in block)
+
+
+def test_a_heading_is_given_once_for_consecutive_messages_on_one_day():
+    from memgraph.ground.evidence import Cited, Claim
+
+    c = Claim(1, "direct", 0, "s", "k", (Cited(1, "you", "a", "Sat 3 May 2025"),
+                                         Cited(2, "Sam", "b", "Sat 3 May 2025"),
+                                         Cited(5, "Sam", "c", "Mon 12 May 2025")))
+    assert c.shown("  ") == ("  Sat 3 May 2025\n  [1] you: a\n  [2] Sam: b\n"
+                             "  Mon 12 May 2025\n  [5] Sam: c")
+
+
+def test_without_its_window_a_message_is_dated_by_its_own_day(narrated):
+    from memgraph.narrate.prompt import heading
+
+    narrated.execute("DELETE FROM selections")
+    for c in claims(narrated):
+        for x in c.cited:
+            ts = narrated.execute(
+                "SELECT m.ts_unix FROM narration_messages nm JOIN messages m ON m.id = nm.message_id"
+                " WHERE nm.person_id = ? AND nm.chat_kind = ? AND nm.number = ?",
+                (c.person_id, c.chat_kind, x.number)).fetchone()[0]
+            assert x.day == heading(ts)
+
+
+def test_judge_1_is_still_the_question_it_was_and_judge_2_is_another():
+    assert judges.wording_hash(rendering=None) == judges.VERSIONS["judge-1"]
+    assert judges.JUDGE_VERSION == "judge-2" and judges.RENDERING == "dated"
+
+
+def test_labelling_and_reviewing_show_the_dates_too(narrated):
+    first = gold.order(claims(narrated))[0]
+    _, out = label(narrated, ["y", "q"])
+    assert first.shown("    ") in out
+    _, out = review(narrated, ["q"])
+    assert first.shown("    ") in out
+
+
+def test_a_message_past_midnight_keeps_its_windows_heading(narrated):
+    """The prompt dates a window by its first message; one sent after midnight in
+    that window is still shown under the earlier day, so the judge must see it there."""
+    c = claims(narrated)[0]
+    last = c.cited[-1]
+    before = last.day
+    narrated.execute(
+        "UPDATE messages SET ts_unix = ts_unix + 86400 WHERE id = (SELECT message_id FROM"
+        " narration_messages WHERE person_id = ? AND chat_kind = ? AND number = ?)",
+        (c.person_id, c.chat_kind, last.number))
+    again = next(x for x in claims(narrated) if x.position == c.position
+                 and x.person_id == c.person_id and x.chat_kind == c.chat_kind)
+    assert again.cited[-1].day == before

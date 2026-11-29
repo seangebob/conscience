@@ -79,6 +79,12 @@ class Prompt:
             f"{self.version}\x00{self.system}\x00{self.user}".encode("utf-8")).hexdigest()
 
 
+def heading(ts: int) -> str:
+    """The date line above each window in the prompt, e.g. "Sat 3 May 2025"."""
+    day = datetime.fromtimestamp(ts).astimezone()
+    return f"{day:%a} {day.day} {day:%b %Y}"
+
+
 def _clean(text: str) -> str:
     flat = " ".join(text.split())
     return flat if len(flat) <= MAX_CHARS else flat[:MAX_CHARS - 1].rstrip() + "…"
@@ -111,8 +117,7 @@ def build(conn: sqlite3.Connection, person_id: int, kind: str) -> Prompt | None:
     for window_id, first_ts, message_id, mine, text, author in rows:
         if window_id != window:
             window = window_id
-            day = datetime.fromtimestamp(first_ts).astimezone()
-            lines.append(("" if not lines else "\n") + f"{day:%a} {day.day} {day:%b %Y}")
+            lines.append(("" if not lines else "\n") + heading(first_ts))
         if mine:
             speaker = "you"
         elif kind == "direct" or author == person_id:
