@@ -99,6 +99,17 @@ def similarities(found: list[Claim], embedder) -> list[float]:
     return [float(np.clip(vectors[i] @ vectors[n + i], -1.0, 1.0)) for i in range(n)]
 
 
+def verifier_passes(conn: sqlite3.Connection) -> bool | None:
+    """Whether the last run's verifier met the bar: True, False, or None if not calibrated."""
+    from memgraph.ground.calibrate import BAR   # here, not above: it imports this module
+
+    row = conn.execute("SELECT calibrated, agreement, baseline FROM ground_runs"
+                       " ORDER BY rowid DESC LIMIT 1").fetchone()
+    if not row or not row[0]:
+        return None
+    return row[1] >= BAR and row[1] > row[2]
+
+
 def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict):
     """The current sentences the owner labelled, once per key, with what the verifier read."""
     from memgraph.ground.calibrate import Labelled

@@ -14,6 +14,7 @@ import sys
 
 from memgraph.ground import gold
 from memgraph.ground.calibrate import held_out
+from memgraph.ground.checks import verifier_passes
 from memgraph.ground.evidence import claims as load_claims
 from memgraph.signal.display import _who
 
@@ -44,16 +45,27 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
         return 0
     at = lambda c: checks[(c.person_id, c.chat_kind, c.position)]  # noqa: E731
 
+    # Yours first: whatever the verifier can do, these are sentences a person read
+    # against their sources and found unsupported — the examples worth quoting.
+    have = gold.labels(conn)
+    yours = [c for c in found if have.get(c.key) == "unsupported"]
+    print(f"Sentences YOU labelled as not shown by the messages they cite: {len(yours):,} of"
+          f" {sum(c.key in have for c in found):,} labelled", file=out)
+    for c in yours:
+        _show(conn, c, "you said not shown", out)
+
+    passes = verifier_passes(conn)
     caught = sorted((c for c in found if at(c)[3] == "unsupported"),
                     key=lambda c: (at(c)[2], at(c)[0]))
-    print(f"Sentences the verifier finds unsupported by the messages they cite:"
-          f" {len(caught):,} of {len(found):,}"
+    title = "Caught by the verifier" if passes else (
+        "Flagged by the verifier — NOT caught fabrications, because it "
+        + ("is below the bar" if passes is False else "is not calibrated to your labels yet"))
+    print(f"\n\n{title}: {len(caught):,} of {len(found):,}"
           + (f", the first {min(n, len(caught))} shown" if len(caught) > n else ""), file=out)
     for c in caught[:n]:
         s, j, t, _ = at(c)
         _show(conn, c, _why(s, j, t), out)
 
-    have = gold.labels(conn)
     wrong = [c for c in found if c.key in have and at(c)[3] != have[c.key]]
     print(f"\n\nWhere the verifier and your labels disagree: {len(wrong):,} of"
           f" {sum(c.key in have for c in found):,} labelled", file=out)
@@ -62,5 +74,7 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
         side = "a label it was scored on" if held_out(c.key) else "a label it was fitted to"
         mine = "shown" if have[c.key] == "supported" else "not shown"
         _show(conn, c, f"you said {mine}, it said {v} ({_why(s, j, t)}); {side}", out)
-    print("\nQuote the catches you choose in the README, with the misses beside them.", file=out)
+    print("\nQuote " + ("the catches you choose" if passes else
+                        "from the sentences you labelled not shown")
+          + " in the README, with the misses beside them.", file=out)
     return len(caught)

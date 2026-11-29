@@ -818,7 +818,8 @@ def test_examples_show_the_catches_and_the_misses(many):
     out = io.StringIO()
     show_examples(many, 3, out)
     text = out.getvalue()
-    assert "unsupported by the messages they cite" in text
+    assert "Sentences YOU labelled as not shown by the messages they cite: 6 of 12 labelled" in text
+    assert text.count("— you said not shown\n") == 6
     assert "Where the verifier and your labels disagree" in text
     assert "you said not shown, it said supported" in text
     assert "a label it was scored on" in text or "a label it was fitted to" in text
@@ -890,7 +891,7 @@ def test_undecided_sentences_are_not_shown_as_caught(narrated):
     ground(narrated, Scripted(narrated, {FIRST: 0.45, SECOND: 0.45}), FakeJudge(default="hm"))
     out = io.StringIO()
     show_examples(narrated, 3, out)
-    assert "unsupported by the messages they cite: 0 of 4" in out.getvalue()
+    assert "is not calibrated to your labels yet: 0 of 4" in out.getvalue()
 
 
 # --- few "not shown" labels: agreement alone would flatter a verifier that does nothing ------
@@ -1014,3 +1015,46 @@ def test_a_verifier_below_the_bar_on_its_own_merits_gives_no_rate(many):
     assert "BELOW the 85% bar" in text
     assert "BY THE VERIFIER: not a measurement" in text
     assert "BY YOUR OWN JUDGEMENT: 6 of 12" in text
+
+
+def examples(conn, n=3):
+    import io
+
+    from memgraph.ground.display import show_examples
+
+    out = io.StringIO()
+    show_examples(conn, n, out)
+    return out.getvalue()
+
+
+def test_a_verifier_that_passed_shows_catches(many):
+    ground(many, FakeEmbedder(), judged_right(many))
+    text = examples(many)
+    assert "\n\nCaught by the verifier: 6 of 12" in text and "NOT caught" not in text
+    assert "Quote the catches you choose" in text
+
+
+def test_a_verifier_below_the_bar_shows_flags_not_catches(many):
+    ground(many, FakeEmbedder(), FakeJudge(default="no"))
+    text = examples(many)
+    assert "Flagged by the verifier — NOT caught fabrications, because it is below the bar" in text
+    assert "Caught by the verifier" not in text
+    assert "Quote from the sentences you labelled not shown" in text
+
+
+def test_an_uncalibrated_verifier_shows_flags_not_catches(narrated):
+    ground(narrated, FakeEmbedder(), FakeJudge(default="no"))
+    text = examples(narrated)
+    assert "because it is not calibrated to your labels yet" in text
+    assert "Sentences YOU labelled as not shown by the messages they cite: 0 of 0 labelled" in text
+
+
+def test_passing_means_the_bar_and_beating_doing_nothing(many):
+    from memgraph.ground.checks import verifier_passes
+
+    ground(many, FakeEmbedder(), judged_right(many))
+    assert verifier_passes(many) is True
+    many.execute("UPDATE ground_runs SET agreement = 0.9, baseline = 0.95")
+    assert verifier_passes(many) is False
+    many.execute("UPDATE ground_runs SET agreement = 0.8, baseline = 0.5")
+    assert verifier_passes(many) is False
