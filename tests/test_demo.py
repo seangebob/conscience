@@ -1,0 +1,232 @@
+"""M9: the made-up history, and every step of the pipeline run on it.
+
+The demo is what CI and a fresh clone run instead of anyone's messages, so
+these tests hold it to what it promises: it is made up (fictional numbers
+only), it is the same every time, it carries the two encoding problems the
+real chat.db has, and each relationship reads as the shape it was written to
+have. The whole pipeline then runs on it in this process — under the network
+guard, with a hook that records any attempt to reach another machine.
+"""
+
+import os
+import sqlite3
+import sys
+
+import pytest
+
+from memgraph import db as memdb
+from memgraph.demo import history
+from memgraph.retrieve import model
+
+sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1] / "scripts"))
+import demo as demo_script  # noqa: E402
+
+EXPECTED_SHAPES = {("Mom", "direct"): "steady", ("Maya Chen", "direct"): "steady",
+                   ("Theo Park", "direct"): "faded", ("Sam Okafor", "direct"): "reawakened",
+                   ("Priya Nair", "direct"): "new", ("Jonah Weiss", "direct"): "seasonal"}
+
+
+@pytest.fixture(scope="module")
+def built(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("demo")
+    return folder, history.build(folder)
+
+
+def snapshot(folder):
+    conn = sqlite3.connect(folder / "snapshots" / "chat.db")
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+# -- the history -------------------------------------------------------------
+
+def test_every_handle_is_made_up(built):
+    folder, _ = built
+    for (ident,) in snapshot(folder).execute("SELECT id FROM handle"):
+        assert (ident.startswith("+161355501") or ident.endswith("@example.com")
+                or ident == history.CODES), ident
+
+
+def test_the_same_seed_writes_the_same_history(built, tmp_path):
+    folder, counts = built
+    again = history.build(tmp_path)
+    assert again == counts
+    assert ((tmp_path / "snapshots" / "chat.db").read_bytes()
+            == (folder / "snapshots" / "chat.db").read_bytes())
+    other = history.build(tmp_path / "other", seed=8)
+    assert other != counts
+
+
+def test_it_carries_both_encoding_problems_and_tapbacks(built):
+    folder, counts = built
+    conn = snapshot(folder)
+    seconds = conn.execute("SELECT count(*) FROM message WHERE date < 1e11"
+                           " AND associated_message_type = 0").fetchone()[0]
+    blob_only = conn.execute("SELECT count(*) FROM message WHERE text IS NULL"
+                             " AND attributedBody IS NOT NULL").fetchone()[0]
+    assert seconds == counts["in_seconds"] > 100
+    assert blob_only == counts["in_blob"] > 100
+    assert counts["tapbacks"] > 0
+    assert counts["rows"] == counts["messages"] + counts["tapbacks"]
+
+
+def test_the_manifest_matches_the_snapshot(built):
+    import hashlib
+    import json
+    folder, counts = built
+    manifest = json.loads((folder / "snapshots" / "manifest.json").read_text())
+    assert manifest["chat_db"]["message_rows"] == counts["rows"]
+    assert manifest["chat_db"]["sha256"] == hashlib.sha256(
+        (folder / "snapshots" / "chat.db").read_bytes()).hexdigest()
+    assert manifest["demo"] is True and (folder / history.MARKER).exists()
+
+
+# -- the script never writes over real data ----------------------------------
+
+def test_the_script_refuses_the_real_data_folder(monkeypatch, tmp_path):
+    monkeypatch.setenv("MEMGRAPH_DATA_DIR", str(tmp_path / "real"))
+    for folder in (memdb.DEFAULT_DATA_DIR, tmp_path / "real"):
+        with pytest.raises(demo_script.NotADemoFolder, match="real data folder"):
+            demo_script.check_folder(folder)
+
+
+def test_the_script_refuses_a_folder_it_did_not_make(tmp_path):
+    (tmp_path / "memory.db").write_text("someone's")
+    with pytest.raises(demo_script.NotADemoFolder, match="did not make"):
+        demo_script.check_folder(tmp_path)
+    assert demo_script.main(["--dir", str(tmp_path), "--build-only"]) == 2
+    assert (tmp_path / "memory.db").read_text() == "someone's"
+
+
+def test_the_script_rebuilds_its_own_folder(tmp_path):
+    import io
+    out = io.StringIO()
+    folder = tmp_path / "demo"
+    assert demo_script.main(["--dir", str(folder), "--build-only"], out=out) == 0
+    assert demo_script.main(["--dir", str(folder), "--build-only"], out=out) == 0
+    assert "made-up messages" in out.getvalue() and (folder / history.MARKER).exists()
+
+
+def test_each_run_starts_from_the_snapshot_not_the_last_run(tmp_path):
+    import io
+    folder = tmp_path / "demo"
+    assert demo_script.main(["--dir", str(folder), "--build-only"], out=io.StringIO()) == 0
+    (folder / "memory.db").write_text("left over from the last run")
+    assert demo_script.main(["--dir", str(folder), "--build-only"], out=io.StringIO()) == 0
+    assert not (folder / "memory.db").exists()
+
+
+# -- the whole pipeline, offline ---------------------------------------------
+
+class StandInModel:
+    """Answers like the local model, without one: a narration that cites the
+    first two messages it was shown, and "yes" to every judge's question."""
+    model_id = "stand-in@demo"
+
+    def __init__(self, *_, **__):
+        pass
+
+    def generate(self, system, user, *, seed, **_):
+        import re
+        from memgraph.ground import judge
+        from memgraph.narrate.llm import Reply
+        if system == judge.SYSTEM:
+            return Reply("yes", "stop", 50, 1, 0.0)
+        shown = re.findall(r"^\s*\[(\d+)\]", user, flags=re.M)[:2]
+        return Reply(f"You two kept in touch through these messages. [{', '.join(shown)}]",
+                     "stop", 100, 20, 0.0)
+
+
+LOCAL = ("127.0.0.1", "::1", "localhost")
+
+
+@pytest.fixture
+def offline_watch(monkeypatch):
+    """Every attempt this process makes to reach another machine: the ones the
+    guard stopped (each raises NetworkBlocked, even if the caller swallowed
+    it), and any that got past it to a real socket call."""
+    from memgraph.netguard import NetworkBlocked
+    seen, active = [], [True]
+    real_init = NetworkBlocked.__init__
+
+    def blocked(self, *args):
+        seen.append(("blocked", args))
+        real_init(self, *args)
+    monkeypatch.setattr(NetworkBlocked, "__init__", blocked)
+
+    def hook(event, args):
+        if not active[0]:
+            return
+        if event in ("socket.connect", "socket.sendto", "socket.sendmsg"):
+            address = args[1]
+        elif event in ("socket.getaddrinfo", "socket.gethostbyname"):
+            address = args
+        else:
+            return
+        host = address[0] if isinstance(address, tuple) and address else address
+        if isinstance(host, bytes):
+            host = host.decode(errors="replace")
+        if isinstance(host, str) and host not in LOCAL:
+            seen.append((event, host))
+    sys.addaudithook(hook)                 # cannot be removed: switched off instead
+    yield seen
+    active[0] = False
+
+
+def test_the_watch_sees_an_attempt_even_when_it_is_swallowed(offline_watch):
+    import socket
+    try:
+        socket.create_connection(("192.0.2.1", 443), timeout=1)   # TEST-NET: never routed
+    except Exception:                      # swallowed, as careless code might
+        pass
+    assert offline_watch, "a blocked attempt went unrecorded"
+
+
+def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offline_watch):
+    if model.problems():
+        message = f"embedding model not fetched: run {model.FETCH}"
+        if os.environ.get("MEMGRAPH_REQUIRE_MODEL"):
+            pytest.fail(message)
+        pytest.skip(message)
+    from memgraph import __main__ as cli
+    from memgraph.narrate import llm
+    counts = history.build(tmp_path)
+    snap = tmp_path / "snapshots"
+    for name, value in {"DATA_DIR": tmp_path, "SNAPSHOT_DIR": snap, "CHAT_DB": snap / "chat.db",
+                        "CONTACTS_DIR": snap / "contacts", "MEMORY_DB": tmp_path / "memory.db",
+                        "OVERRIDES": tmp_path / "overrides.toml"}.items():
+        monkeypatch.setattr(memdb, name, value)
+    monkeypatch.setattr(llm, "Ollama", StandInModel)
+
+    for step in ("ingest", "resolve", "graph", "shape", "retrieve", "narrate", "ground", "verify"):
+        assert cli.main([step]) == 0, f"{step} failed:\n{capsys.readouterr().out[-2000:]}"
+    capsys.readouterr()
+
+    mem = sqlite3.connect(tmp_path / "memory.db")
+    q = lambda sql: mem.execute(sql).fetchall()  # noqa: E731
+    # M1: every message, both date encodings read as the same calendar
+    assert q("SELECT count(*) FROM messages") == [(counts["messages"],)]
+    assert q("SELECT count(*) FROM messages WHERE text_source = 'attributedBody'") == [
+        (counts["in_blob"],)]
+    assert q("SELECT min(substr(ts_utc, 1, 4)), max(substr(ts_utc, 1, 4)) FROM messages") == [
+        ("2023", "2025")]
+    # M2: Maya's phone and email are one person; the landlord stays anonymous
+    assert q("SELECT count(*) FROM person_handles ph JOIN persons p ON p.id = ph.person_id"
+             " WHERE p.name = 'Maya Chen'") == [(2,)]
+    assert q(f"SELECT count(*) > 20 FROM messages WHERE sender = '{history.MAYA_EMAIL}'") == [(1,)]
+    assert q("SELECT count(*) FROM persons WHERE kind = 'person' AND name IS NULL"
+             " AND is_self = 0") == [(1,)]
+    # M3: the three cities, each said three times or more
+    assert {n for (n,) in q("SELECT name FROM place_candidates WHERE kept = 1")} == {
+        "toronto", "montreal", "vancouver"}
+    # M4: each relationship reads as the shape it was written to have
+    shapes = {(n, k): s for n, k, s in q("SELECT p.name, s.chat_kind, s.shape FROM shapes s"
+                                         " JOIN persons p ON p.id = s.person_id")}
+    assert {key: shapes.get(key) for key in EXPECTED_SHAPES} == EXPECTED_SHAPES
+    # M5–M7: every shaped relationship picked, narrated, and every sentence checked
+    shaped = q("SELECT count(*) FROM shapes")[0][0]
+    assert q("SELECT count(DISTINCT person_id || chat_kind) FROM selections") == [(shaped,)]
+    assert q("SELECT count(DISTINCT person_id || chat_kind) FROM claims") == [(shaped,)]
+    assert q("SELECT count(*) FROM claim_checks") == q("SELECT count(*) FROM claims")
+    # and nothing tried to leave the machine
+    assert offline_watch == []
