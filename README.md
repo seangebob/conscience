@@ -1,3 +1,5 @@
+# Conscience
+
 a system that reads message histories that can turn into:
 - a graph of people, places, recurring events
 - narrated summary of relationships and life patterns
