@@ -131,7 +131,9 @@ def main(argv=None, db: Path = MEMORY_DB, out=None) -> int:
     if n["questions"]:
         print("  judge's answers: " + ("shown" if n["revealed"] else
               f"hidden until labelling is done ({n['labelled']} of {n['total']} labelled)"), file=out)
-    print("It holds message text: open it yourself, e.g. `code \"" + str(target) + "\"`.", file=out)
+    # `open -a`, not `code`: VS Code's shell command is an optional install.
+    print(f"It holds message text: open it yourself, e.g. `open -a \"Visual Studio Code\""
+          f" \"{target}\"` (or `open -t` for TextEdit).", file=out)
     return 0
 
 

@@ -130,3 +130,8 @@ def test_its_connection_cannot_write(judged, monkeypatch):
     monkeypatch.setattr(review, "render", tries_to_write)
     with pytest.raises(sqlite3.OperationalError, match="readonly"):
         run(judged)
+
+
+def test_the_hint_opens_the_file_without_the_optional_code_command(judged):
+    _, printed, path = run(judged)
+    assert f'open -a "Visual Studio Code" "{path}"' in printed and "`code " not in printed
