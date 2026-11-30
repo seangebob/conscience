@@ -1,8 +1,6 @@
 # Conscience
-a tool that buildsd graphs of people and places in your messages,
-tracking how each relationship formed over time, and utlized an LLM
-to write short summarize, tied back to the first message.
 
+A tool that builds a graph of the people and places in your messages, tracks how each relationship changed over time, and uses a local LLM to write short summaries, where every sentence points back to the messages behind it. Nothing leaves your machine.
 
 ## Try it without your data
 
