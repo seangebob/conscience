@@ -231,7 +231,9 @@ def format_report(r: dict) -> str:
     lines = [
         f"sentences checked          {r['claims']:>6,}   from {r['narrations']:,} narrations",
         f"  similarity to its sources  median {mid:.2f}   (10% below {lo:.2f}, 10% above {hi:.2f})",
-        f"tier 1: unsupported        {r['tier1_unsupported']:>6,}   similarity under {r['low']:.2f}{tag}",
+        f"tier 1: unsupported        {r['tier1_unsupported']:>6,}   "
+        + ("similarity switched off: no sentence is rejected on it" if r["low"] <= -1.0
+           else f"similarity under {r['low']:.2f}{tag}"),
         f"the rest                   {rest:>6,}   for tier 2: similarity cannot show a sentence is true",
     ]
     if r["judge_model"]:
@@ -271,7 +273,10 @@ def format_report(r: dict) -> str:
     c_lo, c_hi = wilson(f["caught"], f["not_shown"])
     lines += [
         "",
-        f"cut fitted to your labels: under {r['low']:.2f} unsupported, the judge decides the rest",
+        ("fitted to your labels: similarity switched off, the judge decides every sentence"
+         " — no cut rejected only sentences you said are not shown"
+         if r["low"] <= -1.0 else
+         f"cut fitted to your labels: under {r['low']:.2f} unsupported, the judge decides the rest"),
         f"  fitted on {f['fitted_on']:,} of your labels; scored on the other {f['tested_on']:,},"
         " which it never saw"
         + ("" if r["gold"]["unsupported"] else

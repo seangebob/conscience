@@ -893,6 +893,29 @@ def test_the_ungrounded_count_adds_both_tiers():
     assert "balanced accuracy 82%" in text and "meets the 85% bar" in text
 
 
+def test_a_fit_that_switches_similarity_off_says_so_not_a_cut_of_minus_one():
+    """With no "not shown" label, every cut above -1 only rejects sentences the
+    owner accepted, so the fit switches similarity off. "-1.00" is not a cut."""
+    from memgraph.ground.calibrate import NEVER_BELOW
+
+    r = {"claims": 10, "narrations": 2, "quantiles": [0.1, 0.5, 0.9],
+         "tier1_unsupported": 0, "tier2_supported": 7, "tier2_unsupported": 3, "undecided": 0,
+         "low": NEVER_BELOW, "calibrated": True, "judge_model": "j",
+         "gold": {"labelled": 60, "supported": 60, "unsupported": 0, "waiting": 0},
+         "m6": {"lines": 0, "refused": 0},
+         "fit": {"fitted_on": 30, "tested_on": 30, "agreement": 0.7, "agreement_low": 0.5,
+                 "agreement_high": 0.8, "judge_alone": None, "similarity_alone": 0.5,
+                 "balanced": 0.7, "caught": 0, "not_shown": 0, "false_alarms": 9, "shown": 30,
+                 "baseline": 1.0}}
+    text = checks.format_report(r)
+    assert "-1.00" not in text
+    assert "similarity switched off: no sentence is rejected on it" in text
+    assert "similarity switched off, the judge decides every sentence" in text
+    r["low"] = 0.3
+    text = checks.format_report(r)
+    assert "similarity under 0.30" in text and "cut fitted to your labels: under 0.30" in text
+
+
 def test_undecided_sentences_are_not_shown_as_caught(narrated):
     import io
 
