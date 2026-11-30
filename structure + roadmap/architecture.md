@@ -1,0 +1,69 @@
+# Architecture
+
+How memgraph turns a message history into cited narration, and what keeps each step honest. For where each piece lives in the repo, see [structure.md](structure.md). For what was measured at each step, see [milestone.md](milestone.md).
+
+## Design principles
+
+1. **Nothing leaves the machine.** Every step runs under a network guard (`memgraph/netguard.py`): a connection, datagram or DNS lookup to anything other than loopback raises. The only server is the local model, on 127.0.0.1. The only download is the embedding model's two files, fetched once by a script and checked against pinned hashes.
+2. **The live database is never touched.** `scripts/snapshot.sh` copies `chat.db` (with its write-ahead log) and the Contacts databases into a read-only snapshot. Everything reads that copy, opened in SQLite's read-only mode.
+3. **Every claim carries its evidence.** Graph edges, changepoints, picked windows and narrated sentences all store the message ids behind them. A narrated sentence without a citation is refused, and so is one citing a message its prompt never showed.
+4. **Checks are part of the build, not an afterthought.** Every stage has a `verify` module. Invariants fail the run; judgement calls become reviews for the owner. `memgraph verify` runs all of them.
+5. **Counts by default; text only on request.** Pipeline commands print counts. Anything that prints message text, names or places is a separate, owner-run command (`--person`, `--label`, `--examples`, `spot-check`, `places`, and the scripts).
+6. **Measure, then report, including when it's bad.** A number that wasn't checked against the owner, or against known answers, is reported as provisional or as a count, never as a rate.
+
+## Data flow
+
+```mermaid
+graph LR
+  A[chat.db + Contacts] -->|snapshot.sh| B[read-only snapshot]
+  B -->|M1 ingest| C[messages]
+  C -->|M2 resolve| D[people]
+  D -->|M3 graph| E[nodes + edges + places]
+  D -->|M4 shape| F[weekly series + shapes]
+  F -->|M5 retrieve| G[windows + picks]
+  G -->|M6 narrate| H[cited sentences]
+  H -->|M7 ground| I[checks + rate]
+```
+
+Everything after the snapshot lives in one SQLite file, `memory.db`, in the data folder (`~/Library/Application Support/memgraph/`, or `MEMGRAPH_DATA_DIR`). That folder sits outside the repo and is refused if it's cloud-synced, because a synced folder would upload the message history.
+
+Each stage reads the tables of the stages before it and writes its own. Re-running a stage rebuilds its tables in one transaction and drops everything downstream (`memgraph/derived.py` lists the teardown order), so stale results can't survive under new inputs. A few tables are kept across rebuilds because they hold work that's expensive or can't be redone: embedding vectors (keyed by the text they embed), the judge's answers (keyed by what was asked), and the owner's labels (keyed by the sentence and the sources' own ids, never by message ids, which every `ingest` hands out afresh).
+
+## The stages
+
+| Stage | Command | Reads | Writes | What it does |
+|---|---|---|---|---|
+| M1 | `ingest` | snapshot | `messages`, `chats`, `chat_members`, `handles`, `ingest_misses`, `ingest_runs` | Recovers text from `attributedBody`, reads both date encodings, drops tapbacks and system items, tags each message direct or group, and re-links messages that lost their chat. Behind a source interface (`sources/base.py`), so another message source would be one new file. |
+| M2 | `resolve` | `messages`, Contacts snapshot, `overrides.toml` | `persons`, `person_handles`, `contacts`, `merge_suggestions`, … | Normalizes every handle (phone, email, short code), links handles through Contacts, and builds one person per human. Merges that Contacts can't confirm are suggested with evidence, never made. The owner's corrections go in `overrides.toml`. |
+| M3 | `graph` | people, messages | `nodes`, `edges`, `place_candidates`, `place_mentions`, `graph_gaps` | People and places as nodes. Direct messages and shared group chats are separate edge types and never added together. Places come from a local spaCy model and are filtered hard. Where your side of a conversation was lost, a gap is recorded rather than an absent edge. |
+| M4 | `shape` | people, messages | `relationship_weeks`, `shapes`, `changepoints` | Weekly activity per relationship, empty weeks included. A changepoint detector reads each one as steady, faded, new, reawakened or seasonal, and dates every change with the messages either side. No model involved. |
+| M5 | `retrieve` | messages, shapes | `windows`, `window_messages`, `selections` | Cuts conversations into windows of a few messages and embeds them with all-MiniLM-L6-v2 on the CPU (ONNX). Then picks 8 per relationship: the first exchanges, the busiest stretch, either side of each change, the latest, and places. |
+| M6 | `narrate` | picks | `narrations`, `claims`, `narration_messages`, … | Sends the picked windows, numbered and dated, to the pinned local model (Qwen3.5 9B via Ollama, thinking off, fixed seed). Keeps only lines that cite numbers it was shown, with up to 3 attempts, and records every refusal. |
+| M7 | `ground` | claims | `claim_checks`, `ground_runs` | Checks every sentence against its cited messages: embedding similarity (tier 1), then a yes/no question to the same model (tier 2). With 50+ owner labels, fits thresholds on half and scores on the other half. Reports the owner's own rate first. |
+
+## Verification
+
+Three kinds of check, each with a different job:
+
+- **Invariants** (`*/verify.py`, run by each command and by `memgraph verify`): things that must be true of the data, such as every message attributed, every edge's weight matching M2's counts, every citation a message the prompt showed, and every verdict following from its inputs. A failure fails the run.
+- **Owner checks** (owner-run commands): what only the owner can judge, such as whether the top 20 people are each one human, whether shapes match memory, and whether a sentence is shown by its messages. These are recorded in milestone.md as confirmed or not.
+- **Known answers** (`memgraph/demo/`): a made-up three-year history in which each relationship is written to have a known shape, and 53 sentences planted on its scenes, 39 of them false in a named way. These measure what real data can't, for example whether the checker catches a made-up sentence when none of the owner's sentences are made up.
+
+## Where a model is used
+
+| Model | Where | Pinned how | Download |
+|---|---|---|---|
+| spaCy `en_core_web_sm` | M3, place names | locked wheel in `uv.lock` | with `uv sync` |
+| all-MiniLM-L6-v2 (ONNX) | M5 windows, M7 tier 1 | revision and file hashes in `retrieve/model.py` | once, `scripts/fetch_model.py` |
+| Qwen3.5 9B via Ollama | M6 narration, M7 tier 2 | model name and build digest in `narrate/llm.py` | once, `ollama pull` |
+
+The narrator and the judge are the same model. That's a known weakness, so the judge is scored only against the owner's labels and against planted sentences, never trusted on its own.
+
+## What M7 found about its own design
+
+Similarity measures whether a sentence is about the same thing as its sources, not whether it's true. On the planted sentences it caught none of the 39 falsehoods, while the judge alone caught 36. The two-tier rule, where similarity above the high cut decides before the judge does, kept all but 6 of those 36 catches from counting. See M7 in milestone.md. Changing that rule is an open decision.
+
+## Not built yet
+
+- **M8, the visual:** a force graph and timeline over M3, M4 and M7. Planned as a local page served on 127.0.0.1 only.
+- **M9's wifi-off recording.** The offline run is already proven in CI, with a hook recording any attempt to reach another machine.

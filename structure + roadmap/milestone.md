@@ -12,26 +12,7 @@ Source architecture: [roadmap.md](roadmap.md) — this file sequences it into sh
 
 ## Module layout
 
-```
-~/Library/Application Support/memgraph/   # personal data: outside the repo, never cloud-synced
-├── snapshots/chat.db          # copied, read-only
-├── snapshots/contacts/*.abcddb
-├── snapshots/manifest.json
-└── memory.db                  # everything derived lives here
-
-memory-graph/                  # code only — may live in a synced folder
-├── memgraph/
-│   ├── sources/               # M1: base.py (contract), imessage.py, attributed_body.py
-│   ├── ingest/                # M1: pipeline.py — source-neutral writer
-│   ├── resolve/               # M2: contacts.py, identity.py, phone.py
-│   ├── graph/                 # M3: schema.sql, build.py, ner.py
-│   ├── signal/                # M4: frequency.py, changepoints.py
-│   ├── retrieve/              # M5: embed.py, index.py, select.py
-│   ├── narrate/               # M6: prompt.py, generate.py
-│   └── ground/                # M7: evidence.py, checks.py, judge.py, gold.py, calibrate.py
-├── ui/                        # M8: graph + timeline
-└── tests/
-```
+The full layout, file by file, is in [structure.md](structure.md); how the stages fit together is in [architecture.md](architecture.md).
 
 Each milestone writes into `memory.db` and reads only from the milestone before it. That boundary is what lets you rebuild any single stage without re-running the whole pipeline.
 

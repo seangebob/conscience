@@ -1,9 +1,111 @@
-# Sonder Memory Graph - System Architecture
+# Structure
 
-1. Design principles
-Three decisions shape every part of this architecture:
+Where everything lives. For how the pieces fit together, see [architecture.md](architecture.md).
 
-- Local-only. Every process binds to localhost. The API server binds to 127.0.0.1, not 0.0.0.0 — it shouldn't even be reachable from another device on your wifi.
-- Separate the slow batch work from the fast interactive work. Parsing years of messages and building embeddings takes minutes; answering "tell me about my friendship with Sam" should take seconds. These are two different processes with a database between them, not one long script.
-- Never let the model's claim be the last word. Anywhere text is generated about a person, the system independently checks the citations before that text is allowed to reach the UI.
+## Two places on disk
 
+```
+~/Library/Application Support/memgraph/    personal data: owner-only, never cloud-synced
+├── snapshots/
+│   ├── chat.db                            read-only copy of ~/Library/Messages/chat.db
+│   ├── contacts/*.abcddb                  read-only copies of the Contacts databases
+│   └── manifest.json                      row counts, source times, chat.db's sha256
+├── memory.db                              everything derived (M1–M7)
+├── overrides.toml                         your corrections to M2 (merges, names, services)
+└── review.md                              written by scripts/review_run.py; holds message text
+
+~/Library/Caches/memgraph/                 nothing personal
+├── models/                                the embedding model, fetched once
+└── planted-judgements.db                  the judge's answers about the planted sentences
+```
+
+`MEMGRAPH_DATA_DIR` moves the data folder. The demo uses its own, `~/Library/Application Support/memgraph-demo`, marked with a `DEMO` file.
+
+## The repo
+
+```
+memgraph/
+├── __main__.py          the CLI: one subcommand per stage, all under the network guard
+├── db.py                data paths, read-only snapshot access, the cloud-sync refusal
+├── derived.py           every derived table, in teardown order
+├── doctor.py            preflight: disk access, snapshot present and current, models ready
+├── netguard.py          blocks every non-loopback connection and DNS lookup
+│
+├── sources/             M1, Apple-specific reading
+│   ├── base.py              the contract any message source implements
+│   ├── imessage.py          chat.db queries, both date encodings, chat inference, tapbacks
+│   └── attributed_body.py   typedstream decoder, with a byte-level fallback
+├── ingest/pipeline.py   M1, source-neutral writer into memory.db
+│
+├── resolve/             M2, handles to people
+│   ├── handles.py           normalize and classify (phone, email, short code, …)
+│   ├── contacts.py          read the Contacts snapshots
+│   ├── people.py            one person per human; you are one person
+│   ├── suggest.py           merge suggestions, never automatic
+│   ├── overrides.py         apply overrides.toml
+│   ├── state.py             fingerprints of what resolution consumed
+│   └── verify.py
+│
+├── graph/               M3, nodes and evidence-bearing edges
+│   ├── schema.py            tables and the rules that keep the graph honest
+│   ├── build.py             people and edges
+│   ├── ner.py               places, found with spaCy and filtered hard
+│   └── verify.py
+│
+├── signal/              M4, how each relationship's pace changed
+│   ├── frequency.py         weekly counts, zero-filled
+│   ├── changepoints.py      the detector and the five shapes
+│   ├── shapes.py            run it over every relationship
+│   ├── display.py           owner-run views (names)
+│   └── verify.py
+│
+├── retrieve/            M5, the messages worth narrating
+│   ├── windows.py           conversations cut into windows
+│   ├── model.py             which embedding model, pinned
+│   ├── wordpiece.py         its tokenizer
+│   ├── embed.py             ONNX on the CPU, cached by text
+│   ├── index.py             every vector in one matrix
+│   ├── select.py            8 picks per relationship
+│   ├── display.py           owner-run view (messages)
+│   └── verify.py
+│
+├── narrate/             M6, cited narration by the local model
+│   ├── llm.py               the pinned model, on loopback only
+│   ├── prompt.py            numbered, dated messages in
+│   ├── parse.py             only cited sentences out
+│   ├── generate.py          ask, parse, retry, store
+│   ├── display.py           owner-run view (what it wrote)
+│   └── verify.py
+│
+├── ground/              M7, is each sentence shown by what it cites?
+│   ├── evidence.py          each sentence with its cited messages, as the prompt showed them
+│   ├── checks.py            tier 1, verdicts, the report
+│   ├── judge.py             tier 2, a versioned yes/no question, answers cached
+│   ├── gold.py              your labels: --label and --labelled
+│   ├── calibrate.py         fit on half your labels, score on the other half
+│   ├── trial.py             other ways of asking the judge
+│   ├── display.py           owner-run view (--examples)
+│   └── verify.py
+│
+└── demo/                made-up data: no one's messages
+    ├── chatdb.py            writes chat.db files with the real schema
+    ├── contactsdb.py        writes Contacts databases
+    ├── blobs.py             writes attributedBody blobs in the real byte layout
+    ├── history.py           three years of texts with six made-up people
+    └── planted.py           true and false sentences planted on its scenes
+
+scripts/
+├── snapshot.sh          copy chat.db and Contacts, read-only, with a manifest
+├── fetch_model.py       the one download: the embedding model, hash-checked
+├── demo.py              build the demo history and run every step on it
+├── planted.py           score the checker on the planted sentences
+├── judge_trial.py       compare ways of asking the judge against your labels
+├── review_run.py        every prompt, sentence and judge question, in one file (text)
+├── messages.py          read one person's messages, filtered (text)
+└── unread.sh            unread messages, without marking them read (text)
+
+tests/                   one file per module or stage; tests/fixtures/ holds the test-only helpers
+structure + roadmap/     roadmap.md (the plan), milestone.md (status and measurements), these docs
+```
+
+Scripts marked "(text)", and the CLI's `--person`, `--label`, `--labelled`, `--examples`, `spot-check`, `places`, `people` and `suggestions`, print message text, names or places: run them in your own terminal. Everything else prints counts.
