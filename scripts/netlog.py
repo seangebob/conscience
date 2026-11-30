@@ -1,0 +1,354 @@
+"""Proof from the operating system that a run talks to nothing but this Mac.
+
+    uv run python scripts/netlog.py                      # the demo, every step, model included
+    uv run python scripts/netlog.py --control            # ...plus a deliberate outside attempt
+    uv run python scripts/netlog.py -- uv run python -m memgraph narrate   # any command
+
+The network guard stops Python's own sockets from reaching another machine,
+and CI proves that from inside the process. It cannot see a native library
+that goes through Apple's networking framework, and one did: ONNX Runtime
+posted usage telemetry to Microsoft from every run that embedded text, until
+memgraph switched it off (2026-11-30). So this checks from outside, with two
+of the operating system's own views, while the command runs:
+
+  nettop  every connection on the machine, with the process that owns it,
+          the process it was made on behalf of, its interface and both ends —
+          ordinary sockets, and the user-space channels Apple's framework uses,
+          which have no file descriptor
+  lsof    the internet sockets in each of the run's processes' own file tables,
+          sampled many times a second
+
+Afterwards only what belongs to the run is kept — its own processes, the local
+model server (Ollama), and anything another process did on their behalf —
+and every other app's connections are discarded unread. The run passes only
+if neither view shows a connection to another machine.
+
+A log that sees nothing proves nothing, so the run also has to show it can
+see. With the model running, every narration and judge question is a short
+connection to 127.0.0.1:11434, and the report counts how many the log caught.
+`--control` goes further: a separate `nc` sends one connection attempt to
+192.0.2.1, an address reserved for documentation that no network routes, and
+the report must flag it as outside. It is not counted against the run.
+
+No admin rights needed. The kept log holds process names, ports and
+addresses, never message text, in ~/Library/Caches/memgraph/netlog/.
+"""
+
+import argparse
+import csv
+import io
+import re
+import subprocess
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from datetime import datetime
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+OUT = Path.home() / "Library" / "Caches" / "memgraph" / "netlog"
+CONTROL_HOST = "192.0.2.1"      # TEST-NET-1 (RFC 5737): documentation only, never routed
+MODEL_PORT = "11434"
+NETTOP = ["nettop", "-L", "0", "-s", "1", "-n", "-x", "-j", "epid"]
+KINDS = {"so": "socket", "ch": "channel"}
+
+_PROCESS = re.compile(r"^(?P<name>.+)\.(?P<pid>\d+)$")
+_SOCKET = re.compile(r"^(?P<proto>(?:tcp|udp|quic)[46])\s+(?P<local>\S+)<->(?P<remote>\S+)$")
+
+
+@dataclass
+class Socket:
+    pid: int
+    process: str
+    proto: str
+    local: str
+    remote: str
+    interface: str
+    state: str
+    bytes_in: int
+    bytes_out: int
+    kind: str = ""              # socket, channel (Apple's user-space networking), or as nettop said
+    epid: int | None = None     # the process it was made on behalf of, when not its owner
+
+
+@dataclass
+class Watch:
+    """The PIDs that belong to the run, found while it runs, and what lsof saw them hold."""
+    root: int
+    pids: set[int] = field(default_factory=set)
+    model: set[int] = field(default_factory=set)
+    names: dict[int, str] = field(default_factory=dict)
+    held: set[tuple[int, str, str]] = field(default_factory=set)   # (pid, name, "local->remote")
+
+
+def split_endpoint(endpoint: str, proto: str) -> tuple[str, str]:
+    """'127.0.0.1:11434', or for IPv6 '::1.11434' (nettop) or '[::1]:11434' (lsof) -> (host, port)."""
+    if endpoint.startswith("["):
+        host, _, port = endpoint[1:].partition("]:")
+        return host, port
+    sep = "." if proto.endswith("6") else ":"
+    host, _, port = endpoint.rpartition(sep)
+    return (host, port) if host else (endpoint, "")
+
+
+def is_local(host: str, interface: str = "") -> bool:
+    if interface == "lo0" or host in ("*", "", "localhost", "::1", "::"):
+        return True
+    host = host.lower()
+    return host.startswith(("127.", "::ffff:127.", "fe80:"))
+
+
+def outside(s: Socket) -> bool:
+    """A connection whose far end is another machine. A listening socket has no far end."""
+    host, _ = split_endpoint(s.remote, s.proto)
+    return not is_local(host, s.interface)
+
+
+def _int(value: str) -> int:
+    return int(value) if value.isdigit() else 0
+
+
+def parse(text: str) -> list[Socket]:
+    """nettop -L CSV: a process row ('name.pid'), then that process's connection rows.
+
+    A connection belongs to the process row directly above it: a header, a
+    cut-off row or anything unrecognised ends the run of rows, so nothing is
+    credited to the process before a row the parser could not read. Each
+    connection then goes to the process it was listed under most often: an
+    open connection's local address and port are unique on the machine.
+    """
+    rows, current, column = [], None, {}
+    for row in csv.reader(io.StringIO(text)):
+        if row and row[0] == "time":
+            column = {name: i for i, name in enumerate(row) if name}
+            current = None
+            continue
+        row += [""] * (max(column.values(), default=5) + 1 - len(row))
+        label = row[1].strip() if len(row) > 1 else ""
+        found = _SOCKET.match(label)
+        if found:
+            if current:
+                arch = row[column["arch"]] if "arch" in column else ""
+                epid = row[column["epid"]] if "epid" in column else ""
+                rows.append(Socket(
+                    current[0], current[1], found["proto"], found["local"], found["remote"],
+                    row[2], row[3], _int(row[4]), _int(row[5]), KINDS.get(arch, arch),
+                    int(epid) if epid.isdigit() and int(epid) != current[0] else None))
+            continue
+        proc = _PROCESS.match(label)
+        current = (int(proc["pid"]), proc["name"]) if proc else None
+    votes: dict[tuple, dict[tuple, int]] = {}
+    for s in rows:
+        owners = votes.setdefault((s.proto, s.local, s.remote), {})
+        owners[(s.pid, s.process)] = owners.get((s.pid, s.process), 0) + 1
+    # A listening or unconnected socket ("*:*") is not unique: each keeps its own process.
+    return [s for s in rows if "*" in s.local + s.remote
+            or max(votes[(s.proto, s.local, s.remote)].items(), key=lambda kv: kv[1])[0]
+            == (s.pid, s.process)]
+
+
+def descendants(table: list[tuple[int, int, str]], root: int) -> dict[int, str]:
+    """Every process under `root` (itself included), from (pid, ppid, command) rows."""
+    children: dict[int, list[int]] = {}
+    names = {}
+    for pid, ppid, command in table:
+        children.setdefault(ppid, []).append(pid)
+        names[pid] = command
+    found, todo = {}, [root]
+    while todo:
+        pid = todo.pop()
+        if pid in found or pid not in names:
+            continue
+        found[pid] = names[pid]
+        todo.extend(children.get(pid, []))
+    return found
+
+
+def _ps() -> list[tuple[int, int, str]]:
+    rows = []
+    for line in subprocess.run(["ps", "-axo", "pid=,ppid=,comm="], capture_output=True,
+                               text=True).stdout.splitlines():
+        parts = line.split(None, 2)
+        if len(parts) == 3:
+            rows.append((int(parts[0]), int(parts[1]), parts[2]))
+    return rows
+
+
+def _lsof(pids) -> set[tuple[int, str, str]]:
+    """The internet sockets these processes hold open right now, from their own file tables."""
+    if not pids:
+        return set()
+    lines = subprocess.run(["lsof", "-a", "-p", ",".join(map(str, sorted(pids))), "-i", "-n", "-P"],
+                           capture_output=True, text=True).stdout.splitlines()[1:]
+    return parse_lsof(lines)
+
+
+def parse_lsof(lines: list[str]) -> set[tuple[int, str, str]]:
+    held = set()
+    for line in lines:
+        parts = line.split()
+        if len(parts) >= 9 and parts[1].isdigit():
+            held.add((int(parts[1]), parts[0], parts[8]))
+    return held
+
+
+def held_outside(held: set[tuple[int, str, str]]) -> list[str]:
+    """lsof's 'local->remote' entries whose remote is another machine."""
+    away = []
+    for pid, name, connection in sorted(held):
+        if "->" not in connection:
+            continue
+        host, _ = split_endpoint(connection.split("->", 1)[1], "tcp4")
+        if not is_local(host):
+            away.append(f"{name}.{pid} {connection}")
+    return away
+
+
+def _follow(watch: Watch, done: threading.Event, every: float = 0.05) -> None:
+    """Note every process under the run, and the model server's, until it ends."""
+    while not done.is_set():
+        table = _ps()
+        found = descendants(table, watch.root)
+        watch.pids |= found.keys()
+        watch.names.update(found)
+        for pid, _, command in table:
+            if "ollama" in command.lower():
+                watch.model.add(pid)
+                watch.names[pid] = command
+        watch.held |= _lsof(found.keys() | watch.model)
+        done.wait(every)
+
+
+def kept(sockets: list[Socket], watch: Watch, control: int | None = None) -> list[Socket]:
+    """The run's connections: its processes', the model server's, and any made on their behalf."""
+    ours = watch.pids | watch.model
+    return [s for s in sockets if s.pid in ours or s.epid in ours or (control and s.pid == control)]
+
+
+def summarize(sockets: list[Socket], watch: Watch, control: int | None = None) -> dict:
+    ours = watch.pids | watch.model
+    run = [s for s in sockets if s.pid in ours or s.epid in ours]
+    away = [s for s in run if outside(s)]
+    to_model = [s for s in run if s.pid in watch.pids
+                and split_endpoint(s.remote, s.proto)[1] == MODEL_PORT]
+    caught = [s for s in sockets if control and s.pid == control and outside(s)]
+    return {
+        "processes": len({s.pid for s in run}),
+        "sockets": len({(s.pid, s.proto, s.local, s.remote) for s in run}),
+        "channels": len({(s.pid, s.proto, s.local, s.remote) for s in run if s.kind == "channel"}),
+        "outside": sorted({f"{s.process}.{s.pid} {s.proto} {s.remote} ({s.interface or '-'},"
+                           f" {s.kind or '?'}"
+                           + (f", on behalf of {s.epid}" if s.epid else "") + ")" for s in away}),
+        "held": len(watch.held),
+        "held_outside": held_outside(watch.held),
+        "model_connections": len({(s.pid, s.local) for s in to_model}),
+        "control": None if control is None else bool(caught),
+        "watched": len(ours),
+    }
+
+
+def failed(s: dict) -> bool:
+    return bool(s["outside"] or s["held_outside"]) or s["control"] is False
+
+
+def format_summary(s: dict, command: list[str]) -> str:
+    lines = [f"command                 {' '.join(command)}",
+             f"processes watched       {s['watched']:>5}   the run's own, and the model server's",
+             "",
+             "nettop: every connection, sockets and Apple's user-space channels alike",
+             f"  connections seen      {s['sockets']:>5}   in {s['processes']} process(es);"
+             f" {s['channels']} of them channels",
+             f"  to the local model    {s['model_connections']:>5}   to 127.0.0.1:{MODEL_PORT}",
+             f"  to another machine    {len(s['outside']):>5}"]
+    lines += [f"    {o}" for o in s["outside"]]
+    lines += ["lsof: the sockets in the run's own file tables, many times a second",
+              f"  sockets held          {s['held']:>5}",
+              f"  to another machine    {len(s['held_outside']):>5}"]
+    lines += [f"    {o}" for o in s["held_outside"]]
+    if s["control"] is not None:
+        lines.append(f"control                 {'caught' if s['control'] else 'MISSED'}"
+                     f" — a deliberate attempt to reach {CONTROL_HOST}, outside the run")
+    lines.append("")
+    if s["outside"] or s["held_outside"]:
+        lines.append("FAIL: the run reached another machine.")
+    elif s["control"] is False:
+        lines.append("INCONCLUSIVE: the log missed the deliberate outside attempt, so it cannot"
+                     " vouch for the run.")
+    else:
+        lines.append("PASS: every connection the run made stayed on this machine.")
+        if not s["model_connections"]:
+            lines.append("  (no connection to the model was seen: either it was not running, or"
+                         " the log missed short connections — run with the model, or --control)")
+    return "\n".join(lines)
+
+
+def _control() -> subprocess.Popen:
+    return subprocess.Popen(["nc", "-z", "-w", "2", CONTROL_HOST, "9"],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def main(argv=None, out=None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command = argv[argv.index("--") + 1:] if "--" in argv else None
+    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser.add_argument("--control", action="store_true",
+                        help=f"also attempt {CONTROL_HOST}, to show the log catches it")
+    parser.add_argument("--out", type=Path, default=None)
+    parser.add_argument("--keep-raw", action="store_true", help=argparse.SUPPRESS)  # debugging
+    args = parser.parse_args(argv[:argv.index("--")] if "--" in argv else argv)
+    out = out or sys.stdout
+    folder = args.out or OUT / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
+    folder.mkdir(parents=True, exist_ok=True)
+    if command is None:
+        demo = Path.home() / "Library" / "Application Support" / "memgraph-demo"
+        command = [sys.executable, str(ROOT / "scripts" / "demo.py"), "--dir", str(demo)]
+
+    raw = folder / ".nettop.csv"                      # every app's connections: deleted below
+    with open(raw, "w") as sink:
+        logger = subprocess.Popen(NETTOP, stdout=sink, stderr=subprocess.DEVNULL)
+        time.sleep(1.5)                               # a first sample before the run starts
+        run = subprocess.Popen(command, stdout=sys.stderr, stderr=sys.stderr)
+        watch, done = Watch(run.pid), threading.Event()
+        follower = threading.Thread(target=_follow, args=(watch, done), daemon=True)
+        follower.start()
+        control = _control() if args.control else None
+        code = run.wait()
+        if control:
+            control.wait()
+        time.sleep(2.5)                               # let the last sample land
+        done.set()
+        follower.join()
+        logger.terminate()
+        logger.wait()
+    try:
+        sockets = parse(raw.read_text(errors="replace"))
+    finally:
+        if not args.keep_raw:
+            raw.unlink(missing_ok=True)
+    control_pid = control.pid if control else None
+    mine = kept(sockets, watch, control_pid)
+    with open(folder / "connections.csv", "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["pid", "process", "on_behalf_of", "kind", "proto", "local", "remote",
+                         "interface", "state", "bytes_in", "bytes_out", "outside"])
+        for s in mine:
+            writer.writerow([s.pid, s.process, s.epid or "", s.kind, s.proto, s.local, s.remote,
+                             s.interface, s.state, s.bytes_in, s.bytes_out, int(outside(s))])
+    with open(folder / "held.csv", "w", newline="") as f:
+        writer = csv.writer(f)
+        writer.writerow(["pid", "process", "connection"])
+        writer.writerows(sorted(watch.held))
+    summary = summarize(mine, watch, control_pid)
+    text = format_summary(summary, command)
+    (folder / "summary.txt").write_text(text + "\n")
+    print(text, file=out)
+    print(f"\nlog: {folder}  (connections.csv, held.csv, summary.txt)", file=out)
+    if code != 0:
+        print(f"netlog: the command itself failed (exit {code})", file=sys.stderr)
+        return code
+    return 1 if failed(summary) else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
