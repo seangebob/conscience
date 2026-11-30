@@ -1,11 +1,9 @@
 # Conscience
+a tool that buildsd graphs of people and places in your messages,
+tracking how each relationship formed over time, and utlized an LLM
+to write short summarize, tied back to the first message.
 
-a system that reads message histories that can turn into:
-- a graph of people, places, recurring events
-- narrated summary of relationships and life patterns
-    - every sentence points back to the exact messages that justify it.
 
-nothing leaves the machine.
 ## Try it without your data
 
 ```sh
