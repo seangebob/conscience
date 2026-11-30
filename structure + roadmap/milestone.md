@@ -541,9 +541,9 @@ Built ahead of the real narration (M6.4), against stand-in models and synthetic 
 - **A check goes with its sentence.** `claim_checks` holds a foreign key into `claims` with `ON DELETE CASCADE`: when `narrate` asks again and replaces a relationship's sentences, their checks go too, and `verify` reports the new ones as not yet checked rather than wearing the old verdicts. `resolve` and `ingest` drop the layer whole, like every layer above M2.
 
 **Done when**
-- [ ] **Not met (2026-11-29).** Auto-verifier agrees with your hand labels **≥85%** of the time. Report that agreement number alongside the results — an uncalibrated verifier measures nothing.
+- [ ] **Not met (2026-11-29); accepted as not met (2026-11-30).** Auto-verifier agrees with your hand labels **≥85%** of the time. Report that agreement number alongside the results — an uncalibrated verifier measures nothing. *Under the current rule it agrees 69% (57–79%), flagging 20 of 64 held-out sentences the owner accepts. Owner's decision: the owner's labels are the result, and the README says the checker does not work on these sentences. Still open, deferred by choice: re-check the sentences that go furthest beyond their single cited message — if some are truly not shown, catching can finally be measured and this box becomes winnable.*
 - [x] ≥100 generated sentences scored end to end. 130 checked, 129 labelled by the owner (2026-11-28).
-- [ ] README states the ungrounded-claim rate with its methodology and its examples, including the failures.
+- [x] README states the ungrounded-claim rate with its methodology and its examples, including the failures. *0 of 129 by the owner's labels (0–3%), how they were made, a made-up sentence caught on the demo, and the checker's own failure on the owner's sentences with its numbers (2026-11-30). The owner's data had no made-up sentence to show, so the caught example is from the demo.*
 
 **Gotchas**
 - Embedding similarity catches topical drift but misses *inverted* claims ("you two grew close" vs. messages showing the opposite). That's why tier 2 exists.
