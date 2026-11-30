@@ -26,7 +26,22 @@ jobs:
       - run: uv run pytest -v
         env:
           MEMGRAPH_REQUIRE_MODEL: "1"
+      # `uv run --offline` inside the watch: without it, uv re-checks the spaCy
+      # model's download URL with GitHub before running (see the README).
       # A fresh clone's run, as a newcomer would type it: the made-up history,
-      # every step through the CLI. No model server here, so narrate and ground
+      # every step through the CLI, watched by the operating system (nettop and
+      # lsof) for any connection to another machine — Python's sockets and the
+      # native libraries' alike. No model server here, so narrate and ground
       # are skipped and say so; tests/test_demo.py runs them with a stand-in.
-      - run: uv run python scripts/demo.py --dir "$RUNNER_TEMP/memgraph-demo"
+      # --control makes one deliberate attempt at 192.0.2.1 (documentation-only,
+      # never routed) that the log must catch, or the run is inconclusive.
+      - run: >
+          uv run python scripts/netlog.py --control --out "$RUNNER_TEMP/netlog-demo" --
+          uv run --offline python scripts/demo.py --dir "$RUNNER_TEMP/memgraph-demo"
+      # ONNX Runtime's macOS build posts telemetry to Microsoft some seconds
+      # after a session starts; retrieve ends before that. So hold the embedder
+      # open for 30 s under the same watch: its telemetry must stay off.
+      - run: >
+          uv run python scripts/netlog.py --out "$RUNNER_TEMP/netlog-embedder" --
+          uv run --offline python -c "import time; from memgraph.retrieve.embed import Embedder;
+          Embedder().encode(['a sentence to embed']); time.sleep(30)"
