@@ -180,15 +180,16 @@ The messages it cites are "intro class is thursday at 7, come with me", "I will 
 
 The yes/no judge on its own rejects 36 of the 129 sentences the owner accepts (28%). Rewording it to accept a fair summary didn't help (38 of 129). Letting it reason before answering didn't either: on a sample of 35 it rejected 12, and 5 of its answers weren't a plain yes or no. So `memgraph ground` reports the owner's labels as the result and gives the checker's flags as a count, not a rate.
 
-**On sentences with known answers, the judge works, and the two tiers hide it.** With no made-up sentences among the owner's labels, there was nothing to catch. So `scripts/planted.py` plants them on the demo history: 14 true sentences and 39 false ones, each wrong in one way (an added detail, the wrong person, the wrong time, the opposite, or a swapped fact). Each is checked exactly as `ground` checks a narrated sentence:
+**On sentences with known answers, the judge works.** With no made-up sentences among the owner's labels, there was nothing to catch. So `scripts/planted.py` plants them on the demo history: 14 true sentences and 39 false ones, each wrong in one way (an added detail, the wrong person, the wrong time, the opposite, or a swapped fact). Each is checked exactly as `ground` checks a narrated sentence:
 
 | How it decides | False sentences caught | True sentences rejected |
 |---|---|---|
 | Similarity alone | 0 of 39 | 0 of 14 |
 | The yes/no judge alone | 36 of 39 (92%) | 3 of 14 |
-| Both tiers, as `ground` decides | 6 of 39 (15%) | 0 of 14 |
+| Both tiers, as first built | 6 of 39 (15%) | 0 of 14 |
+| Both tiers, as `ground` decides now | 36 of 39 (92%) | 3 of 14 |
 
-Similarity measures whether a sentence is about the same thing as its sources, not whether it's true, and every planted falsehood is on topic. The design let high similarity mark a sentence supported before the judge's answer counted, which throws away most of what the judge catches. Planted falsehoods are cleaner than the model's own mistakes, and on the owner's real sentences the judge rejects more true ones (28%). So this shows the judge can catch made-up sentences, not how often it would catch the narrator's.
+Similarity measures whether a sentence is about the same thing as its sources, not whether it's true, and every planted falsehood is on topic. As first built, high similarity marked a sentence supported before the judge's answer counted, which threw away most of what the judge caught. Now similarity can only reject a sentence, and the judge decides every sentence that similarity doesn't reject. Planted falsehoods are cleaner than the model's own mistakes, and on the owner's real sentences the judge rejects more true ones (28%). So this shows the judge can catch made-up sentences, not how often it would catch the narrator's.
 
 **Limits.** This is one person's history, labelled by one person, who also built the tool. With no made-up sentences among 129, the owner's labels can't show whether a checker would catch one; the planted sentences can, but only for simpler mistakes than the model's own. The numbers will move if the labels are revised. The full record, including the judge trials, is in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md).
 

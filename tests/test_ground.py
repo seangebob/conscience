@@ -7,7 +7,7 @@ import pytest
 
 from memgraph.ground import checks
 from memgraph.ground import verify as verify_ground
-from memgraph.ground.checks import HIGH, LOW, ground, verdict
+from memgraph.ground.checks import LOW, ground, verdict
 from memgraph.ground import judge as judges
 from memgraph.ground.evidence import claim_key, claims
 from memgraph.narrate import llm
@@ -109,15 +109,15 @@ def test_the_key_survives_message_ids_being_handed_out_again(narrated):
 
 @pytest.mark.parametrize("similarity, judge, expected", [
     (LOW - 0.01, "yes", ("unsupported", 1)),     # far apart: no judge overrides it
-    (LOW, None, ("undecided", 2)),               # LOW itself is in the middle
-    (HIGH - 0.01, None, ("undecided", 2)),
-    (HIGH, "no", ("supported", 1)),              # HIGH itself decides alone
+    (LOW, None, ("undecided", 2)),               # LOW itself goes to the judge
+    (0.99, None, ("undecided", 2)),              # however close, similarity never accepts
+    (0.99, "no", ("unsupported", 2)),            # the judge decides even near 1
     (0.45, "yes", ("supported", 2)),
     (0.45, "no", ("unsupported", 2)),
     (0.45, "unparsed", ("undecided", 2)),
 ])
-def test_only_the_ends_of_the_scale_decide_on_their_own(similarity, judge, expected):
-    assert verdict(similarity, judge, LOW, HIGH) == expected
+def test_similarity_only_rejects_and_the_judge_decides_the_rest(similarity, judge, expected):
+    assert verdict(similarity, judge, LOW) == expected
 
 
 def test_every_sentence_gets_a_check_with_the_verdict_its_similarity_gives(narrated):
@@ -128,23 +128,25 @@ def test_every_sentence_gets_a_check_with_the_verdict_its_similarity_gives(narra
         " JOIN claims c USING (person_id, chat_kind, position)").fetchall()
     assert len(rows) == 4
     for text, similarity, called, tier, judge in rows:
-        assert judge is None and tier == 1
-        assert (similarity, called) == ((pytest.approx(0.9, abs=1e-5), "supported") if text == FIRST
-                                        else (pytest.approx(0.1, abs=1e-5), "unsupported"))
-    assert (r["tier1_supported"], r["tier1_unsupported"], r["undecided"]) == (2, 2, 0)
+        assert judge is None
+        assert (similarity, called, tier) == (
+            (pytest.approx(0.9, abs=1e-5), "undecided", 2) if text == FIRST
+            else (pytest.approx(0.1, abs=1e-5), "unsupported", 1))
+    assert (r["tier1_unsupported"], r["undecided"]) == (2, 2)
 
 
 def test_the_middle_stays_undecided_without_a_judge(narrated):
     r = ground(narrated, Scripted(narrated, {FIRST: 0.45, SECOND: 0.45}))
-    assert r["undecided"] == 4 and r["tier1_supported"] == r["tier1_unsupported"] == 0
+    assert r["undecided"] == 4 and r["tier1_unsupported"] == 0
     assert "tier 2 not asked" in checks.format_report(r)
 
 
 def test_the_run_records_the_thresholds_and_model_every_verdict_came_from(narrated):
-    ground(narrated, Scripted(narrated, {FIRST: 0.5, SECOND: 0.5}), low=0.4, high=0.45)
+    ground(narrated, Scripted(narrated, {FIRST: 0.5, SECOND: 0.5}), FakeJudge(default="yes"),
+           low=0.4)
     assert [tuple(r) for r in narrated.execute(
-        "SELECT embedder, low, high, calibrated, claims FROM ground_runs")] == [
-        ("scripted@test", 0.4, 0.45, 0, 4)]
+        "SELECT embedder, low, calibrated, claims FROM ground_runs")] == [
+        ("scripted@test", 0.4, 0, 4)]
     assert {v for (v,) in narrated.execute("SELECT verdict FROM claim_checks")} == {"supported"}
 
 
@@ -222,7 +224,7 @@ def test_a_fresh_check_passes_every_invariant(narrated):
 def test_a_verdict_its_inputs_do_not_give_fails(narrated):
     ground(narrated, Scripted(narrated, {FIRST: 0.9, SECOND: 0.9}))
     narrated.execute("UPDATE claim_checks SET verdict = 'unsupported' WHERE rowid = 1")
-    assert failed(narrated) == {"every verdict follows from its similarity, judge and thresholds"}
+    assert failed(narrated) == {"every verdict follows from its similarity, judge and cut"}
 
 
 def test_a_check_of_a_sentence_since_rewritten_fails(narrated):
@@ -234,7 +236,7 @@ def test_a_check_of_a_sentence_since_rewritten_fails(narrated):
 def test_a_verdict_credited_to_the_wrong_tier_fails(narrated):
     ground(narrated, Scripted(narrated, {FIRST: 0.9, SECOND: 0.9}))
     narrated.execute("UPDATE claim_checks SET tier = 2 WHERE rowid = 1")
-    assert failed(narrated) == {"every verdict follows from its similarity, judge and thresholds"}
+    assert failed(narrated) == {"every verdict follows from its similarity, judge and cut"}
 
 
 def test_a_second_run_record_fails(narrated):
@@ -340,17 +342,18 @@ def test_the_judge_is_shown_the_sentence_and_only_its_cited_messages(narrated):
         assert f"Statement: {c.text}" in q
 
 
-def test_the_judge_decides_the_middle_band_and_only_the_middle(narrated):
-    scripted = Scripted(narrated, {FIRST: 0.45, SECOND: 0.9})
-    fake = FakeJudge({FIRST: "no", SECOND: "no"})
+def test_the_judge_decides_everything_similarity_does_not_reject(narrated):
+    """High similarity is no defence: an on-topic sentence can still be false."""
+    scripted = Scripted(narrated, {FIRST: 0.9, SECOND: 0.1})
+    fake = FakeJudge({FIRST: "no", SECOND: "yes"})
     r = ground(narrated, scripted, fake)
     called = dict(narrated.execute(
         "SELECT c.text || '/' || k.tier, k.verdict FROM claim_checks k JOIN claims c"
         " USING (person_id, chat_kind, position)").fetchall())
-    assert called == {f"{FIRST}/2": "unsupported", f"{SECOND}/1": "supported"}
-    assert len(fake.asked) == 4                     # every sentence, so thresholds can move
+    assert called == {f"{FIRST}/2": "unsupported", f"{SECOND}/1": "unsupported"}
+    assert len(fake.asked) == 4                     # every sentence, so the cut can move
     assert all(seed == judges.SEED for _, _, seed in fake.asked)
-    assert (r["tier2_unsupported"], r["tier1_supported"], r["asked"]) == (2, 2, 4)
+    assert (r["tier2_unsupported"], r["tier1_unsupported"], r["asked"]) == (2, 2, 4)
 
 
 def test_an_unparsed_answer_leaves_the_sentence_undecided(narrated):
@@ -684,24 +687,23 @@ def test_a_verifier_that_can_be_right_is_fitted_to_be_right():
     assert f.judge_alone == 1.0
 
 
-def test_with_equal_scores_the_judge_gets_the_widest_band():
+def test_with_equal_scores_the_judge_decides_the_most():
     rows = rows_for(False, 20, separable) + rows_for(True, 20, separable)
-    f = fit(rows)
-    assert (f.low, f.high) == (calibrate.NEVER_BELOW, calibrate.NEVER_ABOVE)
+    assert fit(rows).low == calibrate.NEVER_BELOW
 
 
 def test_the_fit_never_sees_the_held_out_half():
-    """Held-out labels that contradict everything cannot move the thresholds."""
-    def wrong_judge(k, i):          # the judge is wrong; only similarity can be right
+    """Held-out labels that contradict everything cannot move the cut."""
+    def wrong_judge(k, i):          # the judge says yes to all; only similarity can reject
         r = separable(k, i)
-        return Labelled(k, r.similarity, "yes" if r.judge == "no" else "no", r.label)
+        return Labelled(k, r.similarity, "yes", r.label)
 
     tune = rows_for(False, 30, wrong_judge)
     calm = fit(tune + rows_for(True, 30, wrong_judge))
     flipped = fit(tune + rows_for(True, 30, lambda k, i: Labelled(
         k, wrong_judge(k, i).similarity, wrong_judge(k, i).judge,
         "supported" if wrong_judge(k, i).label == "unsupported" else "unsupported")))
-    assert (calm.low, calm.high) == (flipped.low, flipped.high)
+    assert calm.low == flipped.low
     assert calm.agreement > flipped.agreement
 
 
@@ -710,7 +712,7 @@ def test_agreement_is_scored_on_the_held_out_half_only():
     test = rows_for(True, 20, lambda k, i: Labelled(k, 0.9, "yes", "unsupported" if i < 5
                                                     else "supported"))
     f = fit(tune + test)
-    assert f.agreement == calibrate.agreement(test, f.low, f.high) == 0.75
+    assert f.agreement == calibrate.agreement(test, f.low) == 0.75
     assert f.interval == wilson(15, 20)
 
 
@@ -721,13 +723,14 @@ def test_undecided_counts_as_a_disagreement():
     assert f.judge_alone is not None and f.judge_alone == 0.0
 
 
-def test_without_a_judge_there_is_no_judge_alone_and_similarity_does_the_work():
+def test_without_a_judge_nothing_is_called_supported():
     def no_judge(k, i):
         r = separable(k, i)
         return Labelled(k, r.similarity, None, r.label)
     f = fit(rows_for(False, 30, no_judge) + rows_for(True, 30, no_judge))
     assert f.judge_alone is None
-    assert f.similarity_alone == f.agreement
+    assert f.agreement <= 1 - f.baseline       # only "not shown" labels can be agreed with
+    assert f.similarity_alone > f.balanced     # similarity alone could accept; ground does not
 
 
 def test_an_empty_half_cannot_be_fitted():
@@ -760,9 +763,9 @@ def judged_right(conn):
 def test_enough_labels_calibrate_the_run_and_its_verdicts(many):
     r = ground(many, FakeEmbedder(), judged_right(many))
     assert r["calibrated"]
-    run = many.execute("SELECT low, high, fitted_on, tested_on, agreement FROM ground_runs"
+    run = many.execute("SELECT low, fitted_on, tested_on, agreement FROM ground_runs"
                        ).fetchone()
-    assert run[2] + run[3] == 12 and run[4] == 1.0
+    assert run[1] + run[2] == 12 and run[3] == 1.0
     assert not failed(many)
     called = {(p, pos): v for p, pos, v in many.execute(
         "SELECT person_id, position, verdict FROM claim_checks")}
@@ -806,7 +809,7 @@ def test_too_few_labels_leave_it_provisional(many, monkeypatch):
 def test_labelling_after_the_run_asks_for_another(many):
     ground(many, FakeEmbedder(), judged_right(many))
     review = lambda: {f.name: f for f in verify_ground.run_checks(many)}[  # noqa: E731
-        "the thresholds are the ones your labels give now"]
+        "the cut is the one your labels give now"]
     assert review().ok
     many.execute("UPDATE gold_labels SET label = 'supported'")
     assert not review().ok and review().advisory
@@ -869,9 +872,9 @@ def test_one_key_in_two_narrations_is_one_label_to_fit(narrated):
 
 
 def test_the_ungrounded_count_adds_both_tiers():
-    r = {"claims": 10, "narrations": 2, "quantiles": [0.1, 0.5, 0.9], "tier1_supported": 4,
-         "tier1_unsupported": 3, "tier2_supported": 1, "tier2_unsupported": 2, "undecided": 0,
-         "low": 0.3, "high": 0.6, "calibrated": True, "judge_model": "j",
+    r = {"claims": 10, "narrations": 2, "quantiles": [0.1, 0.5, 0.9],
+         "tier1_unsupported": 3, "tier2_supported": 5, "tier2_unsupported": 2, "undecided": 0,
+         "low": 0.3, "calibrated": True, "judge_model": "j",
          "gold": {"labelled": 60, "supported": 40, "unsupported": 20, "waiting": 0},
          "m6": {"lines": 0, "refused": 0},
          "fit": {"fitted_on": 30, "tested_on": 30, "agreement": 0.9, "agreement_low": 0.75,
@@ -918,12 +921,12 @@ def test_the_fit_weighs_both_kinds_of_label_equally():
 
 
 def test_balanced_accuracy_is_the_mean_of_each_kind():
-    rows = [Labelled("a", 0.9, None, "supported"), Labelled("b", 0.9, None, "supported"),
-            Labelled("c", 0.9, None, "supported"), Labelled("d", 0.9, None, "unsupported")]
-    assert calibrate.agreement(rows, 0.5, 0.5) == 0.75
-    assert calibrate.balanced(rows, 0.5, 0.5) == 0.5
-    assert calibrate.balanced(rows[:3], 0.5, 0.5) == 1.0     # one kind only: its own agreement
-    assert calibrate.balanced([], 0.5, 0.5) == 0.0
+    rows = [Labelled("a", 0.9, "yes", "supported"), Labelled("b", 0.9, "yes", "supported"),
+            Labelled("c", 0.9, "yes", "supported"), Labelled("d", 0.9, "yes", "unsupported")]
+    assert calibrate.agreement(rows, 0.5) == 0.75
+    assert calibrate.balanced(rows, 0.5) == 0.5
+    assert calibrate.balanced(rows[:3], 0.5) == 1.0     # one kind only: its own agreement
+    assert calibrate.balanced([], 0.5) == 0.0
 
 
 def test_catches_false_alarms_and_the_do_nothing_baseline_are_counted_on_held_out_labels():
@@ -933,7 +936,7 @@ def test_catches_false_alarms_and_the_do_nothing_baseline_are_counted_on_held_ou
         return Labelled(k, r.similarity, judge, r.label)
     test = rows_for(True, 40, mixed)
     f = fit(rows_for(False, 40, lopsided) + test)
-    called = [verdict(r.similarity, r.judge, f.low, f.high)[0] for r in test]
+    called = [verdict(r.similarity, r.judge, f.low)[0] for r in test]
     no = [c for c, r in zip(called, test) if r.label == "unsupported"]
     yes = [c for c, r in zip(called, test) if r.label == "supported"]
     assert f.caught == (no.count("unsupported"), len(no)) and len(no) == 4
@@ -942,9 +945,9 @@ def test_catches_false_alarms_and_the_do_nothing_baseline_are_counted_on_held_ou
 
 
 def test_beating_85_percent_is_not_enough_if_doing_nothing_scores_higher():
-    f = calibrate.Fit(0.3, 0.6, 40, 40, 0.88, (0.7, 0.95), None, 0.5, 0.5, (0, 4), (1, 36), 0.9)
+    f = calibrate.Fit(0.3, 40, 40, 0.88, (0.7, 0.95), None, 0.5, 0.5, (0, 4), (1, 36), 0.9)
     assert not f.meets_bar
-    g = calibrate.Fit(0.3, 0.6, 40, 40, 0.95, (0.8, 0.99), None, 0.5, 0.9, (3, 4), (1, 36), 0.9)
+    g = calibrate.Fit(0.3, 40, 40, 0.95, (0.8, 0.99), None, 0.5, 0.9, (3, 4), (1, 36), 0.9)
     assert g.meets_bar
 
 
@@ -953,8 +956,8 @@ def report_with(**fit):
             "agreement_high": 0.96, "judge_alone": 0.5, "similarity_alone": 0.5, "balanced": 0.5,
             "caught": 0, "not_shown": 4, "false_alarms": 0, "shown": 36, "baseline": 0.9}
     return {"claims": 130, "narrations": 25, "quantiles": [0.3, 0.66, 0.8],
-            "tier1_supported": 130, "tier1_unsupported": 0, "tier2_supported": 0,
-            "tier2_unsupported": 0, "undecided": 0, "low": -1.0, "high": -1.0,
+            "tier1_unsupported": 0, "tier2_supported": 130,
+            "tier2_unsupported": 0, "undecided": 0, "low": -1.0,
             "calibrated": True, "judge_model": "j",
             "gold": {"labelled": 94, "supported": 87, "unsupported": 7, "waiting": 0},
             "m6": {"lines": 0, "refused": 0}, "fit": {**base, **fit}}
@@ -1014,7 +1017,7 @@ def test_catching_rare_fabrications_is_worth_a_few_false_alarms():
         low = label == "unsupported" or i % 10 == 1 or i % 40 == 2
         return Labelled(k, 0.40 if low else 0.8, "yes", label)
     tune = rows_for(False, 40, costly)
-    assert calibrate.agreement(tune, -1.0, -1.0) > calibrate.agreement(tune, 0.41, 0.41)
+    assert calibrate.agreement(tune, -1.0) > calibrate.agreement(tune, 0.41)
     f = fit(tune + rows_for(True, 40, costly))
     assert f.caught == (4, 4) and f.false_alarms == (5, 36)
 

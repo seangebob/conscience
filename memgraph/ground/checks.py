@@ -5,16 +5,21 @@ between M5's embedding of the sentence and of those messages, rendered as the
 narrator saw them. Far apart means the sentence talks about something its
 sources do not; close together is necessary for support but not enough — "you
 grew close" and "you drifted apart" sit near each other, since they are about
-the same thing. So only the ends of the scale decide on their own:
+the same thing. So similarity can only reject, never accept:
 
     similarity <  LOW   unsupported
-    similarity >= HIGH  supported
-    in between          tier 2: a local model asked whether the messages show it
+    otherwise           tier 2: a local model asked whether the messages show it
 
-When the local model is not installed, tier 2 is not asked and the middle
-stays `undecided` — counted as such, never guessed. LOW and HIGH are
-provisional until the owner's labels calibrate them; the report says so on
-every line that depends on them.
+There was once a HIGH cut above which similarity called a sentence supported
+on its own. On sentences planted with a known answer, every false one was on
+topic, so that cut let through 30 of the 36 the judge had caught. Only the
+judge can see a sentence that inverts its sources; it now decides everything
+similarity does not reject.
+
+When the local model is not installed, tier 2 is not asked and everything
+above LOW stays `undecided` — counted as such, never guessed. LOW is
+provisional until the owner's labels calibrate it; the report says so on
+every line that depends on it.
 """
 
 import sqlite3
@@ -28,9 +33,9 @@ from memgraph.ground import gold, judge as judges
 from memgraph.ground.evidence import Claim, claims as load_claims
 
 # Provisional: where MiniLM's cosine tends to separate on-topic from off-topic
-# short texts. Replaced by values fitted to the owner's labels once there are
-# enough of them; nothing reported with these is a measurement.
-LOW, HIGH = 0.30, 0.60
+# short texts. Replaced by a value fitted to the owner's labels once there are
+# enough of them; nothing reported with it is a measurement.
+LOW = 0.30
 
 VERDICTS = ("supported", "unsupported", "undecided")
 JUDGE_ANSWERS = ("yes", "no", "unparsed")
@@ -51,14 +56,13 @@ SCHEMA = [
         FOREIGN KEY (person_id, chat_kind, position)
             REFERENCES claims (person_id, chat_kind, position) ON DELETE CASCADE
     )""",
-    # One row per run: the thresholds and models every verdict above came from.
+    # One row per run: the cut and models every verdict above came from.
     """CREATE TABLE ground_runs (
         run_at        TEXT NOT NULL,
         embedder      TEXT NOT NULL,
         judge_model   TEXT,               -- NULL: tier 2 not asked
         judge_version TEXT,
         low           REAL NOT NULL,
-        high          REAL NOT NULL,
         calibrated    INTEGER NOT NULL CHECK (calibrated IN (0, 1)),
         claims        INTEGER NOT NULL,
         -- Set when calibrated: the fit's halves and what it scored on the held-out one.
@@ -75,18 +79,15 @@ SCHEMA = [
         false_alarms     INTEGER,           -- of `shown` held-out labels
         shown            INTEGER,
         baseline         REAL,              -- agreement of calling everything supported
-        CHECK (low <= high),
         CHECK (calibrated = (agreement IS NOT NULL))
     )""",
 ]
 
 
-def verdict(similarity: float, judge: str | None, low: float, high: float) -> tuple[str, int]:
+def verdict(similarity: float, judge: str | None, low: float) -> tuple[str, int]:
     """What a sentence is called, and which tier called it."""
     if similarity < low:
         return "unsupported", 1
-    if similarity >= high:
-        return "supported", 1
     return {"yes": "supported", "no": "unsupported"}.get(judge, "undecided"), 2
 
 
@@ -124,10 +125,10 @@ def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict)
 
 
 def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
-           high: float = HIGH, progress=None) -> dict:
+           progress=None) -> dict:
     """Rebuild every check from the claims as they are now. `judge` is the local
-    model for tier 2, or None to leave the middle band undecided. With enough of
-    the owner's labels, the thresholds are fitted to them and `low`/`high` unused."""
+    model for tier 2, or None to leave everything above the cut undecided. With enough of
+    the owner's labels, the cut is fitted to them and `low` unused."""
     from memgraph.ground import calibrate
 
     found = load_claims(conn)
@@ -137,7 +138,7 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
     rows_labelled = labelled(found, scores, answers, gold.labels(conn))
     fitted = calibrate.fit(rows_labelled) if len(rows_labelled) >= gold.MINIMUM else None
     if fitted:
-        low, high = fitted.low, fitted.high
+        low = fitted.low
     conn.isolation_level = None
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -148,7 +149,7 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
         rows = []
         for claim, score in zip(found, scores):
             answer = answers.get((claim.person_id, claim.chat_kind, claim.position))
-            called, tier = verdict(round(score, 6), answer, low, high)
+            called, tier = verdict(round(score, 6), answer, low)
             rows.append((claim.person_id, claim.chat_kind, claim.position, claim.key,
                          round(score, 6), answer, tier, called))
         conn.executemany(
@@ -156,14 +157,14 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
             " judge, tier, verdict) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", rows)
         f = fitted
         conn.execute(
-            "INSERT INTO ground_runs (run_at, embedder, judge_model, judge_version, low, high,"
+            "INSERT INTO ground_runs (run_at, embedder, judge_model, judge_version, low,"
             " calibrated, claims, fitted_on, tested_on, agreement, agreement_low,"
             " agreement_high, judge_alone, similarity_alone, balanced, caught, not_shown,"
             " false_alarms, shown, baseline)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), embedder.model_id,
              judge.model_id if judge else None, judges.CURRENT.version if judge else None,
-             low, high, int(f is not None), len(rows),
+             low, int(f is not None), len(rows),
              *((f.fitted_on, f.tested_on, f.agreement, *f.interval, f.judge_alone,
                 f.similarity_alone, f.balanced, *f.caught, *f.false_alarms, f.baseline)
                if f else (None,) * 13)))
@@ -178,7 +179,7 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
 
 
 def report(conn: sqlite3.Connection) -> dict:
-    run = conn.execute("SELECT embedder, judge_model, low, high, calibrated, fitted_on,"
+    run = conn.execute("SELECT embedder, judge_model, low, calibrated, fitted_on,"
                        " tested_on, agreement, agreement_low, agreement_high, judge_alone,"
                        " similarity_alone, balanced, caught, not_shown, false_alarms, shown,"
                        " baseline FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
@@ -189,15 +190,14 @@ def report(conn: sqlite3.Connection) -> dict:
         "claims": len(scores),
         "narrations": conn.execute(
             "SELECT count(DISTINCT person_id || '/' || chat_kind) FROM claim_checks").fetchone()[0],
-        "embedder": run[0], "judge_model": run[1], "low": run[2], "high": run[3],
-        "calibrated": bool(run[4]),
+        "embedder": run[0], "judge_model": run[1], "low": run[2],
+        "calibrated": bool(run[3]),
         "fit": dict(zip(("fitted_on", "tested_on", "agreement", "agreement_low",
                          "agreement_high", "judge_alone", "similarity_alone", "balanced",
-                         "caught", "not_shown", "false_alarms", "shown", "baseline"), run[5:]))
-               if run[4] else None,
+                         "caught", "not_shown", "false_alarms", "shown", "baseline"), run[4:]))
+               if run[3] else None,
         "m6": _m6(conn),
         "quantiles": [float(np.quantile(scores, q)) for q in (0.1, 0.5, 0.9)] if scores else [],
-        "tier1_supported": by[(1, "supported")],
         "tier1_unsupported": by[(1, "unsupported")],
         "tier2_supported": by[(2, "supported")],
         "tier2_unsupported": by[(2, "unsupported")],
@@ -227,13 +227,12 @@ def format_report(r: dict) -> str:
         return "No sentences to check: `memgraph narrate` has kept none yet."
     tag = "" if r["calibrated"] else "   PROVISIONAL"
     lo, mid, hi = r["quantiles"]
-    middle = r["tier2_supported"] + r["tier2_unsupported"] + r["undecided"]
+    rest = r["tier2_supported"] + r["tier2_unsupported"] + r["undecided"]
     lines = [
         f"sentences checked          {r['claims']:>6,}   from {r['narrations']:,} narrations",
         f"  similarity to its sources  median {mid:.2f}   (10% below {lo:.2f}, 10% above {hi:.2f})",
-        f"tier 1: supported          {r['tier1_supported']:>6,}   similarity {r['high']:.2f} or more{tag}",
         f"tier 1: unsupported        {r['tier1_unsupported']:>6,}   similarity under {r['low']:.2f}{tag}",
-        f"in between                 {middle:>6,}   for tier 2",
+        f"the rest                   {rest:>6,}   for tier 2: similarity cannot show a sentence is true",
     ]
     if r["judge_model"]:
         lines += [f"  tier 2: supported        {r['tier2_supported']:>6,}",
@@ -259,7 +258,7 @@ def format_report(r: dict) -> str:
                      + ("" if g["labelled"] >= r["claims"] else
                         f"; {r['claims'] - g['labelled']:,} not labelled yet"))
     if not r["calibrated"]:
-        lines.append("\nThe thresholds are provisional, not fitted to your labels: no rate above"
+        lines.append("\nThe cut is provisional, not fitted to your labels: no rate above"
                      " is a measurement yet.")
         return "\n".join(lines)
 
@@ -272,8 +271,7 @@ def format_report(r: dict) -> str:
     c_lo, c_hi = wilson(f["caught"], f["not_shown"])
     lines += [
         "",
-        f"thresholds fitted to your labels: under {r['low']:.2f} unsupported,"
-        f" {r['high']:.2f} or more supported, the judge between",
+        f"cut fitted to your labels: under {r['low']:.2f} unsupported, the judge decides the rest",
         f"  fitted on {f['fitted_on']:,} of your labels; scored on the other {f['tested_on']:,},"
         " which it never saw"
         + ("" if r["gold"]["unsupported"] else

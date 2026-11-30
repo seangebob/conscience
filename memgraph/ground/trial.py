@@ -17,7 +17,7 @@ import hashlib
 import time
 
 from memgraph.ground import gold
-from memgraph.ground.calibrate import NEVER_ABOVE, NEVER_BELOW, Labelled, balanced, wilson
+from memgraph.ground.calibrate import NEVER_BELOW, Labelled, balanced, wilson
 from memgraph.ground.evidence import claims as load_claims
 from memgraph.ground.judge import CURRENT, SYSTEM, USER, Question, judge_all
 
@@ -75,7 +75,7 @@ def score(conn, found: list, answers: dict) -> dict:
     yes = [r for r in rows if r.label == "supported"]
     caught = sum(r.judge == "no" for r in no)
     false = sum(r.judge == "no" for r in yes)
-    return {"sentences": len(rows), "balanced": balanced(rows, NEVER_BELOW, NEVER_ABOVE),
+    return {"sentences": len(rows), "balanced": balanced(rows, NEVER_BELOW),
             "caught": (caught, len(no)), "caught_interval": wilson(caught, len(no)),
             "false_alarms": (false, len(yes)), "false_interval": wilson(false, len(yes)),
             "unparsed": sum(r.judge == "unparsed" for r in rows)}

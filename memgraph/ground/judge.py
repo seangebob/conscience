@@ -7,7 +7,7 @@ local model as a yes/no question: here are the messages it cites, here is the
 sentence — do the messages show it is true? Which tier's answer counts for a
 sentence is decided by its similarity (see checks.py), and calibrated against
 the owner's labels in M7.4; asking about every sentence, not only the middle
-band, is what lets the thresholds move without asking again.
+band, is what lets the cut move without asking again.
 
 The answer is parsed like the narration is: `yes` or `no`, nothing else.
 Anything else is recorded as `unparsed` and the sentence stays undecided —

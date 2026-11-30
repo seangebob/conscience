@@ -77,25 +77,25 @@ def test_score_counts_catches_by_kind_and_false_alarms():
     scored = planted.score(rows(("true", 0.9, "yes"), ("true", 0.5, "no"),
                                 ("added", 0.9, "no"), ("opposite", 0.5, "no"),
                                 ("opposite", 0.2, "yes"), ("wrong time", 0.5, "yes")),
-                           low=0.3, high=0.6)
+                           low=0.3)
     judge = scored["judge alone"]
     assert judge["caught"] == (2, 4) and judge["false_alarms"] == (1, 2)
     assert judge["by_kind"]["opposite"] == (1, 2) and judge["by_kind"]["added"] == (1, 1)
     assert judge["balanced"] == pytest.approx((2 / 4 + 1 / 2) / 2)
     both = scored["both tiers"]
-    # high similarity decides alone; the judge only between; low similarity rejects
-    assert both["caught"] == (2, 4) and both["false_alarms"] == (1, 2)
-    assert [verdict(s, j, 0.3, 0.6)[0] for s, j in [(0.9, "no"), (0.2, "yes")]] == [
-        "supported", "unsupported"]
+    # low similarity rejects whatever the judge says; above it, the judge decides
+    assert both["caught"] == (3, 4) and both["false_alarms"] == (1, 2)
+    assert [verdict(s, j, 0.3)[0] for s, j in [(0.9, "no"), (0.2, "yes")]] == [
+        "unsupported", "unsupported"]
     sim = scored["similarity alone"]
     assert sim["caught"] == (1, 4) and sim["false_alarms"] == (0, 2)
     assert sim["balanced"] == pytest.approx((1 / 4 + 1) / 2)
 
 
 def test_without_a_judge_only_similarity_and_both_tiers_are_scored():
-    scored = planted.score(rows(("true", 0.9, None), ("added", 0.5, None)), low=0.3, high=0.6)
+    scored = planted.score(rows(("true", 0.9, None), ("added", 0.5, None)), low=0.3)
     assert set(scored) == {"similarity alone", "both tiers"}
-    assert scored["both tiers"]["undecided"] == 1
+    assert scored["both tiers"]["undecided"] == 2
 
 
 def test_check_asks_the_judge_once_and_caches(tmp_path):

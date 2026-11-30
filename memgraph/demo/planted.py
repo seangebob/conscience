@@ -25,9 +25,13 @@ from dataclasses import dataclass
 
 from memgraph.demo.history import SCENES, day
 from memgraph.ground.calibrate import wilson
-from memgraph.ground.checks import HIGH, LOW, similarities, verdict
+from memgraph.ground.checks import LOW, similarities, verdict
 from memgraph.ground.evidence import Cited, Claim, claim_key
 from memgraph.narrate.prompt import heading
+
+# Similarity alone, for comparison only: where the old LOW 0.30 / HIGH 0.60 pair
+# split, kept so this row reads the same as before the HIGH cut was dropped.
+SIMILARITY_CUT = 0.45
 
 KINDS = ("added", "wrong person", "wrong time", "opposite", "wrong detail")
 NAMES = {"maya": "Maya Chen", "theo": "Theo Park", "sam": "Sam Okafor", "priya": "Priya Nair",
@@ -149,14 +153,13 @@ def check(found: list[Planted], embedder, llm=None, *, q=None, cache: sqlite3.Co
             for p, s in zip(found, sims)]
 
 
-def score(rows: list[dict], *, low: float = LOW, high: float = HIGH) -> dict:
-    """For each way of deciding — similarity alone at its provisional cut, the
-    judge alone, and both tiers together as `ground` decides — how many false
-    sentences it caught, by kind, and how many true ones it rejected."""
-    cut = (low + high) / 2
+def score(rows: list[dict], *, low: float = LOW, cut: float = SIMILARITY_CUT) -> dict:
+    """For each way of deciding — similarity alone at `cut`, the judge alone, and
+    both tiers together as `ground` decides — how many false sentences it
+    caught, by kind, and how many true ones it rejected."""
     deciders = {
         "similarity alone": lambda r: "unsupported" if r["similarity"] < cut else "supported",
-        "both tiers": lambda r: verdict(r["similarity"], r["judge"], low, high)[0],
+        "both tiers": lambda r: verdict(r["similarity"], r["judge"], low)[0],
     }
     if any(r["judge"] is not None for r in rows):
         deciders["judge alone"] = lambda r: {"no": "unsupported", "yes": "supported"}.get(
@@ -178,10 +181,10 @@ def score(rows: list[dict], *, low: float = LOW, high: float = HIGH) -> dict:
     return out
 
 
-def format_score(scored: dict, *, low: float = LOW, high: float = HIGH) -> str:
+def format_score(scored: dict, *, low: float = LOW, cut: float = SIMILARITY_CUT) -> str:
     pct = lambda x: f"{100 * x:.0f}%"  # noqa: E731
-    lines = [f"Planted on the demo's scenes: thresholds {low:.2f} / {high:.2f} (provisional),"
-             f" similarity alone cut at {(low + high) / 2:.2f}", ""]
+    lines = [f"Planted on the demo's scenes: both tiers reject under {low:.2f} (provisional)"
+             f" and the judge decides the rest; similarity alone cut at {cut:.2f}", ""]
     for name, s in scored.items():
         ck, cn = s["caught"]
         fk, fn = s["false_alarms"]

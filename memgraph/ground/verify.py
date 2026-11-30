@@ -1,7 +1,7 @@
 """M7: check the checks. Counts only.
 
 A verdict is only worth reporting if it is the verdict its own inputs give:
-the similarity stored beside it, the judge's answer, and the thresholds of the
+the similarity stored beside it, the judge's answer, and the cut of the
 run that made it. And it must be about the sentence as it now reads — a check
 of a sentence since rewritten would report on text nobody can see.
 """
@@ -20,11 +20,11 @@ def _has(conn, name: str) -> bool:
 
 
 def check_verdicts_follow_from_their_inputs(conn) -> Finding:
-    low, high = conn.execute(
-        "SELECT low, high FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
-    wrong = sum(verdict(s, j, low, high) != (v, t) for s, j, t, v in conn.execute(
+    (low,) = conn.execute(
+        "SELECT low FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
+    wrong = sum(verdict(s, j, low) != (v, t) for s, j, t, v in conn.execute(
         "SELECT similarity, judge, tier, verdict FROM claim_checks"))
-    return Finding("every verdict follows from its similarity, judge and thresholds", not wrong,
+    return Finding("every verdict follows from its similarity, judge and cut", not wrong,
                    "all of them" if not wrong else f"{wrong:,} that do not",
                    "Re-run `uv run python -m memgraph ground`")
 
@@ -88,7 +88,7 @@ def review_calibration_current(conn) -> Finding:
     from memgraph.ground import calibrate, gold
     from memgraph.ground.checks import labelled
 
-    run = conn.execute("SELECT calibrated, low, high, agreement FROM ground_runs"
+    run = conn.execute("SELECT calibrated, low, agreement FROM ground_runs"
                        " ORDER BY rowid DESC LIMIT 1").fetchone()
     found = load_claims(conn)
     stored = {(p, k, pos): (s, j) for p, k, pos, s, j in conn.execute(
@@ -99,9 +99,9 @@ def review_calibration_current(conn) -> Finding:
                     {(c.person_id, c.chat_kind, c.position): j for c, (_, j) in zip(found, at)},
                     gold.labels(conn))
     fit = calibrate.fit(rows) if len(rows) >= gold.MINIMUM else None
-    now = (1, fit.low, fit.high, fit.agreement) if fit else (0,)
-    ok = tuple(run[:4] if fit else run[:1]) == now
-    return Finding("the thresholds are the ones your labels give now", ok,
+    now = (1, fit.low, fit.agreement) if fit else (0,)
+    ok = tuple(run[:3] if fit else run[:1]) == now
+    return Finding("the cut is the one your labels give now", ok,
                    ("fitted to your labels" if fit else "not fitted: too few labels yet")
                    if ok else "your labels changed since the last run",
                    "Re-run `uv run python -m memgraph ground` to fit and score again",

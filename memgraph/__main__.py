@@ -324,7 +324,7 @@ def cmd_ground(label: bool = False, examples: bool = False, n: int = 5,
     try:
         judge = llm.Ollama()
     except ModelUnavailable as error:
-        # Tier 1 still runs; the middle band is reported undecided, not guessed.
+        # Tier 1 still runs; everything above its cut is reported undecided, not guessed.
         print(f"memgraph: tier 2 not asked — {error}", file=sys.stderr)
         judge = None
     tick = lambda i, n: print(f"  asking the judge about sentence {i} of {n}…",  # noqa: E731
