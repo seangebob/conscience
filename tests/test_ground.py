@@ -234,7 +234,11 @@ def test_a_check_of_a_sentence_since_rewritten_fails(narrated):
 
 
 def test_a_verdict_credited_to_the_wrong_tier_fails(narrated):
-    ground(narrated, Scripted(narrated, {FIRST: 0.9, SECOND: 0.9}))
+    # Under LOW, similarity decides alone: tier 1. (Once 0.9 was tier 1 too, but
+    # since the judge decides everything above LOW, 0.9 is already tier 2 and
+    # crediting it there changed nothing — the check was never tested.)
+    ground(narrated, Scripted(narrated, {FIRST: LOW - 0.2, SECOND: LOW - 0.2}))
+    assert narrated.execute("SELECT tier FROM claim_checks WHERE rowid = 1").fetchone()[0] == 1
     narrated.execute("UPDATE claim_checks SET tier = 2 WHERE rowid = 1")
     assert failed(narrated) == {"every verdict follows from its similarity, judge and cut"}
 
