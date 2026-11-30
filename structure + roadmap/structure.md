@@ -16,7 +16,8 @@ Where everything lives. For how the pieces fit together, see [architecture.md](a
 
 ~/Library/Caches/memgraph/                 nothing personal
 ├── models/                                the embedding model, fetched once
-└── planted-judgements.db                  the judge's answers about the planted sentences
+├── planted-judgements.db                  the judge's answers about the planted sentences
+└── netlog/                                each scripts/netlog.py run: the run's connections only
 ```
 
 `MEMGRAPH_DATA_DIR` moves the data folder. The demo uses its own, `~/Library/Application Support/memgraph-demo`, marked with a `DEMO` file.
@@ -99,6 +100,7 @@ scripts/
 ├── fetch_model.py       the one download: the embedding model, hash-checked
 ├── demo.py              build the demo history and run every step on it
 ├── planted.py           score the checker on the planted sentences
+├── netlog.py            the operating system's log of a run's connections: must show none outside
 ├── judge_trial.py       compare ways of asking the judge against your labels
 ├── review_run.py        every prompt, sentence and judge question, in one file (text)
 ├── messages.py          read one person's messages, filtered (text)

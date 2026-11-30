@@ -21,6 +21,8 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python -m memgraph doctor
    ```
    `doctor` names the app that needs Full Disk Access, tells you what is still missing, and exits non-zero until the pipeline can run.
+
+   After this first install, set `export UV_OFFLINE=1` in the terminal you use for memgraph (or add `--offline` after `uv run`). Without it, `uv run` re-checks one download, the spaCy language model, with GitHub before running anything, whenever uv considers its cached copy stale. memgraph itself makes no connections; this is uv checking its install. The commands below are written without the flag.
 2. **Grant Full Disk Access** to the app `doctor` names (System Settings → Privacy & Security → Full Disk Access, or `uv run python -m memgraph doctor --open-settings`), then **quit and reopen that app** — the grant does not apply to already-running processes. macOS blocks `~/Library/Messages` and the Contacts databases without it.
 3. Snapshot your data:
    ```sh
@@ -209,8 +211,10 @@ Checking a decoder normally means reading messages. Here it didn't. 21,659 rows 
 
 ## Privacy guarantees
 
-- `memgraph.netguard.install()` makes any connection, datagram, or DNS lookup to a non-loopback address raise. Loopback stays open for the local model server. Every test runs under it. It covers Python sockets only — a full run with wifi off is the planned proof for M9, not yet done.
-- `tests/test_dependencies.py` fails if a cloud or telemetry SDK enters `uv.lock`.
-- The spaCy model is a pinned dependency in `uv.lock`, installed with everything else. Nothing is downloaded at runtime; loading it under the network guard is tested.
+- **Checked by the operating system, not just by the code.** [`scripts/netlog.py`](scripts/netlog.py) runs a command (by default the whole demo, model included) while macOS's own `nettop` logs every connection on the machine, and `lsof` samples the sockets each of the run's processes holds. It keeps only the run's rows and the local model server's, and fails if either shows a connection to another machine. It also has to show it can see: it counts the connections to the local model it caught, and `--control` makes one deliberate attempt at an unroutable documentation address that it must flag. On the demo with the model: 26 model connections caught, nothing outside, control caught. CI runs it on every push.
+- **What it found.** ONNX Runtime, the library that runs the embedding model, bundles Microsoft's telemetry client in its macOS build. Every run that embedded text (`retrieve`, `ground`) posted usage events to `mobile.events.data.microsoft.com`, about 10 KB each way. Microsoft documents these events as describing the model session, not its inputs, but the traffic is encrypted, so that couldn't be checked here. It went through Apple's networking framework, so the Python guard below never saw it, and `lsof` couldn't either. memgraph now switches that telemetry off before the library starts (2026-11-30), and CI holds the embedder open for 30 seconds under the watch to keep it off. This was found by the check above, not by reading the code.
+- `memgraph.netguard.install()` makes any Python connection, datagram, or DNS lookup to a non-loopback address raise. Loopback stays open for the local model server. Every test runs under it. It covers Python's own sockets only, which is why the check above exists.
+- `tests/test_dependencies.py` fails if a cloud or telemetry SDK enters `uv.lock` as a package. It couldn't catch one compiled inside another library's binary, as ONNX Runtime's was.
+- The spaCy model is a pinned dependency in `uv.lock`, installed with everything else, and loading it under the network guard is tested. `uv run` re-checks its download URL with GitHub unless run offline (see Setup step 1).
 - Snapshots are opened with SQLite's read-only mode, and the files themselves are write-protected.
 - The snapshot script and `memory.db` refuse to write into cloud-synced folders — iCloud Drive (including Desktop & Documents sync), Dropbox, Google Drive, OneDrive — so message history can't be uploaded by a sync client. Symlinks are resolved before checking.

@@ -4,7 +4,7 @@ How memgraph turns a message history into cited narration, and what keeps each s
 
 ## Design principles
 
-1. **Nothing leaves the machine.** Every step runs under a network guard (`memgraph/netguard.py`): a connection, datagram or DNS lookup to anything other than loopback raises. The only server is the local model, on 127.0.0.1. The only download is the embedding model's two files, fetched once by a script and checked against pinned hashes.
+1. **Nothing leaves the machine, checked from both sides.** Inside, every step runs under a network guard (`memgraph/netguard.py`): a Python connection, datagram or DNS lookup to anything other than loopback raises. Outside, `scripts/netlog.py` watches a run with the operating system's own tools (`nettop`, `lsof`), which also see native libraries that bypass Python. That's how ONNX Runtime's built-in telemetry to Microsoft was found and switched off. The only server is the local model, on 127.0.0.1. The only download is the embedding model's two files, fetched once by a script and checked against pinned hashes. After the first `uv sync`, run with `uv run --offline`, or uv re-checks the spaCy model's URL with GitHub.
 2. **The live database is never touched.** `scripts/snapshot.sh` copies `chat.db` (with its write-ahead log) and the Contacts databases into a read-only snapshot. Everything reads that copy, opened in SQLite's read-only mode.
 3. **Every claim carries its evidence.** Graph edges, changepoints, picked windows and narrated sentences all store the message ids behind them. A narrated sentence without a citation is refused, and so is one citing a message its prompt never showed.
 4. **Checks are part of the build, not an afterthought.** Every stage has a `verify` module. Invariants fail the run; judgement calls become reviews for the owner. `memgraph verify` runs all of them.
@@ -66,4 +66,4 @@ Similarity measures whether a sentence is about the same thing as its sources, n
 ## Not built yet
 
 - **M8, the visual:** a force graph and timeline over M3, M4 and M7. Planned as a local page served on 127.0.0.1 only.
-- **M9's wifi-off recording.** The offline run is already proven in CI, with a hook recording any attempt to reach another machine.
+- **M9's wifi-off recording.** The offline run is already proven in CI, from inside the process (a hook on every Python network call) and from the operating system's side (`scripts/netlog.py`).
