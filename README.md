@@ -169,16 +169,18 @@ Measured 2026-11-29 on the owner's own message history.
 
 The messages it cites are "intro class is thursday at 7, come with me", "I will absolutely laugh" and "I finally sent the V3 on the overhang". No message mentions hiking or a tent. Both sentences cite messages the model really was shown, so the citation rule couldn't stop them, and the checker flagged both.
 
-**The automatic checker does not work, and the report says so.** The plan was two tiers. First, embedding similarity between a sentence and its sources. Second, for the unclear middle, a yes/no question to the same local model. Its thresholds were fitted on half the owner's labels and scored on the other half:
+**The automatic checker does not work on the owner's sentences, and the report says so.** It has two tiers. Embedding similarity between a sentence and its sources can reject a sentence that is about something else. Every other sentence goes to a yes/no question asked of the same local model. The similarity cut was fitted on half the owner's labels and scored on the other half (re-run 2026-11-30, after similarity stopped being able to accept a sentence on its own):
 
 | | |
 |---|---|
-| Agreement with the owner, held-out half | 97% (95% interval 89–99%) |
+| Agreement with the owner, held-out half | 69% (95% interval 57–79%) |
 | Calling every sentence supported would score | 100% |
-| Sentences wrongly flagged, held-out half | 2 of 64 |
+| Sentences wrongly flagged, held-out half | 20 of 64 |
 | Made-up sentences caught | untested: there were none |
 
-The yes/no judge on its own rejects 36 of the 129 sentences the owner accepts (28%). Rewording it to accept a fair summary didn't help (38 of 129). Letting it reason before answering didn't either: on a sample of 35 it rejected 12, and 5 of its answers weren't a plain yes or no. So `memgraph ground` reports the owner's labels as the result and gives the checker's flags as a count, not a rate.
+With every label "shown", any similarity cut could only reject sentences the owner accepted, so the fit switched similarity off and the judge decides every sentence. Under the old rule, the same labels scored 97% with 2 of 64 flagged. That was not a better checker: high similarity was calling sentences supported before the judge could object, the same rule that let 30 of 36 planted falsehoods through (below).
+
+The yes/no judge on its own rejects 36 of the 129 sentences the owner accepts (28%). The rejections follow how far a sentence goes beyond its sources. Among sentences with a quarter to half of their words absent from the messages they cite, it rejects 13%; among those with over three quarters absent, 52%. Rejected sentences cite one message where accepted ones cite two. Direct and group chats are rejected alike, as are sentences with and without dates. So the judge reads a fair summary as unsupported where the owner reads it as shown, the same strictness that made it reject 3 of the 14 planted true sentences (each adds a small inference, such as "your talk" for "the talk"). Rewording it to accept a fair summary didn't help (38 of 129). Letting it reason before answering didn't either: on a sample of 35 it rejected 12, and 5 of its answers weren't a plain yes or no. So `memgraph ground` reports the owner's labels as the result and gives the checker's flags as a count, not a rate.
 
 **On sentences with known answers, the judge works.** With no made-up sentences among the owner's labels, there was nothing to catch. So `scripts/planted.py` plants them on the demo history: 14 true sentences and 39 false ones, each wrong in one way (an added detail, the wrong person, the wrong time, the opposite, or a swapped fact). Each is checked exactly as `ground` checks a narrated sentence:
 
