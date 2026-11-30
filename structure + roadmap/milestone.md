@@ -597,7 +597,7 @@ Built ahead of the real narration (M6.4), against stand-in models and synthetic 
 **Done when**
 - [ ] Wifi off, full pipeline start to finish, screen-recorded. Linked in the README.
 - [x] The whole pipeline runs offline in CI (2026-11-29): `tests/test_demo.py` runs `ingest` to `verify` in-process on the demo history, under the network guard, with a hook recording any attempt to reach another machine — including ones the guard stopped and the caller swallowed. None.
-- [ ] README documents the two genuine engineering problems (attributedBody, dual epochs), the groundedness number with methodology, and the verifier's agreement rate.
+- [x] README documents the two genuine engineering problems (attributedBody, dual epochs), the groundedness number with methodology, and the verifier's agreement rate (2026-11-29).
 - [x] Fresh-clone run against a synthetic fixture DB works without your personal data (2026-11-29): `scripts/demo.py` builds a made-up history and runs every step through the CLI; CI does exactly that after the tests.
 
 **M9 notes (built):**
