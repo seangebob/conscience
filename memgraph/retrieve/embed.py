@@ -14,6 +14,7 @@ change, and re-running after new messages arrive embeds only the windows they
 landed in.
 """
 
+import os
 import sqlite3
 import time
 from datetime import datetime, timezone
@@ -47,6 +48,24 @@ CACHE_SCHEMA = [
 BATCH = 256   # committed as it goes: an interrupted run keeps what it finished
 
 
+def onnxruntime():
+    """ONNX Runtime, with its telemetry off — every time, before any session.
+
+    The macOS build bundles Microsoft's telemetry client, which posts usage
+    events to mobile.events.data.microsoft.com through Apple's networking
+    framework: not a Python socket, so the network guard never sees it, and
+    not a file descriptor, so `lsof` does not either. `scripts/netlog.py`
+    caught it from the operating system's side (2026-11-30). The variable is
+    read when the library starts its environment and the call covers one
+    already started; both are set, and scripts/netlog.py checks the result.
+    """
+    os.environ["ORT_DISABLE_TELEMETRY"] = "1"
+    import onnxruntime as ort   # imported late: only the embedder needs it
+
+    ort.disable_telemetry_events()
+    return ort
+
+
 class Embedder:
     """The pinned model, verified and loaded. Anything with `model_id`, `dim`
     and `encode` can stand in for it — the tests use a cheap fake."""
@@ -56,7 +75,7 @@ class Embedder:
     max_tokens = model.MAX_TOKENS
 
     def __init__(self, path: Path | None = None, *, threads: int = 0):
-        import onnxruntime as ort   # imported late: only this class needs it
+        ort = onnxruntime()
 
         path = Path(path) if path is not None else model.require()
         self.tokenizer = WordPiece(path / "vocab.txt")

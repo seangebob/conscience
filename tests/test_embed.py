@@ -223,3 +223,33 @@ def test_batching_does_not_change_a_vector(pinned_model):
     alone = np.vstack([embedder.encode([t]) for t in texts])
     together = embedder.encode(texts, batch_size=2)
     assert np.abs(alone - together).max() < 1e-5
+
+
+# -- telemetry ---------------------------------------------------------------
+
+def test_onnxruntime_is_loaded_with_its_telemetry_off(monkeypatch):
+    """The macOS build posts usage events to Microsoft through Apple's
+    networking framework, past the network guard: both switches must be set."""
+    import onnxruntime as ort
+
+    from memgraph.retrieve import embed
+    calls = []
+    monkeypatch.setattr(ort, "disable_telemetry_events", lambda: calls.append("off"))
+    monkeypatch.delenv("ORT_DISABLE_TELEMETRY", raising=False)
+    assert embed.onnxruntime() is ort
+    assert os.environ["ORT_DISABLE_TELEMETRY"] == "1" and calls == ["off"]
+
+
+def test_the_embedder_loads_onnxruntime_only_through_the_switch(monkeypatch, pinned_model):
+    from memgraph.retrieve import embed
+    real, calls = embed.onnxruntime, []
+    monkeypatch.setattr(embed, "onnxruntime", lambda: calls.append(1) or real())
+    embed.Embedder(pinned_model)
+    assert calls == [1]
+
+
+def test_nothing_else_imports_onnxruntime():
+    root = Path(__file__).resolve().parents[1]
+    found = [str(p.relative_to(root)) for p in (root / "memgraph").rglob("*.py")
+             if "import onnxruntime" in p.read_text()]
+    assert found == ["memgraph/retrieve/embed.py"]
