@@ -30,7 +30,7 @@ Each milestone writes into `memory.db` and reads only from the milestone before 
 | M5 ✅ | Retrieval | Local embeddings + top-k selection | M2 | No |
 | M6 ✅ | Narration | Cited sentences from local LLM | M5 | Yes |
 | M7 | Verification | Groundedness rate — **the deliverable** | M6 | **Yes — the headline number** |
-| M8 | Visualization | Force graph + timeline scrubber | M3, M4, M7 | Yes |
+| M8 ✅ | Visualization | Force graph + timeline scrubber | M3, M4, M7 | Yes |
 | M9 | Proof & packaging | Offline recording, README, repro | M7 | — |
 
 M0–M4 done as of 2026-09-24; M5 done 2026-11-06. **Every owner-run check through M5 is closed (2026-11-06)**, on data refreshed that day with the 2026-11-05 audit fixes in: M1's timestamps against the Messages app, M2's top 20 each one human, M4's top-20 shapes still matching after six more weeks, and M5.4's picks for 3 relationships. M6 is built; its real run (M6.4) waits on the local model.
@@ -563,9 +563,16 @@ Built ahead of the real narration (M6.4), against stand-in models and synthetic 
 - Served from a local static file reading an exported JSON. No CDN links — vendor the libraries.
 
 **Done when**
-- [ ] Scrubbing across a known gap visibly shows a relationship fading and returning.
-- [ ] Every citation in the panel opens the real message text.
-- [ ] Loads with wifi off.
+- [x] Scrubbing across a known gap visibly shows a relationship fading and returning. *On the demo (2026-12-01): Sam's line climbs to full, sits at zero through his 60 quiet weeks, and climbs again (`tests/test_visual.py`), and headless Chrome screenshots show it. On the owner's own data it is theirs to look at.*
+- [x] Every citation in the panel opens the real message text. *Each citation's text is the cited message's, as the prompt showed it, capitals and punctuation included (tested); in headless Chrome, `#node=…&cites=open` opens them all.*
+- [x] Loads with wifi off. *Nothing to load: the page names no file outside its folder and no URL (tested), its content policy forbids fetching, and it ran from disk in headless Chrome. The wifi-off recording will show it too.*
+
+**M8 notes (built):**
+- **No library at all, rather than a vendored one.** The graph has a few dozen nodes; a force layout (Fruchterman–Reingold, then a pass that keeps labels apart) is 80 lines of plain JavaScript. Nothing to download, pin or audit, and nothing that could fetch.
+- **No server, not even on loopback.** The data goes in as `data.js` (`window.MEMGRAPH = …`) beside the page, so it opens from `file://`; a JSON file would need a server, since browsers block reading files from a file page.
+- **The fades are computed in Python**, not in the browser: activity per week for every person, place and line, so the "fading and returning" box is a test, not a screenshot. A person's node takes the more active of their one-on-one and group chats; a line between you and them follows the one-on-one only; a group line follows the quieter of the two people.
+- **Message text never becomes markup.** Every string goes in through `textContent`; a test fails the build if the script ever uses `innerHTML` or its relatives. A message reading `<script>` shows as those characters.
+- **It holds message text**, so it is written to the data folder with owner-only permissions, and the command prints counts and the path only.
 
 **Gotchas**
 - A CDN `<script>` tag silently breaks invariant #1. Vendor everything.

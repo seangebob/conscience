@@ -12,7 +12,8 @@ Where everything lives. For how the pieces fit together, see [architecture.md](a
 │   └── manifest.json                      row counts, source times, chat.db's sha256
 ├── memory.db                              everything derived (M1–M7)
 ├── overrides.toml                         your corrections to M2 (merges, names, services)
-└── review.md                              written by scripts/review_run.py; holds message text
+├── review.md                              written by scripts/review_run.py; holds message text
+└── visual/                                memgraph visual's page: holds message text
 
 ~/Library/Caches/memgraph/                 nothing personal
 ├── models/                                the embedding model, fetched once
@@ -88,6 +89,10 @@ memgraph/
 │   ├── display.py           owner-run view (--examples)
 │   └── verify.py
 │
+├── visual/              M8, the page
+│   ├── export.py            memory.db to one JSON object: activity per week, narrations with citations
+│   └── page/                index.html, app.js, style.css: opened from disk, nothing fetched
+│
 └── demo/                made-up data: no one's messages
     ├── chatdb.py            writes chat.db files with the real schema
     ├── contactsdb.py        writes Contacts databases
@@ -110,4 +115,4 @@ tests/                   one file per module or stage; tests/fixtures/ holds the
 structure + roadmap/     roadmap.md (the plan), milestone.md (status and measurements), these docs
 ```
 
-Scripts marked "(text)", and the CLI's `--person`, `--label`, `--labelled`, `--examples`, `spot-check`, `places`, `people` and `suggestions`, print message text, names or places: run them in your own terminal. Everything else prints counts.
+Scripts marked "(text)", the page `memgraph visual` writes, and the CLI's `--person`, `--label`, `--labelled`, `--examples`, `spot-check`, `places`, `people` and `suggestions`, print message text, names or places: run them in your own terminal. Everything else prints counts.

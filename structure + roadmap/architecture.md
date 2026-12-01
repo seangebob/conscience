@@ -61,9 +61,12 @@ The narrator and the judge are the same model. That's a known weakness, so the j
 
 ## What M7 found about its own design
 
-Similarity measures whether a sentence is about the same thing as its sources, not whether it's true. On the planted sentences it caught none of the 39 falsehoods, while the judge alone caught 36. The two-tier rule, where similarity above the high cut decides before the judge does, kept all but 6 of those 36 catches from counting. See M7 in milestone.md. Changing that rule is an open decision.
+Similarity measures whether a sentence is about the same thing as its sources, not whether it's true. On the planted sentences it caught none of the 39 falsehoods, while the judge alone caught 36. Letting similarity above a high cut decide before the judge did kept all but 6 of those catches from counting. So the rule was changed (2026-11-30): similarity can only reject, below its low cut, and the judge decides everything else. On the owner's labels the checker then agrees with them 69% of the time on the half it never saw, and flags 20 of 64 sentences they accepted. The 85% bar is accepted as not met; see M7 in milestone.md.
+
+## The visual (M8)
+
+`memgraph visual` writes a static page into the data folder: `index.html`, `app.js` and `style.css` from `memgraph/visual/page/`, and `data.js`, the export. It opens from disk with no server, no library and no fetch (its content policy forbids one). `visual/export.py` works out, per week, the activity of every person, place and line (the share of the last 8 weeks with a message), so the scrubber's fades come from Python that tests can hold. The panel's citations are M7's evidence, laid out as the prompt showed them. All message text reaches the page through `textContent`, never as markup.
 
 ## Not built yet
 
-- **M8, the visual:** a force graph and timeline over M3, M4 and M7. Planned as a local page served on 127.0.0.1 only.
 - **M9's wifi-off recording.** The offline run is already proven in CI, from inside the process (a hook on every Python network call) and from the operating system's side (`scripts/netlog.py`).

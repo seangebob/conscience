@@ -128,6 +128,12 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    uv run python -m memgraph ground --examples
    ```
    Until your own labels calibrate the thresholds, the report marks every rate as provisional.
+
+   See it all on one page (M8):
+   ```sh
+   uv run python -m memgraph visual --open
+   ```
+   A graph of the people and places, and a timeline below it. Drag the timeline, or press play, and each person, place and line fades by how active it was in the 8 weeks up to that date. A relationship that went quiet dims and comes back. Click a person for their shape, their weekly messages and what the narrator wrote, with every citation opening the message it cites. The page is four files in your data folder, opened from disk: no server, no downloaded library, nothing fetched, so it works with wifi off. It shows message text, so the command only prints counts and the path; `--open` opens it in your browser.
 10. Verify timestamps against the Messages app:
    ```sh
    uv run python -m memgraph spot-check
@@ -164,12 +170,12 @@ Measured 2026-11-29 on the owner's own message history.
 
 **Result: 0 of 129 sentences are not shown by the messages they cite (95% interval 0–3%).** The first pass of labelling marked 7 as "not shown". On re-reading, the owner judged every one a fair summary of its messages. The citation rule throws away the worst lines before any check, and of what got through, the owner found nothing unsupported.
 
-**A made-up sentence, on made-up data.** The demo history shows what a failure looks like, with nothing private in it. Narrating "Maya Chen", the model was shown 23 messages: her signing up for a climbing gym, a long weekend in Montreal, a new job, holiday plans. It wrote only this:
+**A made-up sentence, on made-up data.** The demo history shows what a failure looks like, with nothing private in it. Narrating "Maya Chen" in one run (2026-11-29), the model was shown 23 messages: her signing up for a climbing gym, a long weekend in Montreal, a new job, holiday plans. It wrote only this:
 
 > You and Maya Chen planned a hiking trip for the long weekend. [3, 5]
 > Maya Chen asked you to bring the tent. [6]
 
-The messages it cites are "intro class is thursday at 7, come with me", "I will absolutely laugh" and "I finally sent the V3 on the overhang". No message mentions hiking or a tent. Both sentences cite messages the model really was shown, so the citation rule couldn't stop them, and the checker flagged both.
+The messages it cites are "intro class is thursday at 7, come with me", "I will absolutely laugh" and "I finally sent the V3 on the overhang". No message mentions hiking or a tent. Both sentences cite messages the model really was shown, so the citation rule couldn't stop them, and the checker flagged both. The model's wording varies from run to run; later runs wrote more about Maya, and still sent her on a hiking trip.
 
 **The automatic checker does not work on the owner's sentences, and the report says so.** It has two tiers. Embedding similarity between a sentence and its sources can reject a sentence that is about something else. Every other sentence goes to a yes/no question asked of the same local model. The similarity cut was fitted on half the owner's labels and scored on the other half (re-run 2026-11-30, after similarity stopped being able to accept a sentence on its own):
 
