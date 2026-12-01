@@ -1,0 +1,166 @@
+"""M8: everything the page shows, read from memory.db into one JSON object.
+
+The page is static files and this data, opened from disk: no server, no
+library downloaded, nothing fetched — so it works with wifi off and cannot
+reach anything with it on. Two things are worked out here rather than in the
+browser, so tests can hold them:
+
+  activity   for every person, place and edge, week by week: the share of
+             the last ACTIVE_WINDOW weeks with any message. The scrubber sets
+             each one's opacity from it, which is what makes M4's shapes
+             visible — a fade is a run of zeros, a return is the climb after.
+  citations  every narrated sentence with the messages it cites, laid out
+             exactly as the prompt showed them (M7's evidence), so each
+             citation in the panel opens the real message text.
+
+This holds message text, names and handles: it is written to the data folder,
+never the repo, and the command that writes it prints counts only.
+"""
+
+import sqlite3
+from collections import defaultdict
+from datetime import datetime, timezone
+
+from memgraph.signal.frequency import WEEK, corpus_span
+
+ACTIVE_WINDOW = 8        # weeks: long enough to bridge a quiet fortnight, short enough to fade
+
+
+def activity(weekly: list[int], window: int = ACTIVE_WINDOW) -> list[float]:
+    """Share of the last `window` weeks (this one included) with any message."""
+    out, active = [], 0
+    for i, count in enumerate(weekly):
+        active += count > 0
+        if i >= window:
+            active -= weekly[i - window] > 0
+        out.append(round(active / window, 3))
+    return out
+
+
+def _weekly(rows, origin: int, weeks: int) -> dict:
+    """{key: [messages in week 0, 1, …]} from (key, ts) rows."""
+    out = defaultdict(lambda: [0] * weeks)
+    for key, ts in rows:
+        week = (ts - origin) // WEEK
+        if 0 <= week < weeks:
+            out[key][week] += 1
+    return out
+
+
+def _tables(conn) -> set[str]:
+    return {r[0] for r in conn.execute("SELECT name FROM sqlite_master")}
+
+
+def _narrations(conn, tables: set[str]) -> dict:
+    """{person_id: {chat_kind: [sentence, …]}} — each sentence with its citations."""
+    if "claims" not in tables:
+        return {}
+    from memgraph.ground.evidence import claims
+
+    verdicts = {}
+    if "claim_checks" in tables:
+        verdicts = {(p, k, i): v for p, k, i, v in conn.execute(
+            "SELECT person_id, chat_kind, position, verdict FROM claim_checks")}
+    out: dict = defaultdict(lambda: defaultdict(list))
+    for c in claims(conn):
+        out[c.person_id][c.chat_kind].append({
+            "text": c.text,
+            "flagged": verdicts.get((c.person_id, c.chat_kind, c.position)) == "unsupported",
+            "cites": [{"n": m.number, "who": m.speaker, "day": m.day, "text": m.text}
+                      for m in c.cited],
+        })
+    return out
+
+
+def build(conn: sqlite3.Connection) -> dict:
+    span = corpus_span(conn)
+    if span is None:
+        return {"weeks": 0, "nodes": [], "edges": []}
+    origin, last = span
+    weeks = last + 1
+    tables = _tables(conn)
+
+    direct = _weekly(conn.execute(
+        "SELECT person_id, ts_unix FROM person_messages WHERE chat_kind = 'direct'"), origin, weeks)
+    group = _weekly(conn.execute(
+        "SELECT person_id, ts_unix FROM person_messages WHERE chat_kind = 'group'"), origin, weeks)
+    places = _weekly(conn.execute(
+        # Every candidate's mentions; only kept places are nodes, so only theirs are drawn.
+        "SELECT pm.name, m.ts_unix FROM place_mentions pm JOIN messages m ON m.id = pm.message_id")
+        if "place_mentions" in tables else [], origin, weeks)
+    shapes = defaultdict(dict)
+    if "shapes" in tables:
+        for p, kind, shape, why in conn.execute("SELECT person_id, chat_kind, shape, why FROM shapes"):
+            shapes[p][kind] = {"shape": shape, "why": why}
+    changes = defaultdict(list)
+    if "changepoints" in tables:
+        for p, chat, week, what in conn.execute(
+                "SELECT person_id, chat_kind, week, kind FROM changepoints ORDER BY week"):
+            changes[p].append({"chat": chat, "week": week, "type": what})   # type: start or stop
+    told = _narrations(conn, tables)
+    messages = {p: (d, g) for p, d, g in conn.execute(
+        "SELECT person_id, sum(chat_kind = 'direct'), sum(chat_kind = 'group')"
+        " FROM person_messages GROUP BY person_id")}
+    zero = [0] * weeks
+    always = [1.0] * weeks
+
+    nodes, node_activity = [], {}
+    for node_id, kind, person_id, label, is_self in conn.execute(
+            "SELECT n.id, n.kind, n.person_id, coalesce(p.name, n.label), n.is_self FROM nodes n"
+            " LEFT JOIN persons p ON p.id = n.person_id ORDER BY n.id"):
+        if kind == "person":
+            d, g = direct.get(person_id, zero), group.get(person_id, zero)
+            act = always if is_self else [max(a, b) for a, b in
+                                          zip(activity(d), activity(g))]
+            d_total, g_total = messages.get(person_id, (0, 0))
+            node = {"id": node_id, "kind": "self" if is_self else "person",
+                    "label": "You" if is_self else label, "messages": (d_total or 0) + (g_total or 0),
+                    "direct": d if not is_self else [], "group": g if not is_self else [],
+                    "shapes": shapes.get(person_id, {}), "changes": changes.get(person_id, []),
+                    "narration": told.get(person_id, {})}
+        else:
+            weekly = places.get(label, zero)
+            act = activity(weekly)
+            node = {"id": node_id, "kind": kind, "label": label, "messages": sum(weekly),
+                    "direct": weekly, "group": [], "shapes": {}, "changes": [], "narration": {}}
+        node["activity"] = act
+        node_activity[node_id] = (act, person_id, is_self)
+        nodes.append(node)
+
+    edges, seen = [], {}
+    for source, target, kind, weight in conn.execute(
+            "SELECT source_id, target_id, type, weight FROM edges ORDER BY id"):
+        key = (min(source, target), max(source, target), kind)
+        if key in seen:                     # `messaged` exists once in each direction
+            seen[key]["weight"] += weight
+            continue
+        a, b = node_activity.get(source), node_activity.get(target)
+        if a is None or b is None:
+            continue
+        if kind == "messaged":
+            other = b if a[2] else a
+            act = activity(direct.get(other[1], zero))
+        elif kind == "co_present":
+            series = [activity(group.get(n[1], zero)) for n in (a, b) if not n[2]]
+            act = [min(v) for v in zip(*series)]
+        else:                               # mentions: when the place came up
+            act = (b if b[1] is None else a)[0]
+        edge = {"source": key[0], "target": key[1], "kind": kind, "weight": weight, "activity": act}
+        seen[key] = edge
+        edges.append(edge)
+
+    start = datetime.fromtimestamp(origin, timezone.utc)
+    return {"weeks": weeks, "origin": origin, "start": start.strftime("%Y-%m-%d"),
+            "window": ACTIVE_WINDOW, "nodes": nodes, "edges": edges}
+
+
+def counts(data: dict) -> dict:
+    nodes = data["nodes"]
+    return {"weeks": data["weeks"],
+            "people": sum(n["kind"] == "person" for n in nodes),
+            "places": sum(n["kind"] == "place" for n in nodes),
+            "edges": len(data["edges"]),
+            "narrated": sum(bool(n["narration"]) for n in nodes),
+            "sentences": sum(len(s) for n in nodes for s in n["narration"].values()),
+            "citations": sum(len(x["cites"]) for n in nodes for s in n["narration"].values()
+                             for x in s)}
