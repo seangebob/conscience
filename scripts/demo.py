@@ -25,7 +25,7 @@ from memgraph.db import DEFAULT_DATA_DIR, ensure_local  # noqa: E402
 from memgraph.demo import history  # noqa: E402
 
 DEFAULT_DIR = DEFAULT_DATA_DIR.parent / "memgraph-demo"
-STEPS = ["ingest", "resolve", "graph", "shape", "retrieve", "narrate", "ground", "verify"]
+STEPS = ["ingest", "resolve", "graph", "shape", "retrieve", "narrate", "ground", "visual", "verify"]
 NEEDS_MODEL = {"narrate", "ground"}
 
 
@@ -98,6 +98,8 @@ def main(argv=None, out=None) -> int:
         if done.returncode != 0:
             print(f"demo: `{step}` failed (exit {done.returncode})", file=sys.stderr)
             return done.returncode
+    if "visual" in args.steps:
+        print(f"\nOpen the page:  open '{folder / 'visual' / 'index.html'}'", file=out)
     return 0
 
 

@@ -198,7 +198,8 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
         monkeypatch.setattr(memdb, name, value)
     monkeypatch.setattr(llm, "Ollama", StandInModel)
 
-    for step in ("ingest", "resolve", "graph", "shape", "retrieve", "narrate", "ground", "verify"):
+    for step in ("ingest", "resolve", "graph", "shape", "retrieve", "narrate", "ground", "visual",
+                 "verify"):
         assert cli.main([step]) == 0, f"{step} failed:\n{capsys.readouterr().out[-2000:]}"
     capsys.readouterr()
 
@@ -228,6 +229,12 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
     assert q("SELECT count(DISTINCT person_id || chat_kind) FROM selections") == [(shaped,)]
     assert q("SELECT count(DISTINCT person_id || chat_kind) FROM claims") == [(shaped,)]
     assert q("SELECT count(*) FROM claim_checks") == q("SELECT count(*) FROM claims")
+    # M8: the page, with every narrated sentence in it
+    page = tmp_path / "visual"
+    assert sorted(p.name for p in page.iterdir()) == ["app.js", "data.js", "index.html", "style.css"]
+    data = __import__("json").loads((page / "data.js").read_text()[len("window.MEMGRAPH = "):].rstrip()[:-1])
+    told = sum(len(s) for n in data["nodes"] for s in n["narration"].values())
+    assert told == q("SELECT count(*) FROM claims")[0][0] > 0
     # and nothing tried to leave the machine
     assert offline_watch == []
 
@@ -253,7 +260,7 @@ def test_without_the_model_narrate_and_ground_are_skipped_and_said_to_be(tmp_pat
     ran = fake_steps(monkeypatch)
     out = io.StringIO()
     assert demo_script.main(["--dir", str(tmp_path / "d")], out=out) == 0
-    assert ran == ["ingest", "resolve", "graph", "shape", "retrieve", "verify"]
+    assert ran == ["ingest", "resolve", "graph", "shape", "retrieve", "visual", "verify"]
     assert "=== narrate: skipped" in out.getvalue() and "=== ground: skipped" in out.getvalue()
 
 
