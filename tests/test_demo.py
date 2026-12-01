@@ -262,6 +262,15 @@ def test_without_the_model_narrate_and_ground_are_skipped_and_said_to_be(tmp_pat
     assert demo_script.main(["--dir", str(tmp_path / "d")], out=out) == 0
     assert ran == ["ingest", "resolve", "graph", "shape", "retrieve", "visual", "verify"]
     assert "=== narrate: skipped" in out.getvalue() and "=== ground: skipped" in out.getvalue()
+    assert f"Open the page:  open '{tmp_path / 'd' / 'visual' / 'index.html'}'" in out.getvalue()
+
+
+def test_no_open_hint_when_the_visual_was_not_asked_for(tmp_path, monkeypatch):
+    import io
+    fake_steps(monkeypatch)
+    out = io.StringIO()
+    assert demo_script.main(["--dir", str(tmp_path / "d"), "--steps", "ingest"], out=out) == 0
+    assert "Open the page" not in out.getvalue()
 
 
 def test_a_failing_step_stops_the_run(tmp_path, monkeypatch):
