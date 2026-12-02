@@ -110,29 +110,33 @@ def test_write_itself_refuses_a_real_folder_in_synced_storage(tmp_path, monkeypa
     assert not synced.exists()
 
 
-@pytest.mark.parametrize("where, refusal", [
-    ("Library/CloudStorage/fixture", db.SyncedLocationError),
-    ("elsewhere", visual.UnsafeDestination),
+@pytest.mark.parametrize("where, moment, refusal", [
+    # swapped between the check and the open: not the folder checked
+    ("Library/CloudStorage/fixture", "open", visual.UnsafeDestination),
+    ("elsewhere", "open", visual.UnsafeDestination),
+    # swapped before the folder's identity is taken: the open folder is synced
+    ("Library/CloudStorage/fixture", "stat", db.SyncedLocationError),
 ])
-def test_a_parent_swapped_for_a_link_after_the_check_is_caught(tmp_path, monkeypatch, where, refusal):
-    """O_NOFOLLOW guards only the last name: the folder actually opened is what
-    gets checked, so a parent replaced by a link between check and open fails."""
+def test_a_parent_swapped_for_a_link_after_the_check_is_caught(tmp_path, monkeypatch, where,
+                                                                moment, refusal):
+    """O_NOFOLLOW guards only the last name, so a parent replaced by a link
+    after the path was checked must be caught by checking the folder opened."""
     import os
     data = tmp_path / "data"
     (data / "visual").mkdir(parents=True)
     synced = tmp_path / where
     (synced / "visual").mkdir(parents=True)
     monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": []})
-    real_open, swapped = os.open, []
+    real, swapped = getattr(os, moment), []
 
-    def swap_then_open(path, *args, **kwargs):
+    def swap_first(path, *args, **kwargs):
         if str(path) == str(data / "visual") and not swapped:
             data.rename(tmp_path / "data-moved")
             data.symlink_to(synced, target_is_directory=True)
             swapped.append(True)
-        return real_open(path, *args, **kwargs)
+        return real(path, *args, **kwargs)
 
-    monkeypatch.setattr(os, "open", swap_then_open)
+    monkeypatch.setattr(os, moment, swap_first)
     with pytest.raises(refusal):
         visual.write(None, data / "visual")
     assert swapped and list((synced / "visual").iterdir()) == []
@@ -175,3 +179,26 @@ def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
     with pytest.raises(OSError, match="disk full"):
         visual.write(None, folder)
     assert not [p.name for p in folder.iterdir() if p.name.startswith(".")]
+
+
+def test_a_different_folder_at_an_equal_looking_path_is_refused(tmp_path, monkeypatch):
+    """Paths can't say whether two folders are one (on a case-sensitive volume,
+    Visual and visual are two): the opened folder must be the very one checked,
+    same device and inode, whatever its path looks like."""
+    import os
+    folder = tmp_path / "data" / "visual"
+    folder.mkdir(parents=True)
+    monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": []})
+    real_open, swapped = os.open, []
+
+    def swap_then_open(path, *args, **kwargs):
+        if str(path) == str(folder) and not swapped:
+            folder.rename(tmp_path / "data" / "checked")
+            folder.mkdir()                        # same path, another folder
+            swapped.append(True)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_then_open)
+    with pytest.raises(visual.UnsafeDestination, match="not the folder"):
+        visual.write(None, folder)
+    assert swapped and list(folder.iterdir()) == [] and list((tmp_path / "data" / "checked").iterdir()) == []
