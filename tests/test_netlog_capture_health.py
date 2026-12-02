@@ -414,3 +414,67 @@ def test_a_command_that_left_its_group_is_still_stopped():
     started = time.monotonic()
     netlog._stop_group(p)
     assert p.returncode is not None and time.monotonic() - started < netlog.GRACE + 1
+
+
+def _opened_raw(monkeypatch):
+    """Record (fd, dev, ino) of every open of the raw capture."""
+    import os
+    opened, real_open = [], os.open
+
+    def record(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        if str(path).endswith(".nettop.csv"):
+            st = os.fstat(fd)
+            opened.append((fd, st.st_dev, st.st_ino))
+        return fd
+
+    monkeypatch.setattr(os, "open", record)
+    return opened
+
+
+def _still_open(opened):
+    import os
+    left = []
+    for fd, dev, ino in opened:
+        try:
+            st = os.fstat(fd)
+        except OSError:
+            continue
+        if (st.st_dev, st.st_ino) == (dev, ino):
+            left.append(fd)
+    return left
+
+
+@pytest.mark.parametrize("late", [False, True])
+def test_a_raw_file_that_cannot_be_wrapped_is_closed_once_and_removed(tmp_path, monkeypatch,
+                                                                       stand_in, late):
+    """fdopen() can fail before it owns the descriptor or after (having closed
+    it): either way the raw file goes, the descriptor is closed exactly once,
+    and the real error comes through."""
+    import io as _io
+    import os
+    opened = _opened_raw(monkeypatch)
+
+    def failing(fd, mode="r", *args, closefd=True, **kwargs):
+        if late:
+            _io.open(fd, mode, closefd=closefd).close()
+        raise MemoryError("no room for the file object")
+
+    monkeypatch.setattr(os, "fdopen", failing)
+    with pytest.raises(MemoryError, match="no room"):
+        run(tmp_path, None)
+    assert opened and _still_open(opened) == []
+    assert not (tmp_path / ".nettop.csv").exists()
+    assert not stand_in.exists()                        # nettop never started
+
+
+def test_a_raw_file_left_by_an_earlier_run_is_replaced_not_followed(tmp_path, stand_in):
+    """--keep-raw, or a run killed with SIGKILL, leaves .nettop.csv behind; the
+    next run in the folder starts a fresh one (and never writes through a link)."""
+    elsewhere = tmp_path / "elsewhere.csv"
+    elsewhere.write_text("unrelated")
+    (tmp_path / ".nettop.csv").symlink_to(elsewhere)
+    status, text = run(tmp_path, None)
+    assert status == 0 and "PASS:" in text
+    assert elsewhere.read_text() == "unrelated"
+    assert not (tmp_path / ".nettop.csv").exists()
