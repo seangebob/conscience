@@ -33,13 +33,19 @@ connection to 127.0.0.1:11434, and the report counts how many the log caught.
 the report must flag it as outside. It is not counted against the run.
 
 No admin rights needed. The kept log holds process names, ports and
-addresses, never message text, in ~/Library/Caches/memgraph/netlog/.
+addresses, never message text, in ~/Library/Caches/memgraph/netlog/. nettop's
+raw output covers every app on the machine, so it is owner-only from its first
+byte and deleted however the run ends: normally, on a failure to start the
+collector or the command, on Ctrl-C, or on SIGTERM or SIGHUP. Then nettop is
+stopped too.
 """
 
 import argparse
 import csv
 import io
+import os
 import re
+import signal
 import subprocess
 import sys
 import threading
@@ -328,6 +334,36 @@ def _control() -> subprocess.Popen:
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+def _stop(process: subprocess.Popen | None) -> None:
+    """Stop and reap a child, if it is still running: politely, then not."""
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def _exit_on_signals() -> dict:
+    """Make SIGTERM and SIGHUP end netlog as an exception would, so its cleanup
+    runs (by default they end it on the spot, leaving nettop running and the
+    raw file behind). Only possible from the main thread."""
+    if threading.current_thread() is not threading.main_thread():
+        return {}
+
+    def leave(number, _frame):
+        raise SystemExit(128 + number)
+
+    return {number: signal.signal(number, leave) for number in (signal.SIGTERM, signal.SIGHUP)}
+
+
+def _restore(previous: dict) -> None:
+    for number, handler in previous.items():
+        signal.signal(number, handler)
+
+
 def _not_run(folder: Path, out, why: str) -> int:
     text = (f"capture                 UNUSABLE — {why}\n\n"
             "INCONCLUSIVE: there is no capture to vouch for a run, so the command was not run.")
@@ -353,38 +389,47 @@ def main(argv=None, out=None) -> int:
         command = [sys.executable, str(ROOT / "scripts" / "demo.py"), "--dir", str(demo)]
 
     raw = folder / ".nettop.csv"                      # every app's connections: deleted below
-    with open(raw, "w") as sink:
-        try:
-            logger = subprocess.Popen(NETTOP, stdout=sink, stderr=subprocess.DEVNULL)
-        except OSError as error:
-            raw.unlink(missing_ok=True)
-            return _not_run(folder, out, f"nettop could not start ({error.strerror or error})")
-        time.sleep(STARTUP)                           # a first sample before the run starts
-        if logger.poll() is not None:
-            raw.unlink(missing_ok=True)
-            return _not_run(folder, out, f"nettop stopped before the run began"
-                                         f" (exit {logger.returncode})")
-        run = subprocess.Popen(command, stdout=sys.stderr, stderr=sys.stderr)
-        watch, done = Watch(run.pid), threading.Event()
-        follower = threading.Thread(target=_follow, args=(watch, done), daemon=True)
-        follower.start()
-        control = _control() if args.control else None
-        code = run.wait()
-        if control:
-            control.wait()
-        time.sleep(SETTLE)                            # let the last sample land
-        stopped = logger.poll()                       # None: still running, as it should be
-        done.set()
-        follower.join()
-        if stopped is None:
-            logger.terminate()
-            logger.wait()
+    raw.unlink(missing_ok=True)
+    sink = os.fdopen(os.open(raw, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w")
+    logger = control = None
+    done = threading.Event()
+    signals = _exit_on_signals()
     try:
+        with sink:
+            try:
+                logger = subprocess.Popen(NETTOP, stdout=sink, stderr=subprocess.DEVNULL)
+            except OSError as error:
+                return _not_run(folder, out, f"nettop could not start ({error.strerror or error})")
+            time.sleep(STARTUP)                       # a first sample before the run starts
+            if logger.poll() is not None:
+                return _not_run(folder, out, f"nettop stopped before the run began"
+                                             f" (exit {logger.returncode})")
+            try:
+                run = subprocess.Popen(command, stdout=sys.stderr, stderr=sys.stderr)
+            except OSError as error:
+                print(f"netlog: could not run {command[0]}: {error.strerror or error}",
+                      file=sys.stderr)
+                return 127
+            watch = Watch(run.pid)
+            follower = threading.Thread(target=_follow, args=(watch, done), daemon=True)
+            follower.start()
+            control = _control() if args.control else None
+            code = run.wait()
+            if control:
+                control.wait()
+            time.sleep(SETTLE)                        # let the last sample land
+            stopped = logger.poll()                   # None: still running, as it should be
+            done.set()
+            follower.join()
+            _stop(logger)
         text = raw.read_text(errors="replace")
         sockets, problem = parse(text), capture_problem(text, stopped)
     finally:
+        done.set()
+        _stop(logger)
         if not args.keep_raw:
             raw.unlink(missing_ok=True)
+        _restore(signals)
     control_pid = control.pid if control else None
     mine = kept(sockets, watch, control_pid)
     with open(folder / "connections.csv", "w", newline="") as f:
