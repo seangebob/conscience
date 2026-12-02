@@ -108,3 +108,70 @@ def test_write_itself_refuses_a_real_folder_in_synced_storage(tmp_path, monkeypa
     with pytest.raises(db.SyncedLocationError):
         visual.write(None, synced)
     assert not synced.exists()
+
+
+@pytest.mark.parametrize("where, refusal", [
+    ("Library/CloudStorage/fixture", db.SyncedLocationError),
+    ("elsewhere", visual.UnsafeDestination),
+])
+def test_a_parent_swapped_for_a_link_after_the_check_is_caught(tmp_path, monkeypatch, where, refusal):
+    """O_NOFOLLOW guards only the last name: the folder actually opened is what
+    gets checked, so a parent replaced by a link between check and open fails."""
+    import os
+    data = tmp_path / "data"
+    (data / "visual").mkdir(parents=True)
+    synced = tmp_path / where
+    (synced / "visual").mkdir(parents=True)
+    monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": []})
+    real_open, swapped = os.open, []
+
+    def swap_then_open(path, *args, **kwargs):
+        if str(path) == str(data / "visual") and not swapped:
+            data.rename(tmp_path / "data-moved")
+            data.symlink_to(synced, target_is_directory=True)
+            swapped.append(True)
+        return real_open(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "open", swap_then_open)
+    with pytest.raises(refusal):
+        visual.write(None, data / "visual")
+    assert swapped and list((synced / "visual").iterdir()) == []
+
+
+def test_overlapping_exports_each_publish_their_own_page(tmp_path, monkeypatch):
+    """A second export that runs while the first is mid-write (here, from inside
+    the first's last move) must not take over or delete the first's file."""
+    import os
+    payloads = iter(["first", "second"])
+    monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": [],
+                                                     "who": next(payloads)})
+    folder = tmp_path / "visual"
+    real_replace, nested = os.replace, []
+
+    def replace(src, dst, *args, **kwargs):
+        if dst == "data.js" and not nested:
+            nested.append(True)
+            visual.write(None, folder)            # the second export, start to finish
+        return real_replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", replace)
+    visual.write(None, folder)                    # the first: must not raise
+    assert '"who":"first"' in (folder / "data.js").read_text()
+    assert sorted(p.name for p in folder.iterdir()) == ["app.js", "data.js", "index.html", "style.css"]
+
+
+def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
+    import os
+    monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": []})
+    real_replace = os.replace
+
+    def fail_on_data(src, dst, *args, **kwargs):
+        if dst == "data.js":
+            raise OSError("disk full")
+        return real_replace(src, dst, *args, **kwargs)
+
+    monkeypatch.setattr(os, "replace", fail_on_data)
+    folder = tmp_path / "visual"
+    with pytest.raises(OSError, match="disk full"):
+        visual.write(None, folder)
+    assert not [p.name for p in folder.iterdir() if p.name.startswith(".")]
