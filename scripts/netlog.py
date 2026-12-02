@@ -37,7 +37,9 @@ addresses, never message text, in ~/Library/Caches/memgraph/netlog/. nettop's
 raw output covers every app on the machine, so it is owner-only from its first
 byte and deleted however the run ends: normally, on a failure to start the
 collector or the command, on Ctrl-C, or on SIGTERM or SIGHUP. Then nettop is
-stopped too.
+stopped too, and so is the command, with everything it started, if it is still
+going: nothing the run started goes on unwatched. (The command runs in a
+process group of its own for that, so it should not read from the terminal.)
 """
 
 import argparse
@@ -65,6 +67,7 @@ STARTUP = 1.5                   # seconds for nettop's first sample, before the 
 SETTLE = 2.5                    # seconds for its last one, after the run ends
 MIN_SAMPLES = 2                 # a usable capture has at least this many readable samples
 NEEDED = {"interface", "state", "bytes_in", "bytes_out"}   # columns parse() reads
+GRACE = 5.0                     # seconds a cancelled command gets between SIGTERM and SIGKILL
 
 _PROCESS = re.compile(r"^(?P<name>.+)\.(?P<pid>\d+)$")
 _SOCKET = re.compile(r"^(?P<proto>(?:tcp|udp|quic)[46])\s+(?P<local>\S+)<->(?P<remote>\S+)$")
@@ -359,6 +362,40 @@ def _stop(process: subprocess.Popen | None) -> None:
         process.wait()
 
 
+def _signal_group(group: int, number: int) -> bool:
+    """Send a signal to a process group; False if nothing in it is left to signal.
+
+    macOS answers EPERM, not ESRCH, when the only members left are zombies
+    (dead, not yet reaped), so both mean the same here: killpg succeeds if it
+    can signal any live member."""
+    try:
+        os.killpg(group, number)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+def _stop_group(process: subprocess.Popen | None) -> None:
+    """Stop a command that is still running and everything it started (its
+    process group), and reap it: SIGTERM, then SIGKILL for what is left after
+    GRACE seconds."""
+    if process is None or process.poll() is not None:
+        return
+    group = process.pid
+    if _signal_group(group, signal.SIGTERM):
+        deadline = time.monotonic() + GRACE
+        while time.monotonic() < deadline:
+            process.poll()                            # reap it, so it leaves the group
+            if not _signal_group(group, 0):
+                break                                 # the whole group is gone
+            time.sleep(0.05)
+        else:
+            _signal_group(group, signal.SIGKILL)
+    if process.poll() is None:
+        process.kill()                                # ours, whatever the group said
+    process.wait()
+
+
 def _exit_on_signals() -> dict:
     """Make SIGTERM and SIGHUP end netlog as an exception would, so its cleanup
     runs (by default they end it on the spot, leaving nettop running and the
@@ -430,7 +467,7 @@ def _watch(args, folder: Path, command: list[str], out) -> int:
     raw = folder / ".nettop.csv"                      # every app's connections: deleted below
     raw.unlink(missing_ok=True)
     sink = os.fdopen(os.open(raw, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w")
-    logger = control = None
+    logger = control = run = None
     done = threading.Event()
     signals = _exit_on_signals()
     try:
@@ -444,7 +481,8 @@ def _watch(args, folder: Path, command: list[str], out) -> int:
                 return _not_run(folder, out, f"nettop stopped before the run began"
                                              f" (exit {logger.returncode})")
             try:
-                run = subprocess.Popen(command, stdout=sys.stderr, stderr=sys.stderr)
+                run = subprocess.Popen(command, stdout=sys.stderr, stderr=sys.stderr,
+                                       process_group=0)   # one group: stopped as one
             except OSError as error:
                 print(f"netlog: could not run {command[0]}: {error.strerror or error}",
                       file=sys.stderr)
@@ -467,6 +505,8 @@ def _watch(args, folder: Path, command: list[str], out) -> int:
         problem = capture_problem(data, stopped, ended)
     finally:
         done.set()
+        _stop_group(run)                              # only if cancelled: it has ended otherwise
+        _stop(control)
         _stop(logger)
         if not args.keep_raw:
             raw.unlink(missing_ok=True)
