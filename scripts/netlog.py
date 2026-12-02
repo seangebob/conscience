@@ -243,17 +243,19 @@ def capture_problem(raw: bytes | str, stopped: int | None, after: int = 0) -> st
     the run ended (None: it was still running, as it should be). `after` is
     how many bytes nettop had written when the command ended. A usable capture
     has at least MIN_SAMPLES samples whose header names the columns parse()
-    reads, one of them starting after the command ended (so nettop was still
-    sampling, not stalled since its first samples), and lists at least one
-    process: nettop lists every process holding a connection, and a Mac always
-    has some, so a run that made no connection still passes.
+    reads, and lists at least one process: nettop lists every process holding
+    a connection, and a Mac always has some, so a run that made no connection
+    still passes. One of those samples must start after the command ended and
+    list a process under its own header (so nettop was still sampling, and
+    still writing rows parse() reads, not stalled or broken since its first
+    samples).
     """
     if stopped is not None:
         return f"nettop stopped by itself during the run (exit {stopped})"
     if isinstance(raw, str):
         raw = raw.encode()
     samples = processes = late = 0
-    readable = False
+    readable = this_late = False
     offset = 0
     for line in raw.splitlines(keepends=True):
         starts, offset = offset, offset + len(line)
@@ -261,17 +263,19 @@ def capture_problem(raw: bytes | str, stopped: int | None, after: int = 0) -> st
         if row and row[0] == "time":
             readable = NEEDED <= set(row)
             samples += readable
-            late += readable and starts >= after
+            this_late = readable and starts >= after
         elif readable and len(row) > 1 and _PROCESS.match(row[1].strip()):
             processes += 1
+            late += this_late
     if samples < MIN_SAMPLES:
         return (f"nettop's output held {samples} readable sample(s); at least {MIN_SAMPLES}"
                 " are needed")
     if not processes:
         return "nettop's output listed no process at all"
     if not late:
-        return ("nettop wrote no readable sample after the command ended: it stalled, so it"
-                " did not watch the run")
+        return ("nettop wrote no readable sample after the command ended (a header with a"
+                " process listed under it): it stalled or its output broke, so it did not"
+                " watch the run")
     return None
 
 
