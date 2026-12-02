@@ -98,13 +98,11 @@ def _put(name: str, body: bytes, dir_fd: int) -> None:
     temp = f".{name}.{secrets.token_hex(8)}.writing"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
     try:
-        try:
-            out = os.fdopen(fd, "wb")
-        except BaseException:
+        try:                                    # the file object never owns fd: closed once, here
+            with os.fdopen(fd, "wb", closefd=False) as out:
+                out.write(body)
+        finally:
             os.close(fd)
-            raise
-        with out:
-            out.write(body)
         os.replace(temp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
     except BaseException:
         try:
