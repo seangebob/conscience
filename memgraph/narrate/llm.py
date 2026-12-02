@@ -37,7 +37,11 @@ OPTIONS = {
 # on made-up messages, 2026-11-28); off, it wrote four cited sentences in 2 s.
 # Thinking also is not what M7 measures: only the answer is parsed and kept.
 THINK = False
-SETUP = f"brew install ollama && brew services start ollama && ollama pull {MODEL}"
+# Not `brew services` or the Ollama app: with Ollama's defaults its server reaches
+# ollama.com (its cloud features) and the app checks for updates every hour, which
+# scripts/netlog.py caught. OLLAMA_NO_CLOUD=1 on a plain `ollama serve`: nothing.
+SETUP = (f"brew install ollama, then keep `OLLAMA_NO_CLOUD=1 ollama serve` running in a terminal"
+         f" and run `ollama pull {MODEL}` once")
 
 
 class ModelUnavailable(RuntimeError):

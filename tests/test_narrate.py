@@ -685,3 +685,9 @@ def test_a_judge_trial_can_turn_thinking_on_and_give_it_room(server):
     assert sent["think"] is True and sent["options"]["num_predict"] == 4096
     assert {k: v for k, v in sent["options"].items() if k != "num_predict"} == \
         {**{k: v for k, v in llm.OPTIONS.items() if k != "num_predict"}, "seed": 7}
+
+
+def test_the_setup_hint_starts_ollama_with_its_cloud_features_off():
+    """With its defaults Ollama's server reaches ollama.com; the hint must not lead there."""
+    assert "OLLAMA_NO_CLOUD=1 ollama serve" in llm.SETUP and llm.MODEL in llm.SETUP
+    assert "brew services" not in llm.SETUP
