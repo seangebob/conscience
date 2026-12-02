@@ -245,3 +245,37 @@ def test_capture_problem_counts_only_samples_after_the_given_offset():
     # a sample already being written when the command ended started before it
     assert "after the command ended" in netlog.capture_problem(before + sample, None,
                                                                after=len(before) + 3)
+
+
+def test_a_second_run_in_the_same_folder_is_refused_and_touches_nothing(tmp_path, stand_in, capfd):
+    """Two runs sharing --out would delete each other's raw capture and
+    overwrite each other's summaries: while one runs, the folder is its own."""
+    import subprocess
+    import time
+    script = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(Path(netlog.__file__).parent)!r}); import netlog\n"
+        f"netlog.NETTOP = [sys.executable, '-c', {_healthy()!r}]\n"
+        "netlog.STARTUP = 0.4; netlog.SETTLE = 0.4; netlog._ps = lambda: []\n"
+        f"sys.exit(netlog.main(['--out', {str(tmp_path)!r}, '--', sys.executable, '-c',"
+        " 'import time; time.sleep(1.5)']))\n")
+    first = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.PIPE,
+                             stderr=subprocess.DEVNULL, text=True)
+    deadline = time.time() + 10
+    while not (tmp_path / ".nettop.csv").exists() and time.time() < deadline:
+        time.sleep(0.05)
+    assert (tmp_path / ".nettop.csv").exists()
+    status = netlog.main(["--out", str(tmp_path), "--", sys.executable, "-c", "pass"],
+                         out=io.StringIO())
+    assert status == 2 and "another netlog run is using" in capfd.readouterr().err
+    assert (tmp_path / ".nettop.csv").exists()          # the first run's capture, untouched
+    assert not stand_in.exists()                        # this run started no collector
+    output, _ = first.communicate(timeout=20)
+    assert first.returncode == 0 and "PASS:" in output
+    # and once the first is done, the folder is free again
+    assert netlog.main(["--out", str(tmp_path), "--", sys.executable, "-c", "pass"],
+                       out=io.StringIO()) == 0
+    held = netlog._lock(tmp_path)                       # ...and free after a run in this process
+    assert held is not None
+    import os
+    os.close(held)
