@@ -279,3 +279,138 @@ def test_a_second_run_in_the_same_folder_is_refused_and_touches_nothing(tmp_path
     assert held is not None
     import os
     os.close(held)
+
+
+# A watched command with a child of its own: writes "command_pid child_pid" to
+# argv[1], then waits. Cancelling netlog must stop both: nothing the run
+# started may go on unwatched.
+FAMILY = """
+import subprocess, sys, time
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+open(sys.argv[1], "w").write(f"{__import__('os').getpid()} {child.pid}")
+time.sleep(60)
+"""
+
+
+def _gone(*pids, within=5.0):
+    import time
+    deadline = time.time() + within
+    while any(_alive(p) for p in pids) and time.time() < deadline:
+        time.sleep(0.05)
+    return not any(_alive(p) for p in pids)
+
+
+def _family_pids(path, within=10.0):
+    import time
+    deadline = time.time() + within
+    while not (path.exists() and path.read_text()) and time.time() < deadline:
+        time.sleep(0.05)
+    return [int(p) for p in path.read_text().split()]
+
+
+def test_sigterm_stops_the_watched_command_and_its_children(tmp_path):
+    import signal
+    import subprocess
+    family = tmp_path / "family"
+    script = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(Path(netlog.__file__).parent)!r}); import netlog\n"
+        f"netlog.NETTOP = [sys.executable, '-c', {_healthy()!r}]\n"
+        "netlog.STARTUP = 0.4; netlog._ps = lambda: []\n"
+        f"sys.exit(netlog.main(['--out', {str(tmp_path)!r}, '--', sys.executable, '-c',"
+        f" {FAMILY!r}, {str(family)!r}]))\n")
+    proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    command, child = _family_pids(family)
+    proc.send_signal(signal.SIGTERM)
+    assert proc.wait(timeout=15) == 128 + signal.SIGTERM
+    assert _gone(command, child), "the watched command went on without netlog"
+
+
+def test_ctrl_c_stops_the_watched_command_and_its_children(tmp_path, monkeypatch, stand_in):
+    family = tmp_path / "family"
+
+    def interrupted(pid):
+        _family_pids(family)                            # the command is up, child and all
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(netlog, "Watch", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        run(tmp_path, None, ("-c", FAMILY, str(family)))
+    command, child = _family_pids(family)
+    assert not _alive(command)                          # stopped and reaped by netlog
+    assert _gone(child)
+
+
+def test_a_child_that_ignores_sigterm_is_killed_after_the_grace(tmp_path, monkeypatch, stand_in):
+    import time
+    monkeypatch.setattr(netlog, "GRACE", 0.5)
+    stubborn = FAMILY.replace(
+        '"import time; time.sleep(60)"',
+        '"import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(60)"')
+    family = tmp_path / "family"
+
+    def interrupted(pid):
+        _family_pids(family)
+        time.sleep(0.3)                                 # the child has set SIG_IGN by now
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(netlog, "Watch", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        run(tmp_path, None, ("-c", stubborn, str(family)))
+    command, child = _family_pids(family)
+    assert not _alive(command) and _gone(child, within=3)
+
+
+def test_ctrl_c_stops_the_control_too(tmp_path, monkeypatch, stand_in):
+    """A real Ctrl-C (SIGINT) while netlog waits on the command, control running."""
+    import os
+    import signal
+    import subprocess
+    import threading
+    controls = []
+
+    def control():
+        controls.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]))
+        return controls[-1]
+
+    monkeypatch.setattr(netlog, "_control", control)
+    threading.Timer(1.0, os.kill, (os.getpid(), signal.SIGINT)).start()
+    out = io.StringIO()
+    with pytest.raises(KeyboardInterrupt):
+        netlog.main(["--out", str(tmp_path), "--control", "--", sys.executable, "-c",
+                     "import time; time.sleep(60)"], out=out)
+    assert controls and not _alive(controls[0].pid)
+
+
+def test_a_group_of_only_zombies_counts_as_gone():
+    """macOS answers EPERM, not ESRCH, for a group whose members are all dead
+    but not yet reaped: that must not stop the cleanup with an error."""
+    import os
+    import signal
+    import subprocess
+    import time
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"], process_group=0)
+    time.sleep(0.2)
+    os.killpg(p.pid, signal.SIGTERM)
+    time.sleep(0.3)                                     # dead, not reaped
+    assert netlog._signal_group(p.pid, 0) is False
+    p.wait()
+    assert netlog._signal_group(p.pid, 0) is False      # and once reaped
+
+
+def test_a_command_that_left_its_group_is_still_stopped():
+    """A command can leave the group netlog signals by joining another in its
+    session (here its parent's). It is still netlog's child, so it is stopped
+    directly rather than waited on forever."""
+    import os
+    import subprocess
+    import time
+    p = subprocess.Popen([sys.executable, "-c", "import os, time;"
+                          " os.setpgid(0, os.getpgid(os.getppid())); time.sleep(60)"],
+                         process_group=0)
+    time.sleep(0.3)
+    assert os.getpgid(p.pid) != p.pid                   # it really left
+    started = time.monotonic()
+    netlog._stop_group(p)
+    assert p.returncode is not None and time.monotonic() - started < netlog.GRACE + 1
