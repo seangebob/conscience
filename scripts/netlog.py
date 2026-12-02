@@ -42,6 +42,7 @@ stopped too.
 
 import argparse
 import csv
+import fcntl
 import io
 import os
 import re
@@ -399,7 +400,33 @@ def main(argv=None, out=None) -> int:
     if command is None:
         demo = Path.home() / "Library" / "Application Support" / "memgraph-demo"
         command = [sys.executable, str(ROOT / "scripts" / "demo.py"), "--dir", str(demo)]
+    lock = _lock(folder)
+    if lock is None:
+        print(f"netlog: another netlog run is using {folder}; give this one its own --out",
+              file=sys.stderr)
+        return 2
+    try:
+        return _watch(args, folder, command, out)
+    finally:
+        os.close(lock)                                # the system would on exit, too
 
+
+def _lock(folder: Path) -> int | None:
+    """Hold the output folder for this run, or None if another run holds it.
+
+    Two runs sharing a folder would delete each other's raw capture and
+    overwrite each other's results. The lock is the system's (flock): it goes
+    when the run's process does, however it ends."""
+    fd = os.open(folder / ".netlog.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def _watch(args, folder: Path, command: list[str], out) -> int:
     raw = folder / ".nettop.csv"                      # every app's connections: deleted below
     raw.unlink(missing_ok=True)
     sink = os.fdopen(os.open(raw, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w")
