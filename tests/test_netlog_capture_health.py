@@ -225,3 +225,23 @@ def test_the_caller_s_signal_handlers_are_put_back(tmp_path, stand_in):
     status, _ = run(tmp_path, None)
     assert status == 0
     assert {n: signal.getsignal(n) for n in before} == before
+
+
+def test_samples_from_before_the_run_cannot_vouch_for_it(tmp_path, monkeypatch, fast):
+    """Two good samples at startup, then a stall: the run itself was never seen."""
+    stalls = _healthy().replace("while True:", "for _ in range(2):") + "\ntime.sleep(60)\n"
+    monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", stalls])
+    status, text = run(tmp_path, None)
+    assert status == 1 and "PASS:" not in text
+    assert "no readable sample after the command ended" in text
+
+
+def test_capture_problem_counts_only_samples_after_the_given_offset():
+    from tests.test_netlog import HEADER, row
+    sample = (HEADER + "\n" + row("launchd.1") + "\n").encode()
+    before = sample * 2
+    assert netlog.capture_problem(before + sample, None, after=len(before)) is None
+    assert "after the command ended" in netlog.capture_problem(before, None, after=len(before))
+    # a sample already being written when the command ended started before it
+    assert "after the command ended" in netlog.capture_problem(before + sample, None,
+                                                               after=len(before) + 3)

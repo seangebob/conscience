@@ -232,23 +232,32 @@ def _follow(watch: Watch, done: threading.Event, every: float = 0.05) -> None:
         done.wait(every)
 
 
-def capture_problem(text: str, stopped: int | None) -> str | None:
+def capture_problem(raw: bytes | str, stopped: int | None, after: int = 0) -> str | None:
     """Why this capture cannot vouch for a run, or None if it can.
 
     `stopped` is nettop's exit status if it had already exited by itself when
-    the run ended (None: it was still running, as it should be). A usable
-    capture has at least MIN_SAMPLES samples whose header names the columns
-    parse() reads, and lists at least one process: nettop lists every process
-    holding a connection, and a Mac always has some.
+    the run ended (None: it was still running, as it should be). `after` is
+    how many bytes nettop had written when the command ended. A usable capture
+    has at least MIN_SAMPLES samples whose header names the columns parse()
+    reads, one of them starting after the command ended (so nettop was still
+    sampling, not stalled since its first samples), and lists at least one
+    process: nettop lists every process holding a connection, and a Mac always
+    has some, so a run that made no connection still passes.
     """
     if stopped is not None:
         return f"nettop stopped by itself during the run (exit {stopped})"
-    samples = processes = 0
+    if isinstance(raw, str):
+        raw = raw.encode()
+    samples = processes = late = 0
     readable = False
-    for row in csv.reader(io.StringIO(text)):
+    offset = 0
+    for line in raw.splitlines(keepends=True):
+        starts, offset = offset, offset + len(line)
+        row = next(csv.reader([line.decode(errors="replace")]), [])
         if row and row[0] == "time":
             readable = NEEDED <= set(row)
             samples += readable
+            late += readable and starts >= after
         elif readable and len(row) > 1 and _PROCESS.match(row[1].strip()):
             processes += 1
     if samples < MIN_SAMPLES:
@@ -256,6 +265,9 @@ def capture_problem(text: str, stopped: int | None) -> str | None:
                 " are needed")
     if not processes:
         return "nettop's output listed no process at all"
+    if not late:
+        return ("nettop wrote no readable sample after the command ended: it stalled, so it"
+                " did not watch the run")
     return None
 
 
@@ -417,13 +429,15 @@ def main(argv=None, out=None) -> int:
             code = run.wait()
             if control:
                 control.wait()
+            ended = os.fstat(sink.fileno()).st_size   # samples from here on saw the whole run
             time.sleep(SETTLE)                        # let the last sample land
             stopped = logger.poll()                   # None: still running, as it should be
             done.set()
             follower.join()
             _stop(logger)
-        text = raw.read_text(errors="replace")
-        sockets, problem = parse(text), capture_problem(text, stopped)
+        data = raw.read_bytes()
+        sockets = parse(data.decode(errors="replace"))
+        problem = capture_problem(data, stopped, ended)
     finally:
         done.set()
         _stop(logger)
