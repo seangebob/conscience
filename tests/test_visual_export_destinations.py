@@ -232,3 +232,22 @@ def test_a_file_that_cannot_be_wrapped_is_closed_and_removed(tmp_path, monkeypat
             continue
         assert (st.st_dev, st.st_ino) != (dev, ino), "the temporary file was left open"
     assert not [p.name for p in folder.iterdir() if p.name.startswith(".")]
+
+
+def test_a_late_wrapping_failure_closes_once_and_keeps_the_real_error(tmp_path, monkeypatch):
+    """fdopen() can fail after its file object already owns the descriptor and
+    has closed it: closing it again would raise EBADF (hiding the real error),
+    or close a descriptor something else has since been given."""
+    import io
+    import os
+    monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": []})
+
+    def late_failure(fd, mode="r", *args, closefd=True, **kwargs):
+        io.open(fd, mode, closefd=closefd).close()    # owned, then closed, as a failing wrap does
+        raise MemoryError("no room for the buffer")
+
+    monkeypatch.setattr(os, "fdopen", late_failure)
+    folder = tmp_path / "visual"
+    with pytest.raises(MemoryError, match="no room for the buffer"):
+        visual.write(None, folder)
+    assert not [p.name for p in folder.iterdir() if p.name.startswith(".")]
