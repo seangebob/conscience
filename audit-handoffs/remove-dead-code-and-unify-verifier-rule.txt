@@ -1,0 +1,19 @@
+Remove unused helpers and centralize the verifier pass rule
+Audit findings 28–29
+
+The audit found unreferenced teardown helpers and constants, unused shell and Watch state, and an unused frequency function argument. The verifier's agreement-and-baseline rule is duplicated by Fit.meets_bar, verifier_passes(), and format_report().
+
+Acceptance criteria
+
+- Confirm references before removing drop_ground, drop_narrate, unused verdict constants, snapshot ROOT, Watch.names, and the unused exclusion kind argument.
+- Give the verifier pass rule one implementation shared by calibration, reports, and examples.
+- Keep existing data compatibility, report wording and pass/fail results. Run the targeted tests and full suite after updating callers.
+
+Code starting points
+
+- memgraph/ground/__init__.py and memgraph/narrate/__init__.py for the unused teardown wrappers
+- memgraph/ground/checks.py and memgraph/ground/calibrate.py for constants and duplicated pass logic
+- scripts/snapshot.sh and scripts/netlog.py for unused state
+- memgraph/signal/frequency.py for the unused parameter
+
+Keep the rule's two existing conditions: held-out agreement must reach the bar and exceed the all-supported baseline. Update any test caller affected by a signature cleanup.
