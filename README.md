@@ -161,8 +161,8 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    One file with every prompt the narrator was sent, the sentences it kept and the lines it was refused, and every yes/no question put to the judge. It holds message text, so it goes to your private data folder (owner-only, never cloud-synced) and only the path is printed. The judge's answers stay out of it until every sentence is labelled, so they cannot sway your labels.
 14. Run the tests:
    ```sh
-   uv run pytest -m quick    # 94 tests, about 4 seconds: every stage and every privacy guarantee
-   uv run pytest             # all 993, about 45 seconds: what CI runs on every push
+   uv run pytest -m quick    # 101 tests, about 5 seconds: every stage and every privacy guarantee
+   uv run pytest             # all 1,004, about 45 seconds: what CI runs on every push
    ```
    The quick set needs neither model. Running fewer tests changes nothing about how memgraph runs; the full set is what catches a regression.
 
