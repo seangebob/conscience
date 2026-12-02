@@ -1,0 +1,18 @@
+Reduce repeated retrieval scans and group graph work
+Audit findings 27
+
+This dedicated performance draft covers both parts of finding 27. Retrieval scans the entire window collection for each eligible relationship, and its verifier rebuilds the candidate map three times. Graph construction copies each author’s posts into each pair in a room, sorts those evidence lists, then stores only a bounded sample.
+
+Acceptance criteria
+
+- Index direct and group window candidates once per retrieval build or verification pass. Preserve candidate membership, chronological order, selection rank and validation independence.
+- Build co-presence counts and bounded evidence without materializing every post list per pair. Preserve aggregate weight, time bounds, and same-room witnesses from both endpoints.
+- Benchmark the two paths separately with synthetic long histories and busy rooms. Avoid changing selection or evidence contracts just to improve benchmark numbers.
+
+Code starting points
+
+- memgraph/retrieve/select.py: candidates() and build_selections()
+- memgraph/retrieve/verify.py: _candidates() and the selection invariant functions
+- memgraph/graph/build.py: _co_present_edges() and _write_edge()
+
+Use the existing selector and graph fixtures for correctness. For scale, vary window count and relationship count independently, then vary group member count and message count independently. Measure runtime and, for group graph construction, peak memory. This is separate from retrieval publish safety and graph visualization activity. Coordinate any overlapping code changes when landing the drafts.
