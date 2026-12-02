@@ -247,6 +247,34 @@ def test_capture_problem_counts_only_samples_after_the_given_offset():
                                                                after=len(before) + 3)
 
 
+def test_a_late_sample_must_list_a_process_itself():
+    """Startup samples supply the processes, then a header after the command
+    ended is followed only by rows the parser cannot read: nothing shows nettop
+    saw the run, so the capture cannot vouch for it."""
+    from tests.test_netlog import HEADER, row
+    sample = (HEADER + "\n" + row("launchd.1") + "\n").encode()
+    before = sample * 2
+    broken = (HEADER + "\n" + "not a row\n" + row("no pid here") + "\n").encode()
+    assert "no readable sample after the command ended" in netlog.capture_problem(
+        before + broken, None, after=len(before))
+    # the process row must sit under the late header, not under an earlier one
+    assert "no readable sample after the command ended" in netlog.capture_problem(
+        before + broken + sample, None, after=len(before) + len(broken) + 1)
+    assert netlog.capture_problem(before + broken + sample, None, after=len(before)) is None
+
+
+def test_a_capture_whose_output_broke_after_startup_is_inconclusive(tmp_path, monkeypatch, fast):
+    """Two good samples at startup, then only headers over unreadable rows."""
+    from tests.test_netlog import HEADER
+    breaks = (_healthy().replace("while True:", "for _ in range(2):")
+              + f"\nwhile True:\n    print({HEADER!r}); print('garbage,,,', flush=True)"
+              "\n    time.sleep(0.05)\n")
+    monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", breaks])
+    status, text = run(tmp_path, None)
+    assert status == 1 and "PASS:" not in text
+    assert "no readable sample after the command ended" in text
+
+
 def test_a_second_run_in_the_same_folder_is_refused_and_touches_nothing(tmp_path, stand_in, capfd):
     """Two runs sharing --out would delete each other's raw capture and
     overwrite each other's summaries: while one runs, the folder is its own."""
