@@ -10,28 +10,85 @@ never in the repo.
 
 import json
 import os
-import shutil
+import stat
 from pathlib import Path
 
 PAGE = Path(__file__).parent / "page"
 FILES = ("index.html", "app.js", "style.css")
 
 
+class UnsafeDestination(OSError):
+    """The page would be written through a link, out of the data folder."""
+
+
 def write(conn, folder: Path) -> dict:
-    """Export memory.db and write the page into `folder`. Returns counts only."""
+    """Export memory.db and write the page into `folder`. Returns counts only.
+
+    The page holds names and message text, so it is written only into a real
+    folder, never through a link: if `folder` or any of the four files is a
+    symlink, or a file with a second name elsewhere (a hard link), nothing is
+    written and UnsafeDestination says which. Each file is written beside its
+    final name and moved into place, which replaces a directory entry and
+    never writes into whatever an entry points at.
+    """
+    from memgraph.db import ensure_local
     from memgraph.visual import export
 
     data = export.build(conn)
-    folder = Path(folder)
-    folder.mkdir(parents=True, exist_ok=True)
-    os.chmod(folder, 0o700)
-    for name in FILES:
-        shutil.copyfile(PAGE / name, folder / name)
     payload = "window.MEMGRAPH = " + json.dumps(data, ensure_ascii=True, separators=(",", ":")) + ";\n"
-    (folder / "data.js").write_text(payload)
-    for name in (*FILES, "data.js"):
-        os.chmod(folder / name, 0o600)
+    contents = {name: (PAGE / name).read_bytes() for name in FILES}
+    contents["data.js"] = payload.encode()
+
+    folder = Path(folder)
+    if folder.is_symlink():
+        raise UnsafeDestination(f"refusing to write the page through a link: {folder} is a link to"
+                                f" {os.readlink(folder)}. Remove the link and run this again.")
+    ensure_local(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    dir_fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fchmod(dir_fd, 0o700)
+        for name in contents:
+            _check(folder, name, dir_fd)
+        for name, body in contents.items():
+            _put(name, body, dir_fd)
+    finally:
+        os.close(dir_fd)
     return export.counts(data)
+
+
+def _check(folder: Path, name: str, dir_fd: int) -> None:
+    try:
+        st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(st.st_mode):
+        raise UnsafeDestination(f"refusing to write the page through a link: {folder / name} is a"
+                                f" link to {os.readlink(name, dir_fd=dir_fd)}. Remove it and run"
+                                " this again.")
+    if not stat.S_ISREG(st.st_mode):
+        raise UnsafeDestination(f"refusing to write the page: {folder / name} is not a file.")
+    if st.st_nlink > 1:
+        raise UnsafeDestination(f"refusing to write the page: {folder / name} has another name"
+                                " elsewhere (a hard link). Remove it and run this again.")
+
+
+def _put(name: str, body: bytes, dir_fd: int) -> None:
+    """Write `body` to a new owner-only file and move it onto `name`."""
+    temp = f".{name}.writing"
+    try:
+        os.unlink(temp, dir_fd=dir_fd)
+    except FileNotFoundError:
+        pass
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    try:
+        with os.fdopen(fd, "wb") as out:
+            fd = -1
+            out.write(body)
+    finally:
+        if fd != -1:
+            os.close(fd)
+    os.replace(temp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
 
 
 def format_report(counts: dict, folder: Path) -> str:

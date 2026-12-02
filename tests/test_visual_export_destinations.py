@@ -4,6 +4,7 @@ import pytest
 
 from memgraph import db
 from memgraph.__main__ import main
+from memgraph import visual
 from memgraph.visual import export
 
 
@@ -33,3 +34,77 @@ def test_visual_refuses_a_link_into_synced_storage(tmp_path, monkeypatch, linked
     assert target.read_text() == "unrelated fixture contents"
     assert set(synced.iterdir()) == {target}
     assert status != 0
+
+
+@pytest.fixture
+def cli_data(tmp_path, monkeypatch):
+    data = tmp_path / "data"
+    data.mkdir()
+    monkeypatch.setattr(db, "DATA_DIR", data)
+    monkeypatch.setattr(db, "MEMORY_DB", data / "memory.db")
+    monkeypatch.setattr(export, "build", lambda _: {
+        "weeks": 0, "nodes": [], "edges": [], "fixture": "synthetic private payload",
+    })
+    return data
+
+
+@pytest.mark.parametrize("name", ["visual", "index.html", "app.js", "style.css", "data.js"])
+def test_any_link_is_refused_even_to_a_local_folder(tmp_path, cli_data, capsys, name):
+    """Not only synced storage: the page stays in the data folder, full stop."""
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    target = elsewhere / name
+    target.write_text("unrelated")
+    visual = cli_data / "visual"
+    if name == "visual":
+        visual.symlink_to(elsewhere, target_is_directory=True)
+    else:
+        visual.mkdir()
+        (visual / name).symlink_to(target)
+
+    assert main(["visual"]) == 1
+    assert target.read_text() == "unrelated"
+    assert sorted(p.name for p in elsewhere.iterdir()) == [name]
+    err = capsys.readouterr().err
+    assert "is a link to" in err and str(elsewhere) in err and "synthetic" not in err
+    if name != "visual":            # checked before anything is written
+        assert sorted(p.name for p in visual.iterdir()) == [name]
+
+
+def test_a_hard_link_is_refused(tmp_path, cli_data, capsys):
+    outside = tmp_path / "outside.js"
+    outside.write_text("unrelated")
+    visual = cli_data / "visual"
+    visual.mkdir()
+    (visual / "data.js").hardlink_to(outside)
+
+    assert main(["visual"]) == 1
+    assert outside.read_text() == "unrelated"
+    assert "hard link" in capsys.readouterr().err
+
+
+def test_a_folder_where_a_file_should_be_is_refused(cli_data, capsys):
+    (cli_data / "visual" / "data.js").mkdir(parents=True)
+    assert main(["visual"]) == 1
+    assert "is not a file" in capsys.readouterr().err
+
+
+def test_a_repeat_export_replaces_the_files_and_stays_owner_only(cli_data):
+    import stat
+    assert main(["visual"]) == 0
+    visual = cli_data / "visual"
+    (visual / "data.js").chmod(0o644)
+    assert main(["visual"]) == 0
+    assert sorted(p.name for p in visual.iterdir()) == ["app.js", "data.js", "index.html", "style.css"]
+    assert stat.S_IMODE(visual.stat().st_mode) == 0o700
+    assert all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in visual.iterdir())
+    assert "synthetic private payload" in (visual / "data.js").read_text()
+
+
+def test_write_itself_refuses_a_real_folder_in_synced_storage(tmp_path, monkeypatch):
+    """write() is called directly too (the demo, tests), not only by the command."""
+    monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": []})
+    synced = tmp_path / "Library" / "CloudStorage" / "fixture" / "visual"
+    with pytest.raises(db.SyncedLocationError):
+        visual.write(None, synced)
+    assert not synced.exists()

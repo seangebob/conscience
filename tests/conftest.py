@@ -41,6 +41,8 @@ QUICK = {
                       "test_nothing_else_imports_onnxruntime", "test_normalize"],
     "test_netlog.py": ["test_an_outside_channel_or_one_made_on_the_run_s_behalf_fails_it",
                        "test_the_control_must_be_caught_or_the_log_cannot_vouch"],
+    "test_visual_export_destinations.py": ["test_visual_refuses_a_link_into_synced_storage",
+                                           "test_any_link_is_refused_even_to_a_local_folder"],
     "test_snapshot.py": ["test_source_is_untouched", "test_snapshot_files_are_read_only"],
     "test_unread.py": ["test_nothing_is_written_to_either_database"],
     "test_messages_script.py": ["test_never_writes"],
