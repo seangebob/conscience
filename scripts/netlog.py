@@ -24,7 +24,9 @@ and every other app's connections are discarded unread. The run passes only
 if neither view shows a connection to another machine.
 
 A log that sees nothing proves nothing, so the run also has to show it can
-see. With the model running, every narration and judge question is a short
+see. First, the capture itself: if nettop cannot start, stops by itself, or
+writes fewer than two samples it can read, the result is INCONCLUSIVE (exit 1),
+never PASS, whatever the command did. Then the connections: With the model running, every narration and judge question is a short
 connection to 127.0.0.1:11434, and the report counts how many the log caught.
 `--control` goes further: a separate `nc` sends one connection attempt to
 192.0.2.1, an address reserved for documentation that no network routes, and
@@ -52,6 +54,10 @@ CONTROL_HOST = "192.0.2.1"      # TEST-NET-1 (RFC 5737): documentation only, nev
 MODEL_PORT = "11434"
 NETTOP = ["nettop", "-L", "0", "-s", "1", "-n", "-x", "-j", "epid"]
 KINDS = {"so": "socket", "ch": "channel"}
+STARTUP = 1.5                   # seconds for nettop's first sample, before the run starts
+SETTLE = 2.5                    # seconds for its last one, after the run ends
+MIN_SAMPLES = 2                 # a usable capture has at least this many readable samples
+NEEDED = {"interface", "state", "bytes_in", "bytes_out"}   # columns parse() reads
 
 _PROCESS = re.compile(r"^(?P<name>.+)\.(?P<pid>\d+)$")
 _SOCKET = re.compile(r"^(?P<proto>(?:tcp|udp|quic)[46])\s+(?P<local>\S+)<->(?P<remote>\S+)$")
@@ -220,13 +226,41 @@ def _follow(watch: Watch, done: threading.Event, every: float = 0.05) -> None:
         done.wait(every)
 
 
+def capture_problem(text: str, stopped: int | None) -> str | None:
+    """Why this capture cannot vouch for a run, or None if it can.
+
+    `stopped` is nettop's exit status if it had already exited by itself when
+    the run ended (None: it was still running, as it should be). A usable
+    capture has at least MIN_SAMPLES samples whose header names the columns
+    parse() reads, and lists at least one process: nettop lists every process
+    holding a connection, and a Mac always has some.
+    """
+    if stopped is not None:
+        return f"nettop stopped by itself during the run (exit {stopped})"
+    samples = processes = 0
+    readable = False
+    for row in csv.reader(io.StringIO(text)):
+        if row and row[0] == "time":
+            readable = NEEDED <= set(row)
+            samples += readable
+        elif readable and len(row) > 1 and _PROCESS.match(row[1].strip()):
+            processes += 1
+    if samples < MIN_SAMPLES:
+        return (f"nettop's output held {samples} readable sample(s); at least {MIN_SAMPLES}"
+                " are needed")
+    if not processes:
+        return "nettop's output listed no process at all"
+    return None
+
+
 def kept(sockets: list[Socket], watch: Watch, control: int | None = None) -> list[Socket]:
     """The run's connections: its processes', the model server's, and any made on their behalf."""
     ours = watch.pids | watch.model
     return [s for s in sockets if s.pid in ours or s.epid in ours or (control and s.pid == control)]
 
 
-def summarize(sockets: list[Socket], watch: Watch, control: int | None = None) -> dict:
+def summarize(sockets: list[Socket], watch: Watch, control: int | None = None,
+              capture: str | None = None) -> dict:
     ours = watch.pids | watch.model
     run = [s for s in sockets if s.pid in ours or s.epid in ours]
     away = [s for s in run if outside(s)]
@@ -245,15 +279,19 @@ def summarize(sockets: list[Socket], watch: Watch, control: int | None = None) -
         "model_connections": len({(s.pid, s.local) for s in to_model}),
         "control": None if control is None else bool(caught),
         "watched": len(ours),
+        "capture": capture,             # why the capture is unusable, or None
     }
 
 
 def failed(s: dict) -> bool:
-    return bool(s["outside"] or s["held_outside"]) or s["control"] is False
+    return (bool(s["outside"] or s["held_outside"]) or s["control"] is False
+            or s.get("capture") is not None)
 
 
 def format_summary(s: dict, command: list[str]) -> str:
     lines = [f"command                 {' '.join(command)}",
+             "capture                 " + ("usable" if s.get("capture") is None
+                                           else f"UNUSABLE — {s['capture']}"),
              f"processes watched       {s['watched']:>5}   the run's own, and the model server's",
              "",
              "nettop: every connection, sockets and Apple's user-space channels alike",
@@ -272,6 +310,8 @@ def format_summary(s: dict, command: list[str]) -> str:
     lines.append("")
     if s["outside"] or s["held_outside"]:
         lines.append("FAIL: the run reached another machine.")
+    elif s.get("capture") is not None:
+        lines.append("INCONCLUSIVE: the capture did not work, so it cannot vouch for the run.")
     elif s["control"] is False:
         lines.append("INCONCLUSIVE: the log missed the deliberate outside attempt, so it cannot"
                      " vouch for the run.")
@@ -286,6 +326,14 @@ def format_summary(s: dict, command: list[str]) -> str:
 def _control() -> subprocess.Popen:
     return subprocess.Popen(["nc", "-z", "-w", "2", CONTROL_HOST, "9"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _not_run(folder: Path, out, why: str) -> int:
+    text = (f"capture                 UNUSABLE — {why}\n\n"
+            "INCONCLUSIVE: there is no capture to vouch for a run, so the command was not run.")
+    (folder / "summary.txt").write_text(text + "\n")
+    print(text, file=out)
+    return 1
 
 
 def main(argv=None, out=None) -> int:
@@ -306,8 +354,16 @@ def main(argv=None, out=None) -> int:
 
     raw = folder / ".nettop.csv"                      # every app's connections: deleted below
     with open(raw, "w") as sink:
-        logger = subprocess.Popen(NETTOP, stdout=sink, stderr=subprocess.DEVNULL)
-        time.sleep(1.5)                               # a first sample before the run starts
+        try:
+            logger = subprocess.Popen(NETTOP, stdout=sink, stderr=subprocess.DEVNULL)
+        except OSError as error:
+            raw.unlink(missing_ok=True)
+            return _not_run(folder, out, f"nettop could not start ({error.strerror or error})")
+        time.sleep(STARTUP)                           # a first sample before the run starts
+        if logger.poll() is not None:
+            raw.unlink(missing_ok=True)
+            return _not_run(folder, out, f"nettop stopped before the run began"
+                                         f" (exit {logger.returncode})")
         run = subprocess.Popen(command, stdout=sys.stderr, stderr=sys.stderr)
         watch, done = Watch(run.pid), threading.Event()
         follower = threading.Thread(target=_follow, args=(watch, done), daemon=True)
@@ -316,13 +372,16 @@ def main(argv=None, out=None) -> int:
         code = run.wait()
         if control:
             control.wait()
-        time.sleep(2.5)                               # let the last sample land
+        time.sleep(SETTLE)                            # let the last sample land
+        stopped = logger.poll()                       # None: still running, as it should be
         done.set()
         follower.join()
-        logger.terminate()
-        logger.wait()
+        if stopped is None:
+            logger.terminate()
+            logger.wait()
     try:
-        sockets = parse(raw.read_text(errors="replace"))
+        text = raw.read_text(errors="replace")
+        sockets, problem = parse(text), capture_problem(text, stopped)
     finally:
         if not args.keep_raw:
             raw.unlink(missing_ok=True)
@@ -339,7 +398,7 @@ def main(argv=None, out=None) -> int:
         writer = csv.writer(f)
         writer.writerow(["pid", "process", "connection"])
         writer.writerows(sorted(watch.held))
-    summary = summarize(mine, watch, control_pid)
+    summary = summarize(mine, watch, control_pid, problem)
     text = format_summary(summary, command)
     (folder / "summary.txt").write_text(text + "\n")
     print(text, file=out)
