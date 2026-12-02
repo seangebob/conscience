@@ -73,7 +73,7 @@ def test_endpoints_split_in_either_tool_s_spelling(endpoint, proto, expected):
 
 
 @pytest.mark.parametrize("host, interface, local", [
-    ("127.0.0.1", "", True), ("::1", "", True), ("*", "", True), ("fe80::1", "", True),
+    ("127.0.0.1", "", True), ("::1", "", True), ("*", "", True), ("fe80::1", "", False),
     ("10.0.0.2", "lo0", True), ("192.0.2.1", "en0", False), ("20.184.175.13", "", False),
     ("2607:f8b0::1", "", False),
 ])
@@ -162,3 +162,15 @@ def test_a_failing_command_s_exit_code_is_returned(tmp_path, monkeypatch):
 def test_a_control_seen_only_on_this_machine_was_not_caught():
     s = netlog.summarize([sock(400, "127.0.0.1:9", interface="lo0")], watch(), control=400)
     assert s["control"] is False and netlog.failed(s)
+
+
+def test_a_nettop_connection_to_an_ipv6_link_local_peer_is_outside():
+    found = netlog.parse(log(row("Python.100"),
+                             row("tcp6 fe80::1.50000<->fe80::2.443", "en0")))
+    assert len(found) == 1
+    assert netlog.outside(found[0])
+
+
+def test_an_lsof_connection_to_an_ipv6_link_local_peer_is_outside():
+    held = {(100, "Python", "[fe80::1%en0]:50000->[fe80::2%en0]:443")}
+    assert netlog.held_outside(held)
