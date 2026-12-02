@@ -148,12 +148,14 @@ def test_lsof_lines_are_read_by_pid_and_connection():
 
 
 def test_a_failing_command_s_exit_code_is_returned(tmp_path, monkeypatch):
-    monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", "print('time,,interface')"])
-    monkeypatch.setattr(netlog.time, "sleep", lambda _: None)
+    from tests.test_netlog_capture_health import _healthy
+    monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", _healthy()])
+    monkeypatch.setattr(netlog, "STARTUP", 0.4)
+    monkeypatch.setattr(netlog, "SETTLE", 0.4)
     out = io.StringIO()
     code = netlog.main(["--out", str(tmp_path), "--", sys.executable, "-c", "raise SystemExit(3)"],
                        out=out)
-    assert code == 3 and (tmp_path / "summary.txt").exists()
+    assert code == 3 and "capture                 usable" in out.getvalue() and (tmp_path / "summary.txt").exists()
     assert not (tmp_path / ".nettop.csv").exists()          # other apps' rows are never kept
 
 
