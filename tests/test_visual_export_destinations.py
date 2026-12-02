@@ -202,3 +202,33 @@ def test_a_different_folder_at_an_equal_looking_path_is_refused(tmp_path, monkey
     with pytest.raises(visual.UnsafeDestination, match="not the folder"):
         visual.write(None, folder)
     assert swapped and list(folder.iterdir()) == [] and list((tmp_path / "data" / "checked").iterdir()) == []
+
+
+def test_a_file_that_cannot_be_wrapped_is_closed_and_removed(tmp_path, monkeypatch):
+    import os
+    monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": []})
+    opened, real_open = [], os.open
+
+    def record_open(path, flags, *args, **kwargs):
+        fd = real_open(path, flags, *args, **kwargs)
+        if str(path).endswith(".writing"):
+            st = os.fstat(fd)
+            opened.append((fd, st.st_dev, st.st_ino))
+        return fd
+
+    def refuse(fd, *args, **kwargs):
+        raise MemoryError("no room for the file object")
+
+    monkeypatch.setattr(os, "open", record_open)
+    monkeypatch.setattr(os, "fdopen", refuse)
+    folder = tmp_path / "visual"
+    with pytest.raises(MemoryError):
+        visual.write(None, folder)
+    assert opened
+    for fd, dev, ino in opened:                   # closed, or reused for something else
+        try:
+            st = os.fstat(fd)
+        except OSError:
+            continue
+        assert (st.st_dev, st.st_ino) != (dev, ino), "the temporary file was left open"
+    assert not [p.name for p in folder.iterdir() if p.name.startswith(".")]
