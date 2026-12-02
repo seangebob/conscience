@@ -8,8 +8,10 @@ message text, so it lives with the data: owner-only, never cloud-synced,
 never in the repo.
 """
 
+import fcntl
 import json
 import os
+import secrets
 import stat
 from pathlib import Path
 
@@ -27,9 +29,13 @@ def write(conn, folder: Path) -> dict:
     The page holds names and message text, so it is written only into a real
     folder, never through a link: if `folder` or any of the four files is a
     symlink, or a file with a second name elsewhere (a hard link), nothing is
-    written and UnsafeDestination says which. Each file is written beside its
-    final name and moved into place, which replaces a directory entry and
-    never writes into whatever an entry points at.
+    written and UnsafeDestination says which. O_NOFOLLOW guards only the last
+    name, so the folder actually opened is checked too, by the path the system
+    gives for it: a parent swapped for a link after the first check is caught.
+    Every write then goes through that open folder. Each file is written to a
+    temporary name of its own (so overlapping exports never share one) and
+    moved into place, which replaces a directory entry and never writes into
+    whatever an entry points at.
     """
     from memgraph.db import ensure_local
     from memgraph.visual import export
@@ -43,10 +49,16 @@ def write(conn, folder: Path) -> dict:
     if folder.is_symlink():
         raise UnsafeDestination(f"refusing to write the page through a link: {folder} is a link to"
                                 f" {os.readlink(folder)}. Remove the link and run this again.")
-    ensure_local(folder)
+    expected = folder.resolve()                 # fixed now: the opened folder must be this one
+    ensure_local(expected)
     folder.mkdir(parents=True, exist_ok=True)
     dir_fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
+        opened = opened_path(dir_fd)
+        ensure_local(opened)
+        if str(opened).casefold() != str(expected).casefold():
+            raise UnsafeDestination(f"refusing to write the page: {folder} changed while it was being"
+                                    f" opened, and now leads to {opened}. Run this again.")
         os.fchmod(dir_fd, 0o700)
         for name in contents:
             _check(folder, name, dir_fd)
@@ -73,22 +85,26 @@ def _check(folder: Path, name: str, dir_fd: int) -> None:
                                 " elsewhere (a hard link). Remove it and run this again.")
 
 
+def opened_path(fd: int) -> Path:
+    """Where the open folder `fd` really is (macOS F_GETPATH), links and all resolved."""
+    raw = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
+    return Path(os.fsdecode(raw.split(b"\0", 1)[0]))
+
+
 def _put(name: str, body: bytes, dir_fd: int) -> None:
-    """Write `body` to a new owner-only file and move it onto `name`."""
-    temp = f".{name}.writing"
-    try:
-        os.unlink(temp, dir_fd=dir_fd)
-    except FileNotFoundError:
-        pass
+    """Write `body` to a new owner-only file of this writer's own and move it onto `name`."""
+    temp = f".{name}.{secrets.token_hex(8)}.writing"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
     try:
         with os.fdopen(fd, "wb") as out:
-            fd = -1
             out.write(body)
-    finally:
-        if fd != -1:
-            os.close(fd)
-    os.replace(temp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+        os.replace(temp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except BaseException:
+        try:
+            os.unlink(temp, dir_fd=dir_fd)
+        except FileNotFoundError:
+            pass
+        raise
 
 
 def format_report(counts: dict, folder: Path) -> str:
