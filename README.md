@@ -98,9 +98,12 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```
 9. Narrate each relationship, with citations (M6):
    ```sh
-   brew install ollama && brew services start ollama && ollama pull qwen3.5:9b   # once (or the Ollama app)
+   brew install ollama                          # once
+   OLLAMA_NO_CLOUD=1 ollama serve               # in its own terminal; leave it running
+   ollama pull qwen3.5:9b                       # once: the model download
    uv run python -m memgraph narrate
    ```
+   Run the server this way rather than with the Ollama app or `brew services`. With Ollama's defaults, its server contacts ollama.com for its cloud features, and the app checks for updates every hour (it updated itself once during this project). The network log below caught both. With `OLLAMA_NO_CLOUD=1` and no app, it reaches nothing.
    A local model (Qwen3.5 9B, served by Ollama on 127.0.0.1 only, with its step-by-step "thinking" turned off) writes a few sentences about each relationship from the windows `retrieve` picked. Every sentence must end with the numbers of the messages behind it. One that doesn't, or that cites a message it was never shown, is rejected and counted, never repaired, and the database refuses it as well. The model is pinned to one build; `doctor` says whether it is installed. Counts only.
 
    To read what it wrote about someone, each sentence over the messages it cites, and the lines it was not allowed to keep, run this in your own terminal:
@@ -219,6 +222,8 @@ Checking a decoder normally means reading messages. Here it didn't. 21,659 rows 
 
 - **Checked by the operating system, not just by the code.** [`scripts/netlog.py`](scripts/netlog.py) runs a command (by default the whole demo, model included) while macOS's own `nettop` logs every connection on the machine, and `lsof` samples the sockets each of the run's processes holds. It keeps only the run's rows and the local model server's, and fails if either shows a connection to another machine. It also has to show it can see: it counts the connections to the local model it caught, and `--control` makes one deliberate attempt at an unroutable documentation address that it must flag. On the demo with the model: 26 model connections caught, nothing outside, control caught. CI runs it on every push.
 - **What it found.** ONNX Runtime, the library that runs the embedding model, bundles Microsoft's telemetry client in its macOS build. Every run that embedded text (`retrieve`, `ground`) posted usage events to `mobile.events.data.microsoft.com`, about 10 KB each way. Microsoft documents these events as describing the model session, not its inputs, but the traffic is encrypted, so that couldn't be checked here. It went through Apple's networking framework, so the Python guard below never saw it, and `lsof` couldn't either. memgraph now switches that telemetry off before the library starts (2026-11-30), and CI holds the embedder open for 30 seconds under the watch to keep it off. This was found by the check above, not by reading the code.
+- **And what it found in the model server.** With its defaults, Ollama's server opened HTTPS connections to ollama.com while the demo ran, and the Ollama app checks for updates hourly. Neither is memgraph, and neither touches your messages: the server only answers memgraph's requests on 127.0.0.1. But "nothing leaves the machine" has to cover what you run alongside it. With `OLLAMA_NO_CLOUD=1` and no app, the same run shows nothing outside (step 9 says how to start it).
+- **The wifi-off run** is one command: [`scripts/offline_demo.sh`](scripts/offline_demo.sh) shows the Mac is offline (and stops if it isn't), starts a cloud-off model server, runs every step on the demo under the network log, and opens the page.
 - `memgraph.netguard.install()` makes any Python connection, datagram, or DNS lookup to a non-loopback address raise. Loopback stays open for the local model server. Every test runs under it. It covers Python's own sockets only, which is why the check above exists.
 - `tests/test_dependencies.py` fails if a cloud or telemetry SDK enters `uv.lock` as a package. It couldn't catch one compiled inside another library's binary, as ONNX Runtime's was.
 - The spaCy model is a pinned dependency in `uv.lock`, installed with everything else, and loading it under the network guard is tested. `uv run` re-checks its download URL with GitHub unless run offline (see Setup step 1).

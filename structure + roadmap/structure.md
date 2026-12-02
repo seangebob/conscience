@@ -106,6 +106,7 @@ scripts/
 ├── demo.py              build the demo history and run every step on it
 ├── planted.py           score the checker on the planted sentences
 ├── netlog.py            the operating system's log of a run's connections: must show none outside
+├── offline_demo.sh      the wifi-off run, ready to screen-record: offline check, demo, page
 ├── judge_trial.py       compare ways of asking the judge against your labels
 ├── review_run.py        every prompt, sentence and judge question, in one file (text)
 ├── messages.py          read one person's messages, filtered (text)
