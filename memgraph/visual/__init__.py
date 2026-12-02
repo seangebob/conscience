@@ -37,6 +37,11 @@ def write(conn, folder: Path) -> dict:
     temporary name of its own (so overlapping exports never share one) and
     moved into place, which replaces a directory entry and never writes into
     whatever an entry points at.
+
+    Out of scope: a parent swapped for a link to another *local* folder before
+    the checked folder's identity is taken, or visual/ itself moved after it is
+    opened. Either takes someone who can already rename folders in the data
+    folder, and so read memory.db; a swap into a synced folder is still caught.
     """
     from memgraph.db import ensure_local
     from memgraph.visual import export
