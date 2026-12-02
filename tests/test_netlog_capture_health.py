@@ -1,6 +1,7 @@
 """A clean process exit cannot establish that the network capture worked."""
 
 import io
+from pathlib import Path
 import sys
 
 import pytest
@@ -78,6 +79,7 @@ def test_a_collector_that_stops_before_the_run_runs_nothing(tmp_path, monkeypatc
     marker = tmp_path / "ran"
     status, text = run(tmp_path, None, ("-c", f"open({str(marker)!r}, 'w')"))
     assert status == 1 and "stopped before the run began (exit 7)" in text and not marker.exists()
+    assert not (tmp_path / ".nettop.csv").exists()
 
 
 def test_a_collector_that_stops_during_the_run_is_inconclusive(tmp_path, monkeypatch, fast):
@@ -86,6 +88,7 @@ def test_a_collector_that_stops_during_the_run_is_inconclusive(tmp_path, monkeyp
     status, text = run(tmp_path, None, ("-c", "import time; time.sleep(0.8)"))
     assert status == 1 and "stopped by itself during the run (exit 0)" in text
     assert "PASS:" not in text and "INCONCLUSIVE" in text
+    assert not (tmp_path / ".nettop.csv").exists()
 
 
 def test_a_running_collector_with_unreadable_output_is_inconclusive(tmp_path, monkeypatch, fast):
@@ -117,3 +120,108 @@ def test_an_outside_connection_in_a_broken_capture_still_fails():
     from tests.test_netlog import sock, watch
     s = netlog.summarize([sock(100, "20.1.2.3:443")], watch(), capture="nettop stopped")
     assert netlog.failed(s) and "FAIL: the run reached another machine." in netlog.format_summary(s, ["x"])
+
+
+# Finding 6: nettop's raw output covers every app on the machine. It is
+# owner-only from its first byte, and however the run ends, nettop is stopped
+# and the raw file is gone.
+
+def _alive(pid: int) -> bool:
+    import os
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+@pytest.fixture
+def stand_in(tmp_path, monkeypatch, fast):
+    """The healthy stand-in nettop, writing its pid to a file: returns that file."""
+    pidfile = tmp_path / "collector.pid"
+    monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", _healthy(), str(pidfile)])
+    return pidfile
+
+
+def test_the_raw_capture_is_owner_only_from_the_start(tmp_path, stand_in):
+    import os
+    seen = tmp_path / "mode"
+    look = (f"import os, stat; open({str(seen)!r}, 'w').write("
+            f"oct(stat.S_IMODE(os.stat({str(tmp_path / '.nettop.csv')!r}).st_mode)))")
+    old = os.umask(0)
+    try:
+        status, _ = run(tmp_path, None, ("-c", look))
+    finally:
+        os.umask(old)
+    assert status == 0 and seen.read_text() == "0o600"
+    assert not (tmp_path / ".nettop.csv").exists()
+
+
+def test_a_command_that_cannot_launch_stops_nettop_and_removes_the_raw_file(tmp_path, monkeypatch,
+                                                                            stand_in):
+    out = io.StringIO()
+    status = netlog.main(["--out", str(tmp_path), "--", str(tmp_path / "no-such-command")], out=out)
+    assert status == 127
+    assert not _alive(int(stand_in.read_text()))
+    assert not (tmp_path / ".nettop.csv").exists()
+
+
+def test_an_interrupted_run_stops_nettop_and_removes_the_raw_file(tmp_path, monkeypatch, stand_in):
+    real = netlog.time.sleep
+    monkeypatch.setattr(netlog, "SETTLE", 0.45)         # interrupt here, not at startup
+
+    def interrupt(seconds):
+        if seconds == netlog.SETTLE:
+            raise KeyboardInterrupt
+        real(seconds)
+
+    monkeypatch.setattr(netlog.time, "sleep", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        run(tmp_path, None)
+    assert not _alive(int(stand_in.read_text()))
+    assert not (tmp_path / ".nettop.csv").exists()
+
+
+def test_sigterm_to_netlog_stops_nettop_and_removes_the_raw_file(tmp_path):
+    """End to end, in a process of its own: by default SIGTERM skips all cleanup."""
+    import os
+    import signal
+    import subprocess
+    import time
+    pidfile = tmp_path / "collector.pid"
+    script = (
+        "import sys; from pathlib import Path\n"
+        f"sys.path.insert(0, {str(Path(netlog.__file__).parent)!r}); import netlog\n"
+        f"netlog.NETTOP = [sys.executable, '-c', {_healthy()!r}, {str(pidfile)!r}]\n"
+        "netlog.STARTUP = 0.4; netlog._ps = lambda: []\n"
+        f"sys.exit(netlog.main(['--out', {str(tmp_path)!r}, '--', sys.executable, '-c',"
+        " 'import time; time.sleep(3)']))\n")
+    proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    deadline = time.time() + 10
+    while not (pidfile.exists() and pidfile.read_text()) and time.time() < deadline:
+        time.sleep(0.05)
+    time.sleep(0.6)                                     # past startup: the command is running
+    assert (tmp_path / ".nettop.csv").exists()
+    proc.send_signal(signal.SIGTERM)
+    assert proc.wait(timeout=10) == 128 + signal.SIGTERM
+    assert not _alive(int(pidfile.read_text()))
+    assert not (tmp_path / ".nettop.csv").exists()
+
+
+def test_keep_raw_still_keeps_it_owner_only(tmp_path, stand_in):
+    import stat
+    out = io.StringIO()
+    status = netlog.main(["--out", str(tmp_path), "--keep-raw", "--", sys.executable, "-c", "pass"],
+                         out=out)
+    raw = tmp_path / ".nettop.csv"
+    assert status == 0 and raw.exists() and stat.S_IMODE(raw.stat().st_mode) == 0o600
+    assert (tmp_path / "summary.txt").exists() and (tmp_path / "connections.csv").exists()
+
+
+def test_the_caller_s_signal_handlers_are_put_back(tmp_path, stand_in):
+    import signal
+    before = {n: signal.getsignal(n) for n in (signal.SIGTERM, signal.SIGHUP)}
+    status, _ = run(tmp_path, None)
+    assert status == 0
+    assert {n: signal.getsignal(n) for n in before} == before

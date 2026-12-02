@@ -44,6 +44,8 @@ QUICK = {
     "test_visual_export_destinations.py": ["test_visual_refuses_a_link_into_synced_storage",
                                            "test_any_link_is_refused_even_to_a_local_folder",
                                            "test_a_parent_swapped_for_a_link_after_the_check_is_caught"],
+    "test_netlog_capture_health.py": ["test_capture_problem_needs_samples_with_the_parsed_columns_and_a_process",
+                                      "test_the_raw_capture_is_owner_only_from_the_start"],
     "test_snapshot.py": ["test_source_is_untouched", "test_snapshot_files_are_read_only"],
     "test_unread.py": ["test_nothing_is_written_to_either_database"],
     "test_messages_script.py": ["test_never_writes"],
