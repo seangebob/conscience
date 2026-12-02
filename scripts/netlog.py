@@ -465,13 +465,13 @@ def _lock(folder: Path) -> int | None:
 
 def _watch(args, folder: Path, command: list[str], out) -> int:
     raw = folder / ".nettop.csv"                      # every app's connections: deleted below
-    raw.unlink(missing_ok=True)
-    sink = os.fdopen(os.open(raw, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600), "w")
-    logger = control = run = None
+    logger = control = run = fd = None
     done = threading.Event()
     signals = _exit_on_signals()
-    try:
-        with sink:
+    try:                                              # cleanup covers the file from its creation
+        raw.unlink(missing_ok=True)
+        fd = os.open(raw, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", closefd=False) as sink:   # never owns fd: closed once, below
             try:
                 logger = subprocess.Popen(NETTOP, stdout=sink, stderr=subprocess.DEVNULL)
             except OSError as error:
@@ -494,7 +494,7 @@ def _watch(args, folder: Path, command: list[str], out) -> int:
             code = run.wait()
             if control:
                 control.wait()
-            ended = os.fstat(sink.fileno()).st_size   # samples from here on saw the whole run
+            ended = os.fstat(fd).st_size              # samples from here on saw the whole run
             time.sleep(SETTLE)                        # let the last sample land
             stopped = logger.poll()                   # None: still running, as it should be
             done.set()
@@ -508,6 +508,8 @@ def _watch(args, folder: Path, command: list[str], out) -> int:
         _stop_group(run)                              # only if cancelled: it has ended otherwise
         _stop(control)
         _stop(logger)
+        if fd is not None:
+            os.close(fd)
         if not args.keep_raw:
             raw.unlink(missing_ok=True)
         _restore(signals)
