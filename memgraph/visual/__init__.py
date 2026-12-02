@@ -30,9 +30,10 @@ def write(conn, folder: Path) -> dict:
     folder, never through a link: if `folder` or any of the four files is a
     symlink, or a file with a second name elsewhere (a hard link), nothing is
     written and UnsafeDestination says which. O_NOFOLLOW guards only the last
-    name, so the folder actually opened is checked too, by the path the system
-    gives for it: a parent swapped for a link after the first check is caught.
-    Every write then goes through that open folder. Each file is written to a
+    name, so the folder actually opened must be the one checked (same device
+    and inode: paths can't tell, since on a case-sensitive volume Visual and
+    visual are two folders), and is checked again where the system says it
+    is. Every write then goes through that open folder. Each file is written to a
     temporary name of its own (so overlapping exports never share one) and
     moved into place, which replaces a directory entry and never writes into
     whatever an entry points at.
@@ -49,16 +50,17 @@ def write(conn, folder: Path) -> dict:
     if folder.is_symlink():
         raise UnsafeDestination(f"refusing to write the page through a link: {folder} is a link to"
                                 f" {os.readlink(folder)}. Remove the link and run this again.")
-    expected = folder.resolve()                 # fixed now: the opened folder must be this one
+    expected = folder.resolve()
     ensure_local(expected)
     folder.mkdir(parents=True, exist_ok=True)
+    checked = os.stat(expected, follow_symlinks=False)
     dir_fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        opened = opened_path(dir_fd)
-        ensure_local(opened)
-        if str(opened).casefold() != str(expected).casefold():
-            raise UnsafeDestination(f"refusing to write the page: {folder} changed while it was being"
-                                    f" opened, and now leads to {opened}. Run this again.")
+        opened = os.fstat(dir_fd)
+        if (opened.st_dev, opened.st_ino) != (checked.st_dev, checked.st_ino):
+            raise UnsafeDestination(f"refusing to write the page: the folder opened is not the folder"
+                                    f" checked ({folder} changed in between). Run this again.")
+        ensure_local(opened_path(dir_fd))
         os.fchmod(dir_fd, 0o700)
         for name in contents:
             _check(folder, name, dir_fd)
