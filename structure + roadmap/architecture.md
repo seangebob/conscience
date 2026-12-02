@@ -65,7 +65,7 @@ Similarity measures whether a sentence is about the same thing as its sources, n
 
 ## The visual (M8)
 
-`memgraph visual` writes a static page into the data folder: `index.html`, `app.js` and `style.css` from `memgraph/visual/page/`, and `data.js`, the export. It opens from disk with no server, no library and no fetch (its content policy forbids one). `visual/export.py` works out, per week, the activity of every person, place and line (the share of the last 8 weeks with a message), so the scrubber's fades come from Python that tests can hold. The panel's citations are M7's evidence, laid out as the prompt showed them. All message text reaches the page through `textContent`, never as markup.
+`memgraph visual` writes a static page into the data folder: `index.html`, `app.js` and `style.css` from `memgraph/visual/page/`, and `data.js`, the export. It opens from disk with no server, no library and no fetch (its content policy forbids one). `visual/export.py` works out, per week, the activity of every person, place and line (the share of the last 8 weeks with a message), so the scrubber's fades come from Python that tests can hold. The panel's citations are M7's evidence, laid out as the prompt showed them. All message text reaches the page through `textContent`, never as markup. The four files are written only into a real folder, never through a link: if `visual/` or any of the files is a symlink or a hard link (say, into a synced folder), nothing is written and the command says which.
 
 ## Not built yet
 
