@@ -251,6 +251,7 @@ def format_report(report: dict) -> str:
         f"source rows            {report.get('source_rows', 0):>7,}",
         f"  tapbacks skipped     {report.get('skipped_tapbacks', 0):>7,}",
         f"  system items skipped {report.get('skipped_system_items', 0):>7,}",
+        f"  undated, skipped     {report.get('skipped_no_timestamp', 0):>7,}",
         f"messages ingested      {report['messages']:>7,}   (direct {report['direct']:,}, group {report['group']:,})",
         f"  chat linked          {report.get('chat_linked', 0):>7,}",
         f"  chat inferred        {report.get('chat_inferred', 0):>7,}",

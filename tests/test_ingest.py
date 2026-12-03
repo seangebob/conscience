@@ -525,3 +525,16 @@ def test_cli_ingest_without_textable_messages_is_success(tmp_path, attachment_on
     assert result.returncode == 0, result.stderr
     assert "text coverage (non-attachment): n/a" in result.stdout
     assert "target >= 98%: N/A" in result.stdout
+
+
+def test_an_undated_message_is_skipped_logged_and_kept_out_of_the_timeline(build):
+    db, run = build
+    db.chat(10, STYLE_DIRECT, [ALICE])
+    undated = db.message(chat=10, date=None, handle=ALICE, text="when was this?")
+    dated = db.message(chat=10, date=ns(T0), handle=ALICE, text="now")
+    report, mem = run()
+    assert row(mem, undated) is None and misses(mem, undated) == {"no_timestamp"}
+    assert row(mem, dated) is not None
+    assert mem.execute("SELECT min(ts_unix) FROM messages").fetchone()[0] == T0
+    assert report["skipped_no_timestamp"] == 1
+    assert "undated, skipped           1" in format_report(report)
