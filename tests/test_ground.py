@@ -1694,3 +1694,25 @@ def test_an_older_run_that_gives_way_leaves_a_newer_result_whole(narrated):
     with pytest.raises(ClaimsChanged):
         ground(narrated, FakeEmbedder(), Older())
     assert failed(narrated) == set()                      # the newer result stands, whole
+
+
+def test_messages_edited_while_checking_keep_the_last_calibration(many):
+    """The cited messages are edited while the judge is asked: what each
+    sentence was shown is unchanged, but none is current now, so every label
+    waits. A calibration fitted on them must not be kept."""
+    from memgraph.ground import ClaimsChanged
+
+    class Edited(FakeJudge):
+        def generate(self, system, user, **kw):
+            many.execute("UPDATE messages SET text = 'edited after the fact' WHERE id IN"
+                         " (SELECT message_id FROM narration_messages)")
+            return super().generate(system, user, **kw)
+
+    runs = many.execute("SELECT count(*) FROM ground_runs").fetchone()[0] \
+        if many.execute("SELECT 1 FROM sqlite_master WHERE name = 'ground_runs'").fetchone() else 0
+    with pytest.raises(ClaimsChanged):
+        ground(many, FakeEmbedder(), Edited())
+    assert gold.counts(many)["labelled"] == 0
+    now = many.execute("SELECT count(*) FROM ground_runs").fetchone()[0] \
+        if many.execute("SELECT 1 FROM sqlite_master WHERE name = 'ground_runs'").fetchone() else 0
+    assert now == runs

@@ -127,9 +127,10 @@ def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict)
 
 
 def generation(found: list[Claim]) -> str:
-    """Which sentences, each with what it was shown: what a run's verdicts are about."""
+    """Which sentences, each with what it was shown and whether it is still
+    current: what a run's verdicts, and the labels it fits to, are about."""
     return hashlib.sha256(json.dumps(
-        [[c.person_id, c.chat_kind, c.position, c.key, c.shown()] for c in found],
+        [[c.person_id, c.chat_kind, c.position, c.key, c.shown(), c.current] for c in found],
         ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
