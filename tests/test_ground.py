@@ -1861,3 +1861,49 @@ def test_the_command_reads_the_sentences_three_times_and_no_citation_alone(
     loads = sum("FROM claims" in s and "cited_message_ids" in s for s in statements)
     lookups = sum("wm.message_id = " in s or "nm.message_id = " in s for s in statements)
     assert (loads, lookups) == (3, 0)
+
+
+# --- one key, two evidences --------------------------------------------------------------
+
+def _twins(conn):
+    """A second narration from the same picks, for another person's group chat:
+    the scripted model writes the same sentences citing the same messages, so
+    each shares its key with the first, but a group chat names the speakers
+    differently. Returns (first, second) for one such key."""
+    from collections import defaultdict
+
+    (pid,) = conn.execute("SELECT person_id FROM narrations WHERE chat_kind = 'group'"
+                          " LIMIT 1").fetchone()
+    (other,) = conn.execute(
+        "SELECT person_id FROM relationships WHERE chat_kind = 'group' AND person_id NOT IN"
+        " (SELECT person_id FROM selections WHERE chat_kind = 'group') LIMIT 1").fetchone()
+    conn.execute("INSERT INTO selections (person_id, chat_kind, rank, window_id, picked_for,"
+                 " anchors, relevance, max_similarity) SELECT ?, 'group', rank, window_id,"
+                 " picked_for, anchors, relevance, max_similarity FROM selections"
+                 " WHERE person_id = ? AND chat_kind = 'group'", (other, pid))
+    narrate(conn, FakeLLM())
+    by = defaultdict(list)
+    for c in claims(conn):
+        by[c.key].append(c)
+    pairs = [v for v in by.values() if len(v) == 2
+             and judges.evidence_hash(v[0]) != judges.evidence_hash(v[1])]
+    assert pairs, "the fixture should give one key two evidences"
+    return tuple(pairs[0])
+
+
+def _give_on(conn, claim, answer):
+    gold.ensure(conn)
+    conn.execute("INSERT OR REPLACE INTO gold_labels VALUES (?, ?, '2999-01-01T00:00:00Z')",
+                 (claim.key, answer))
+    conn.execute("INSERT OR REPLACE INTO gold_evidence VALUES (?, ?, 't')",
+                 (claim.key, judges.evidence_hash(claim)))
+
+
+def test_an_old_label_two_evidences_could_answer_for_comes_up_again(narrated):
+    first, second = _twins(narrated)
+    _give_on(narrated, first, "supported")
+    narrated.execute("DELETE FROM gold_evidence")          # from before fingerprints
+    assert first.key in gold.sort(narrated)["review"]
+    gold.record(narrated, claims(narrated))
+    assert narrated.execute("SELECT count(*) FROM gold_evidence WHERE claim_key = ?",
+                            (first.key,)).fetchone()[0] == 0
