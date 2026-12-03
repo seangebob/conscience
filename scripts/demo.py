@@ -3,6 +3,7 @@
     uv run python scripts/demo.py                 # build the demo, then run every step
     uv run python scripts/demo.py --build-only    # just write the demo snapshot
     uv run python scripts/demo.py --dir PATH      # somewhere other than the default
+    uv run python scripts/demo.py --require-model # fail, never skip, without the model
 
 The history (memgraph/demo/history.py) is three years of texts with people who
 do not exist. It is written as a snapshot in its own data folder — never your
@@ -11,7 +12,10 @@ MEMGRAPH_DATA_DIR pointing there, exactly as on your own data. Everything it
 prints is about the made-up people, so it is safe to show anyone.
 
 `narrate` and `ground` need the local model (see the README); without it they
-are skipped and said to be, and every step before them still runs.
+are skipped and said to be, and every step before them still runs. With
+--require-model (the recorded offline run, scripts/offline_demo.sh) the pinned
+model must be ready before anything runs: a server that answers is not enough,
+and a run that would skip them fails instead.
 """
 
 import argparse
@@ -60,6 +64,8 @@ def main(argv=None, out=None) -> int:
                         help=f"the demo's data folder (default: {DEFAULT_DIR})")
     parser.add_argument("--build-only", action="store_true", help="write the snapshot, run nothing")
     parser.add_argument("--steps", nargs="+", choices=STEPS, default=STEPS)
+    parser.add_argument("--require-model", action="store_true",
+                        help="fail instead of skipping narrate and ground without the model")
     args = parser.parse_args(argv)
     out = out or sys.stdout
     folder = args.dir.expanduser()
@@ -68,6 +74,14 @@ def main(argv=None, out=None) -> int:
     except NotADemoFolder as error:
         print(f"demo: {error}", file=sys.stderr)
         return 2
+    ready = None
+    if args.require_model and NEEDS_MODEL & set(args.steps):
+        ready = model_ready()
+        if not ready:
+            print("demo: narrate and ground need the pinned local model, and it is not ready"
+                  " (`uv run python -m memgraph doctor` says why): nothing was run",
+                  file=sys.stderr)
+            return 1
     folder.mkdir(parents=True, exist_ok=True)
     ensure_local(folder)
     (folder / "memory.db").unlink(missing_ok=True)      # each run starts from the snapshot
@@ -80,7 +94,6 @@ def main(argv=None, out=None) -> int:
               " STEP", file=out)
         return 0
     env = {**os.environ, "MEMGRAPH_DATA_DIR": str(folder)}
-    ready = None
     for step in args.steps:
         if step in NEEDS_MODEL:
             ready = model_ready() if ready is None else ready

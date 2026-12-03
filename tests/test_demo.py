@@ -265,6 +265,38 @@ def test_without_the_model_narrate_and_ground_are_skipped_and_said_to_be(tmp_pat
     assert f"Open the page:  open '{tmp_path / 'd' / 'visual' / 'index.html'}'" in out.getvalue()
 
 
+def test_require_model_fails_before_anything_runs_without_the_model(tmp_path, monkeypatch,
+                                                                    capsys):
+    """The recorded run must not skip narrate and ground: it fails before
+    building or running anything instead."""
+    import io
+    monkeypatch.setattr(demo_script, "model_ready", lambda: False)
+    ran = fake_steps(monkeypatch)
+    out = io.StringIO()
+    assert demo_script.main(["--require-model", "--dir", str(tmp_path / "d")], out=out) == 1
+    assert ran == [] and not (tmp_path / "d").exists() and "skipped" not in out.getvalue()
+    assert "pinned local model" in capsys.readouterr().err
+
+
+def test_require_model_runs_narrate_and_ground_when_the_model_is_ready(tmp_path, monkeypatch):
+    import io
+    asked = []
+    monkeypatch.setattr(demo_script, "model_ready", lambda: asked.append(1) or True)
+    ran = fake_steps(monkeypatch)
+    assert demo_script.main(["--require-model", "--dir", str(tmp_path / "d")],
+                            out=io.StringIO()) == 0
+    assert ran == demo_script.STEPS and asked == [1]
+
+
+def test_require_model_needs_it_only_for_the_steps_that_use_it(tmp_path, monkeypatch):
+    import io
+    monkeypatch.setattr(demo_script, "model_ready", lambda: False)
+    ran = fake_steps(monkeypatch)
+    assert demo_script.main(["--require-model", "--dir", str(tmp_path / "d"), "--steps",
+                             "ingest"], out=io.StringIO()) == 0
+    assert ran == ["ingest"]
+
+
 def test_no_open_hint_when_the_visual_was_not_asked_for(tmp_path, monkeypatch):
     import io
     fake_steps(monkeypatch)

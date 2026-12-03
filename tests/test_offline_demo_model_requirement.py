@@ -23,7 +23,7 @@ UV_STUB = dedent("""\
         sys.exit(1)
     args = sys.argv[sys.argv.index("scripts/demo.py") + 1:]
     args[args.index("--dir") + 1] = os.environ["DEMO_TEST_DIR"]
-    demo.model_ready = lambda: False
+    demo.model_ready = lambda: os.environ.get("DEMO_TEST_MODEL") == "ready"
 
     real_run = subprocess.run
 
@@ -38,7 +38,7 @@ UV_STUB = dedent("""\
 """)
 
 
-def test_offline_demo_fails_when_version_responds_but_pinned_model_is_missing(tmp_path):
+def _offline_demo(tmp_path, model):
     commands = {
         "networksetup": "exit 0",
         "route": "exit 1",
@@ -59,11 +59,25 @@ def test_offline_demo_fails_when_version_responds_but_pinned_model_is_missing(tm
         "DEMO_TEST_PYTHON": sys.executable,
         "DEMO_TEST_DIR": str(tmp_path / "demo"),
         "MEMGRAPH_NO_OPEN": "1",
+        "DEMO_TEST_MODEL": model,
     }
 
-    result = subprocess.run(
+    return subprocess.run(
         ["bash", str(ROOT / "scripts/offline_demo.sh")],
         env=env, capture_output=True, text=True, timeout=20,
     )
 
+
+def test_offline_demo_fails_when_version_responds_but_pinned_model_is_missing(tmp_path):
+    result = _offline_demo(tmp_path, "missing")
     assert result.returncode != 0, result.stdout + result.stderr
+    assert "=== narrate" not in result.stdout and "=== ground" not in result.stdout
+    assert "this is not a recording of a complete offline run" in result.stdout
+    assert "Opened" not in result.stdout                  # a failed run shows no page
+
+
+def test_offline_demo_runs_both_model_stages_when_the_pinned_model_is_there(tmp_path):
+    result = _offline_demo(tmp_path, "ready")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "=== narrate\n" in result.stdout and "=== ground\n" in result.stdout
+    assert "skipped" not in result.stdout and "Opened" in result.stdout
