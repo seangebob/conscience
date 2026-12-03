@@ -10,6 +10,9 @@ Everything Apple-specific lives here (see "Real-data profile" in docs/milestone.
   was direct; its chat is inferred from the sender when that is unambiguous.
 - chat_handle_join lists only *current* members. Anyone who posted and later
   left is reported as a former member, so group participation stays complete.
+- One chat_identifier can name several chats (the same group over iMessage and
+  SMS). An unlinked message's room is the one with its identifier and its
+  transport; if that leaves more than one, the room stays unknown.
 """
 
 import sqlite3
@@ -161,7 +164,7 @@ class IMessageSource:
 
     # --- chats ---------------------------------------------------------------
 
-    def _load_chats(self) -> tuple[dict[int, _Chat], dict[str, int]]:
+    def _load_chats(self) -> tuple[dict[int, _Chat], dict[str, list[int]]]:
         members: dict[int, list[str]] = {}
         for chat_id, handle in self.conn.execute(
             "SELECT DISTINCT j.chat_id, h.id FROM chat_handle_join j"
@@ -171,7 +174,7 @@ class IMessageSource:
 
         self._meta: dict[int, tuple[str, str | None]] = {}
         chats: dict[int, _Chat] = {}
-        by_identifier: dict[str, int] = {}
+        by_identifier: dict[str, list[int]] = {}      # one identifier, perhaps several chats
         for chat_id, guid, identifier, style, name, service in self.conn.execute(
             "SELECT ROWID, guid, chat_identifier, style, display_name, service_name FROM chat"
         ):
@@ -185,7 +188,7 @@ class IMessageSource:
             chats[chat_id] = _Chat(chat_id, kind, service, identifier, mem)
             self._meta[chat_id] = (guid, name or None)
             if identifier:
-                by_identifier[identifier] = chat_id
+                by_identifier.setdefault(identifier, []).append(chat_id)
         return chats, by_identifier
 
     def _chat_meta(self, chats: dict[int, _Chat]):
@@ -200,6 +203,20 @@ class IMessageSource:
                            direct_by_handle: dict[str, list[_Chat]]) -> _Chat | None:
         """The sender's direct chat, when exactly one fits (preferring the same service)."""
         candidates = direct_by_handle.get(sender or "", [])
+        same_service = [c for c in candidates if c.service == service]
+        if len(same_service) == 1:
+            return same_service[0]
+        if len(candidates) == 1:
+            return candidates[0]
+        return None
+
+    @staticmethod
+    def _room(roomname: str, service: str | None, chats: dict[int, _Chat],
+              by_identifier: dict[str, list[int]]) -> _Chat | None:
+        """The chat an unlinked group message's room name stands for, when exactly
+        one fits: the only chat with that identifier, or the only one with it on
+        the message's own transport. Otherwise unknown."""
+        candidates = [chats[i] for i in by_identifier.get(roomname, [])]
         same_service = [c for c in candidates if c.service == service]
         if len(same_service) == 1:
             return same_service[0]
@@ -238,8 +255,7 @@ class IMessageSource:
             if chat is not None:
                 link = "linked"
             elif roomname:
-                resolved = by_identifier.get(roomname)
-                chat = chats.get(resolved) if resolved is not None else None
+                chat = self._room(roomname, service, chats, by_identifier)
                 link = "inferred" if chat else "unlinked"
             else:
                 chat = None if is_from_me else self._infer_direct_chat(sender, service, direct_by_handle)
