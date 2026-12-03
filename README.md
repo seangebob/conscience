@@ -120,7 +120,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```sh
    uv run python -m memgraph ground --label
    ```
-   For each sentence it shows the messages it cites and asks one question: *do these messages show it?* Answer from the messages alone, not from what you remember. You never see what the verifier decided, every answer is saved as you give it, and your labels survive every rebuild. To go back over them — keep, change or delete each, again blind to the verifier:
+   For each sentence it shows the messages it cites and asks one question: *do these messages show it?* Answer from the messages alone, not from what you remember. You never see what the verifier decided, every answer is saved as you give it, and your labels survive every rebuild. A label holds for the messages it was given on: if a sentence is narrated again from messages that now read differently (an edit, a renamed contact), `--label` asks it again, and until it is narrated again its label waits. To go back over them — keep, change or delete each, again blind to the verifier:
    ```sh
    uv run python -m memgraph ground --labelled            # every label
    uv run python -m memgraph ground --labelled --only n   # just the ones you said are not shown
