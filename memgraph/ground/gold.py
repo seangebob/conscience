@@ -114,6 +114,22 @@ def sort(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
     return {"valid": valid, "review": review, "waiting": len(given) - len(valid) - len(review)}
 
 
+def matching(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict[tuple, str]:
+    """Each current sentence a label answers for, (person, chat kind, position)
+    -> label: one showing the evidence the label was given on. Two sentences
+    can share a key (the same words citing the same messages) yet show
+    different evidence (a name in one, "someone else" in the other): the label
+    is the owner's answer about one of them only."""
+    found = load_claims(conn) if found is None else found
+    given, on = _stored(conn)
+    out = {}
+    for c in found:
+        if c.current and c.key in given and on.get(c.key, judges.evidence_hash(c)) \
+                == judges.evidence_hash(c):
+            out[(c.person_id, c.chat_kind, c.position)] = given[c.key]
+    return out
+
+
 def labels(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict[str, str]:
     """The labels that count: on a current sentence, given on what it shows."""
     return sort(conn, found)["valid"]

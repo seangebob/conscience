@@ -940,7 +940,8 @@ def test_one_key_in_two_narrations_is_one_label_to_fit(narrated):
     found = claims(narrated)
     twin = found[0].__class__(found[1].person_id, "group", 9, found[0].text, found[0].key,
                               found[0].cited)
-    rows = labelled([found[0], twin], [0.4, 0.4], {}, {found[0].key: "supported"})
+    both = {(c.person_id, c.chat_kind, c.position): "supported" for c in (found[0], twin)}
+    rows = labelled([found[0], twin], [0.4, 0.4], {}, both)
     assert len(rows) == 1
 
 
@@ -1449,12 +1450,13 @@ def test_the_judge_alone_is_scored_on_every_label():
                (1, "d", 2): "no", (1, "d", 3): "yes", (1, "d", 4): "unparsed",
                (1, "d", 5): "yes"}
     import memgraph.ground.gold as g
-    old = g.labels
-    g.labels = lambda conn: have
+    old = g.matching
+    g.matching = lambda conn, found: {(c.person_id, c.chat_kind, c.position): have[c.key]
+                                      for c in found}
     try:
         r = trial.score(Conn(), found, answers)
     finally:
-        g.labels = old
+        g.matching = old
     # An unparsed answer is neither a catch nor a false alarm: only a plain no is.
     assert r["caught"] == (1, 3) and r["false_alarms"] == (1, 4) and r["unparsed"] == 2
     # Agreement with your no: 1 of 3; with your yes: 2 of 4 (the unparsed one disagrees).
@@ -1768,3 +1770,24 @@ def test_an_undo_that_cannot_finish_leaves_the_label_it_undid(narrated):
     on = dict(narrated.execute("SELECT claim_key, evidence_hash FROM gold_evidence"))
     assert set(given) == set(on)                    # never a label without its fingerprint
     assert "unsupported" in given.values()          # the "n" stands: the undo did not happen
+
+
+def test_a_label_applies_to_the_claim_showing_its_evidence():
+    """Two sentences share a key (the same words, citing the same messages)
+    but show different evidence. The owner labelled one; calibration must
+    read that one's similarity, not the other's."""
+    import sqlite3
+
+    from memgraph.ground.evidence import Cited, Claim
+
+    conn = sqlite3.connect(":memory:")
+    gold.ensure(conn)
+    labelled_one = Claim(1, "group", 0, "S", "k", (Cited(1, "Ada", "dinner", "Sat 3 May 2025"),))
+    other = Claim(2, "group", 0, "S", "k", (Cited(1, "someone else", "dinner", "Sat 3 May 2025"),))
+    conn.execute("INSERT INTO gold_labels VALUES ('k', 'supported', 't')")
+    conn.execute("INSERT INTO gold_evidence VALUES ('k', ?, 't')",
+                 (judges.evidence_hash(labelled_one),))
+    found = [other, labelled_one]
+    assert gold.matching(conn, found) == {(1, "group", 0): "supported"}
+    rows = checks.labelled(found, [0.1, 0.9], {}, gold.matching(conn, found))
+    assert [(r.key, r.similarity) for r in rows] == [("k", 0.9)]
