@@ -1738,3 +1738,55 @@ def test_messages_edited_while_checking_keep_the_last_calibration(many):
     now = many.execute("SELECT count(*) FROM ground_runs").fetchone()[0] \
         if many.execute("SELECT 1 FROM sqlite_master WHERE name = 'ground_runs'").fetchone() else 0
     assert now == runs
+
+
+def test_a_label_whose_fingerprint_cannot_be_written_is_not_kept(narrated):
+    import sqlite3
+
+    gold.ensure(narrated)
+    narrated.execute("CREATE TRIGGER no_evidence BEFORE INSERT ON gold_evidence"
+                     " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    with pytest.raises(sqlite3.Error):
+        label(narrated, ["y"])
+    narrated.execute("DROP TRIGGER no_evidence")
+    assert narrated.execute("SELECT count(*) FROM gold_labels").fetchone()[0] == 0
+    assert gold.counts(narrated)["labelled"] == 0
+
+
+def test_a_label_whose_fingerprint_cannot_be_deleted_stays_whole(narrated):
+    import sqlite3
+
+    label(narrated, ["y", "y", "y", "y"])
+    narrated.execute("CREATE TRIGGER keep_evidence BEFORE DELETE ON gold_evidence"
+                     " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    with pytest.raises(sqlite3.Error):
+        review(narrated, ["d"])
+    narrated.execute("DROP TRIGGER keep_evidence")
+    assert narrated.execute("SELECT count(*) FROM gold_labels").fetchone()[0] == 4
+    assert gold.counts(narrated)["labelled"] == 4
+
+
+def test_an_undo_that_cannot_finish_leaves_the_label_it_undid(narrated):
+    import io
+    import sqlite3
+
+    label(narrated, ["y", "y", "y", "y"])
+    narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id IN"
+                     " (SELECT message_id FROM narration_messages WHERE number = 1)")
+    narrate(narrated, FakeLLM())
+    steps = ["n", "u"]
+
+    def read(prompt):
+        step = steps.pop(0)
+        if step == "u":
+            narrated.execute("CREATE TRIGGER no_evidence BEFORE INSERT ON gold_evidence"
+                             " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        return step
+
+    with pytest.raises(sqlite3.Error):
+        gold.session(narrated, read=read, out=io.StringIO())
+    narrated.execute("DROP TRIGGER no_evidence")
+    given = dict(narrated.execute("SELECT claim_key, label FROM gold_labels"))
+    on = dict(narrated.execute("SELECT claim_key, evidence_hash FROM gold_evidence"))
+    assert set(given) == set(on)                    # never a label without its fingerprint
+    assert "unsupported" in given.values()          # the "n" stands: the undo did not happen
