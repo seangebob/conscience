@@ -22,13 +22,15 @@ provisional until the owner's labels calibrate it; the report says so on
 every line that depends on it.
 """
 
+import hashlib
+import json
 import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
 
 import numpy as np
 
-from memgraph.ground import GROUND_OBJECTS
+from memgraph.ground import GROUND_OBJECTS, ClaimsChanged
 from memgraph.ground import gold, judge as judges
 from memgraph.ground.evidence import Claim, claims as load_claims
 
@@ -124,6 +126,13 @@ def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict)
     return list(rows.values())
 
 
+def generation(found: list[Claim]) -> str:
+    """Which sentences, each with what it was shown: what a run's verdicts are about."""
+    return hashlib.sha256(json.dumps(
+        [[c.person_id, c.chat_kind, c.position, c.key, c.shown()] for c in found],
+        ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
 def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
            progress=None) -> dict:
     """Rebuild every check from the claims as they are now. `judge` is the local
@@ -144,6 +153,13 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
     conn.isolation_level = None
     conn.execute("BEGIN IMMEDIATE")
     try:
+        # Asking the judge takes minutes: should the sentences have changed in
+        # the meantime (narrate run alongside), these verdicts are about
+        # sentences that are gone. The last run's result stands instead.
+        if generation(load_claims(conn)) != generation(found):
+            raise ClaimsChanged("the sentences changed while they were being checked (was"
+                                " `memgraph narrate` running?). The last check is kept:"
+                                " run `memgraph ground` again.")
         for kind, name in GROUND_OBJECTS:
             conn.execute(f"DROP {kind.upper()} IF EXISTS {name}")
         for stmt in SCHEMA:
