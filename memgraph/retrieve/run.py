@@ -20,6 +20,7 @@ transactions that leave the last picks standing:
 import sqlite3
 
 from memgraph.retrieve import embed, select, verify, windows
+from memgraph.retrieve.index import MissingVectors
 
 KEPT = "The last windows and picks are kept: run `memgraph retrieve` again."
 
@@ -61,8 +62,13 @@ def retrieve(conn: sqlite3.Connection, embedder) -> tuple[dict, dict, dict, list
             raise MessagesChanged("the messages changed while they were being embedded"
                                   " (was `memgraph ingest` running?). " + KEPT)
         embedded = embed.finish(conn, embedder, made, manage_transaction=False)
-        picked = select.build_selections(conn, model_id=embedder.model_id,
-                                         manage_transaction=False)
+        try:
+            picked = select.build_selections(conn, model_id=embedder.model_id,
+                                             manage_transaction=False)
+        except MissingVectors:
+            raise Interrupted("the vectors just made were removed before picking (another"
+                              " `memgraph retrieve` ran, with another model?). " + KEPT
+                              ) from None
         findings = verify.run_checks(conn, model_id=embedder.model_id, dim=embedder.dim)
         if any(not f.ok and not f.advisory for f in findings):
             raise PicksFailed(findings)
