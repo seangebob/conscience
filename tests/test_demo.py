@@ -248,8 +248,8 @@ def fake_steps(monkeypatch, fail=None):
     def run(cmd, **kw):
         if cmd[1:3] != ["-m", "memgraph"]:
             return real(cmd, **kw)
-        ran.append(cmd[-1])
-        return subprocess.CompletedProcess(cmd, 3 if cmd[-1] == fail else 0, "")
+        ran.append(" ".join(cmd[3:]))
+        return subprocess.CompletedProcess(cmd, 3 if cmd[3] == fail else 0, "")
     monkeypatch.setattr(demo_script.subprocess, "run", run)
     return ran
 
@@ -285,7 +285,10 @@ def test_require_model_runs_narrate_and_ground_when_the_model_is_ready(tmp_path,
     ran = fake_steps(monkeypatch)
     assert demo_script.main(["--require-model", "--dir", str(tmp_path / "d")],
                             out=io.StringIO()) == 0
-    assert ran == demo_script.STEPS and asked == [1]
+    assert asked == [1]
+    # ground is told to fail without the model too: it would otherwise fall back
+    # to similarity alone if the model went away after this check
+    assert ran == [s + " --require-model" if s == "ground" else s for s in demo_script.STEPS]
 
 
 def test_require_model_needs_it_only_for_the_steps_that_use_it(tmp_path, monkeypatch):

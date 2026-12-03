@@ -23,13 +23,18 @@ UV_STUB = dedent("""\
         sys.exit(1)
     args = sys.argv[sys.argv.index("scripts/demo.py") + 1:]
     args[args.index("--dir") + 1] = os.environ["DEMO_TEST_DIR"]
-    demo.model_ready = lambda: os.environ.get("DEMO_TEST_MODEL") == "ready"
+    model = os.environ["DEMO_TEST_MODEL"]
+    demo.model_ready = lambda: model in ("ready", "gone at ground")
 
     real_run = subprocess.run
 
     def stand_in(command, **kwargs):
         if command[1:3] == ["-m", "memgraph"]:
-            return subprocess.CompletedProcess(command, 0)
+            # As the real ground does when the model is gone by then: without
+            # --require-model it falls back to similarity alone and exits 0.
+            gone = model == "gone at ground" and command[3] == "ground"
+            return subprocess.CompletedProcess(
+                command, 1 if gone and "--require-model" in command else 0)
         return real_run(command, **kwargs)
 
     demo.subprocess.run = stand_in
@@ -48,6 +53,7 @@ def _offline_demo(tmp_path, model):
           *) echo '{"version":"fixture"}' ;;
         esac""",
         "uv": UV_STUB,
+        "open": f'echo "$*" >> "{tmp_path / 'opened'}"',
     }
     for name, command in commands.items():
         stub = tmp_path / name
@@ -58,7 +64,6 @@ def _offline_demo(tmp_path, model):
         "PATH": f"{tmp_path}:/usr/bin:/bin",
         "DEMO_TEST_PYTHON": sys.executable,
         "DEMO_TEST_DIR": str(tmp_path / "demo"),
-        "MEMGRAPH_NO_OPEN": "1",
         "DEMO_TEST_MODEL": model,
     }
 
@@ -73,11 +78,22 @@ def test_offline_demo_fails_when_version_responds_but_pinned_model_is_missing(tm
     assert result.returncode != 0, result.stdout + result.stderr
     assert "=== narrate" not in result.stdout and "=== ground" not in result.stdout
     assert "this is not a recording of a complete offline run" in result.stdout
-    assert "Opened" not in result.stdout                  # a failed run shows no page
+    assert not (tmp_path / "opened").exists()             # a failed run shows no page
 
 
 def test_offline_demo_runs_both_model_stages_when_the_pinned_model_is_there(tmp_path):
     result = _offline_demo(tmp_path, "ready")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "=== narrate\n" in result.stdout and "=== ground\n" in result.stdout
-    assert "skipped" not in result.stdout and "Opened" in result.stdout
+    assert "skipped" not in result.stdout
+    assert (tmp_path / "opened").read_text().strip().endswith("visual/index.html")
+
+
+def test_offline_demo_fails_when_the_model_is_gone_by_the_time_ground_asks(tmp_path):
+    """The model passes the check before the run and answers narrate, then is
+    gone when ground starts: ground must fail, not fall back to similarity."""
+    result = _offline_demo(tmp_path, "gone at ground")
+    assert result.returncode != 0, result.stdout + result.stderr
+    assert "=== narrate\n" in result.stdout and "=== ground\n" in result.stdout
+    assert "this is not a recording of a complete offline run" in result.stdout
+    assert not (tmp_path / "opened").exists()

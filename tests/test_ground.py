@@ -282,6 +282,28 @@ def test_ground_prints_counts_and_never_what_was_written(story, tmp_path, monkey
     assert "Groundedness (M7):" in capsys.readouterr().out
 
 
+def test_ground_require_model_fails_without_it_and_checks_nothing(story, tmp_path, monkeypatch,
+                                                                  capsys):
+    """The recorded demo asks for this: similarity alone must not pass for a
+    model-backed check, so a missing model stops ground before it checks."""
+    import memgraph.db
+    import memgraph.retrieve.embed as embed
+    from memgraph.__main__ import main
+
+    build_selections(story, model_id=FAKE)
+    narrate(story, FakeLLM(["You and them discussed the secretword plan. [1]"] * 4))
+    story.commit()
+    monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
+    monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")   # no model here
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    assert main(["ground", "--require-model"]) == 1
+    out = capsys.readouterr()
+    assert "sentences checked" not in out.out and "tier 2 not asked" not in out.err
+    assert "brew install ollama" in out.err
+    assert story.execute("SELECT name FROM sqlite_master WHERE name = 'claim_checks'"
+                         ).fetchone() is None
+
+
 def test_ground_before_narrate_names_the_step(story, tmp_path, monkeypatch, capsys):
     import memgraph.db
     from memgraph.__main__ import main

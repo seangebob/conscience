@@ -18,6 +18,7 @@ Usage:
   uv run python -m memgraph ground --label         # label sentences yourself: shows message text
   uv run python -m memgraph ground --labelled      # go back over your labels [--only y|n]: shows text
   uv run python -m memgraph ground --examples      # what it caught, and its misses: shows text
+  uv run python -m memgraph ground --require-model # fail, rather than check by similarity alone
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -298,9 +299,14 @@ def cmd_narrate(person: str | None = None) -> int:
 
 
 def cmd_ground(label: bool = False, examples: bool = False, n: int = 5,
-               labelled: bool = False, only: str | None = None) -> int:
+               labelled: bool = False, only: str | None = None,
+               require_model: bool = False) -> int:
     """Check every kept sentence against the messages it cites. Counts only —
-    unless labelling, which shows sentences and messages to their owner."""
+    unless labelling, which shows sentences and messages to their owner.
+
+    Without the model, tier 1 still runs and the rest is reported undecided;
+    with `require_model` (the recorded demo) a missing model is an error
+    instead, before anything is checked."""
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.ground import checks, gold
     from memgraph.ground import verify as verify_ground
@@ -324,6 +330,8 @@ def cmd_ground(label: bool = False, examples: bool = False, n: int = 5,
     try:
         judge = llm.Ollama()
     except ModelUnavailable as error:
+        if require_model:
+            raise
         # Tier 1 still runs; everything above its cut is reported undecided, not guessed.
         print(f"memgraph: tier 2 not asked — {error}", file=sys.stderr)
         judge = None
@@ -490,6 +498,8 @@ def main(argv=None) -> int:
     gd.add_argument("--examples", action="store_true",
                     help="what the verifier caught, and where it disagrees with you (shows text)")
     gd.add_argument("-n", type=int, default=5)
+    gd.add_argument("--require-model", action="store_true",
+                    help="fail without the pinned model, rather than check by similarity alone")
     vi = sub.add_parser("visual", help="M8: write the graph and timeline page (it shows message text)")
     vi.add_argument("--open", action="store_true", help="open it in your browser, from disk")
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
@@ -526,7 +536,8 @@ def main(argv=None) -> int:
         if args.command == "narrate":
             return cmd_narrate(args.person)
         if args.command == "ground":
-            return cmd_ground(args.label, args.examples, args.n, args.labelled, args.only)
+            return cmd_ground(args.label, args.examples, args.n, args.labelled, args.only,
+                              args.require_model)
         if args.command == "visual":
             return cmd_visual(args.open)
         if args.command == "places":
