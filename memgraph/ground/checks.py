@@ -144,7 +144,9 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
     conn.isolation_level = None
     gold.record(conn, found)            # labels from before fingerprints: tied to what is shown now
     scores = similarities(found, embedder)
-    asked = judges.judge_all(conn, found, judge, progress=progress) if judge else None
+    # Not pruned yet: only once these sentences are known to be the current ones.
+    asked = judges.judge_all(conn, found, judge, progress=progress, prune=False) \
+        if judge else None
     answers = asked["answers"] if asked else {}
     rows_labelled = labelled(found, scores, answers, gold.labels(conn, found))
     fitted = calibrate.fit(rows_labelled) if len(rows_labelled) >= gold.MINIMUM else None
@@ -160,6 +162,8 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
             raise ClaimsChanged("the sentences changed while they were being checked (was"
                                 " `memgraph narrate` running?). The last check is kept:"
                                 " run `memgraph ground` again.")
+        if asked:
+            asked["pruned"] = judges.prune_gone(conn, found)
         for kind, name in GROUND_OBJECTS:
             conn.execute(f"DROP {kind.upper()} IF EXISTS {name}")
         for stmt in SCHEMA:
