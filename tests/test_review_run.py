@@ -140,3 +140,14 @@ def test_its_connection_cannot_write(judged, monkeypatch):
 def test_the_hint_opens_the_file_without_the_optional_code_command(judged):
     _, printed, path = run(judged)
     assert f'open -a "Visual Studio Code" "{path}"' in printed and "`code " not in printed
+
+
+def test_a_label_on_changed_messages_is_marked_to_give_again(judged):
+    label(judged, ["y", "y", "y", "y"])
+    judged.execute("UPDATE messages SET text = 'edited after the fact' WHERE id IN"
+                   " (SELECT message_id FROM narration_messages WHERE number = 1)")
+    narrate(judged, FakeLLM())
+    ground(judged, FakeEmbedder(), FakeJudge(default="no"))
+    text, counts = review.render(judged, show_verdicts=False)
+    again = text.count("your label: to give again")
+    assert again > 0 and counts["labelled"] == counts["total"] - again

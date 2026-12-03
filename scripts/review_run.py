@@ -7,7 +7,8 @@ For each narrated relationship: the exact prompt the narrator was sent, the
 sentences it kept (with their citation numbers) and the lines it wrote and was
 refused, then every yes/no question the judge was asked about those sentences
 — the same sentence and messages `ground --label` showed you — with your own
-label under each.
+label under each. A sentence the judge was not asked about (no model when
+`ground` ran) has no question here: it was never put.
 
 Holds names, messages and what a model wrote about them, so it is written to
 your private data folder (owner-only, never in a cloud-synced folder), not
@@ -29,7 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from memgraph import netguard  # noqa: E402
 from memgraph.db import MEMORY_DB, ensure_local  # noqa: E402
-from memgraph.ground import judge as judges  # noqa: E402
+from memgraph.ground import gold, judge as judges  # noqa: E402
 from memgraph.ground.evidence import claims as load_claims  # noqa: E402
 from memgraph.narrate.parse import PREAMBLE  # noqa: E402
 from memgraph.narrate.prompt import SYSTEM, build  # noqa: E402
@@ -45,8 +46,8 @@ def _has(conn, name):
 
 def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
     found = load_claims(conn)
-    labels = dict(conn.execute("SELECT claim_key, label FROM gold_labels")) \
-        if _has(conn, "gold_labels") else {}
+    sorted_ = gold.sort(conn, found)            # read-only: the labels that count, and the rest
+    labels, again = sorted_["valid"], sorted_["review"]
     labelled = sum(c.key in labels for c in found)
     checks = {(p, k, pos): (s, j, v) for p, k, pos, s, j, v in conn.execute(
         "SELECT person_id, chat_kind, position, similarity, judge, verdict FROM claim_checks")} \
@@ -89,9 +90,12 @@ def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
                 where = f"attempt {attempt + 1}, " if attempts > 1 else ""
                 out.append(f"- ({where}{WHY.get(reason, reason)}) {text}")
             counts["refused"] += len(refused)
-        if mine and checks:
+        # Only what the judge was asked: with no model when ground ran, nothing was.
+        asked = [c for c in mine
+                 if (checks.get((c.person_id, c.chat_kind, c.position)) or (0, None))[1]]
+        if asked:
             out += ["", "### Questions put to the judge", ""]
-            for c in mine:
+            for c in asked:
                 at = checks.get((c.person_id, c.chat_kind, c.position))
                 out += [f"**Sentence {c.position + 1}**", "", "```", judges.question(c), "```"]
                 # Your own answer is always shown: it cannot sway itself. The
@@ -99,6 +103,8 @@ def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
                 mark = {"supported": "y — the messages show it",
                         "unsupported": "n — they do not"}.get(labels.get(c.key))
                 yours = f"your label **{mark}**" if mark else \
+                    "your label: to give again (its messages read differently now)" \
+                    if c.key in again else \
                     "your label: none yet (not reached, or skipped — skips are not saved)"
                 if at and reveal:
                     sim, answer, verdict = at
