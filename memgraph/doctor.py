@@ -18,6 +18,7 @@ from pathlib import Path
 
 from memgraph import netguard
 from memgraph.db import (CHAT_DB, CONTACTS_DIR, DATA_DIR, MEMORY_DB, OVERRIDES, SNAPSHOT_DIR,
+                         file_sha256,
                          synced_location)
 
 MESSAGES_DIR = Path(os.environ.get("MEMGRAPH_MESSAGES_DIR", Path.home() / "Library/Messages"))
@@ -251,12 +252,24 @@ def check_memory_db_current() -> Check:
     if row is None or row[0] is None:
         return Check("memory.db matches the snapshot", False, "no ingest recorded",
                      "Run `python -m memgraph ingest`", advisory=True)
-    if row[0] != expected:
+    # The bytes on disk, not the manifest's word for them: the manifest and
+    # ingest_runs can agree while chat.db itself has been changed since.
+    try:
+        actual = file_sha256(CHAT_DB)
+    except OSError as e:
+        return Check("memory.db matches the snapshot", False, f"snapshot unreadable ({e})",
+                     "Take a snapshot: ./scripts/snapshot.sh")
+    if actual != expected:
         return Check("memory.db matches the snapshot", False,
-                     f"built from snapshot {row[0][:12]}, on disk is {expected[:12]}",
+                     f"the snapshot on disk is {actual[:12]}, its manifest says {expected[:12]}:"
+                     " it was changed after it was taken",
+                     "Take a fresh snapshot (./scripts/snapshot.sh), then ingest")
+    if row[0] != actual:
+        return Check("memory.db matches the snapshot", False,
+                     f"built from snapshot {row[0][:12]}, on disk is {actual[:12]}",
                      "Re-run `python -m memgraph ingest` (then `resolve`): every number "
                      "downstream currently describes the older snapshot")
-    return Check("memory.db matches the snapshot", True, f"snapshot {expected[:12]}")
+    return Check("memory.db matches the snapshot", True, f"snapshot {actual[:12]}")
 
 
 def check_snapshot_readonly() -> Check:
