@@ -70,7 +70,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```
    `resolve` and `ingest` clear the graph, because it is built from what they produce — re-run `graph` after either. `verify` checks the graph's invariants alongside M2's.
 
-   `event` nodes are deliberately not built: 60% of the dates in these messages are words like "tomorrow" with no calendar anchor, and a date is not an event. The measurement is in `structure + roadmap/milestone.md`.
+   `event` nodes are deliberately not built: 60% of the dates in these messages are words like "tomorrow" with no calendar anchor, and a date is not an event. The measurement is in `docs/milestone.md`.
 7. Read how each relationship changed (M4):
    ```sh
    uv run python -m memgraph shape
@@ -166,7 +166,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```
    The quick set needs neither model. Running fewer tests changes nothing about how memgraph runs; the full set is what catches a regression.
 
-Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). How the stages fit together is in [`architecture.md`](structure%20+%20roadmap/architecture.md), and where each file lives is in [`structure.md`](structure%20+%20roadmap/structure.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is done: on 2026-11-28 the local model narrated all 25 relationships, 130 sentences kept, each citing only messages it was shown. M7 (groundedness) has its number: see [Results](#results-does-the-narrator-make-things-up-m7) below.
+Progress, measurements and the reasoning behind each decision are in [`docs/milestone.md`](docs/milestone.md). How the stages fit together is in [`architecture.md`](docs/architecture.md), and where each file lives is in [`structure.md`](docs/structure.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is done: on 2026-11-28 the local model narrated all 25 relationships, 130 sentences kept, each citing only messages it was shown. M7 (groundedness) has its number: see [Results](#results-does-the-narrator-make-things-up-m7) below.
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 
@@ -209,7 +209,7 @@ The yes/no judge on its own rejects 36 of the 129 sentences the owner accepts (2
 
 Similarity measures whether a sentence is about the same thing as its sources, not whether it's true, and every planted falsehood is on topic. As first built, high similarity marked a sentence supported before the judge's answer counted, which threw away most of what the judge caught. Now similarity can only reject a sentence, and the judge decides every sentence that similarity doesn't reject. Planted falsehoods are cleaner than the model's own mistakes, and on the owner's real sentences the judge rejects more true ones (28%). So this shows the judge can catch made-up sentences, not how often it would catch the narrator's.
 
-**Limits.** This is one person's history, labelled by one person, who also built the tool. With no made-up sentences among 129, the owner's labels can't show whether a checker would catch one; the planted sentences can, but only for simpler mistakes than the model's own. The numbers will move if the labels are revised. The full record, including the judge trials, is in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md).
+**Limits.** This is one person's history, labelled by one person, who also built the tool. With no made-up sentences among 129, the owner's labels can't show whether a checker would catch one; the planted sentences can, but only for simpler mistakes than the model's own. The numbers will move if the labels are revised. The full record, including the judge trials, is in [`docs/milestone.md`](docs/milestone.md).
 
 ## The engineering problems
 

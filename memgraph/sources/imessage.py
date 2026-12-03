@@ -1,6 +1,6 @@
 """iMessage on macOS: read a chat.db snapshot into canonical records.
 
-Everything Apple-specific lives here (see "Real-data profile" in milestone.md):
+Everything Apple-specific lives here (see "Real-data profile" in docs/milestone.md):
 - Tapbacks (associated_message_type != 0) and system items (item_type != 0)
   are not messages; they are counted, not emitted.
 - Dates are seconds since 2001-01-01 in old rows, nanoseconds in new ones.
