@@ -2038,3 +2038,13 @@ def test_both_showings_count_in_calibration_and_trials(narrated):
     assert {(c.key, judges.evidence_hash(c)) for c in sample} == units
     assert "unsupported" in {gold.matching(narrated)[(c.person_id, c.chat_kind, c.position)]
                              for c in sample}
+
+
+def test_one_answer_for_a_sentence_shown_alike_twice_counts_both(narrated):
+    """Two sentences show the same evidence: one answer labels both, and the
+    session says so in its count."""
+    _twins(narrated, differ=False)
+    found = claims(narrated)
+    added, out = label(narrated, ["y"] * len(gold.pending(narrated)))
+    assert added < len(found)                               # fewer answers than sentences
+    assert f"{len(found)} of {len(found)} sentences labelled in all" in out

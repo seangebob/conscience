@@ -295,6 +295,12 @@ def session(conn: sqlite3.Connection, *, read=None, out=None, limit: int | None 
     # current waits: what it shows is not what its messages say now.
     todo = list(todo_units.values())
     done = len(matched)
+    # An answer labels every current sentence showing the same: count them all.
+    covers: dict[tuple, int] = {}
+    for c in found:
+        if c.current:
+            covers[_unit(c)] = covers.get(_unit(c), 0) + 1
+    covered = lambda: sum(covers[_unit(c)] for c, _, _ in added)  # noqa: E731
     if not found:
         print("No sentences to label: `memgraph narrate` has kept none yet.", file=out)
         return 0
@@ -316,7 +322,7 @@ def session(conn: sqlite3.Connection, *, read=None, out=None, limit: int | None 
     i = 0
     while i < len(todo) and (limit is None or len(added) < limit):
         claim = todo[i]
-        print(f"\n— {done + len(added) + 1} of {min(TARGET, len(found))} —", file=out)
+        print(f"\n— {done + covered() + 1} of {min(TARGET, len(found))} —", file=out)
         if claim.key in labelled:
             print("  (you labelled this sentence before, with its messages shown differently:"
                   " label it as shown here)", file=out)
@@ -344,7 +350,7 @@ def session(conn: sqlite3.Connection, *, read=None, out=None, limit: int | None 
             print("  Type y, n, s, u or q.", file=out)
             continue
         i += 1
-    total = done + len(added)
+    total = done + covered()
     print(f"\n{len(added):,} labelled now; {total:,} of {len(found):,} sentences labelled in all.",
           file=out)
     if total < MINIMUM:
