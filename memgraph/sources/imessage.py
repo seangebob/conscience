@@ -11,9 +11,10 @@ Everything Apple-specific lives here (see "Real-data profile" in milestone.md):
 - chat_handle_join lists only *current* members. Anyone who posted and later
   left is reported as a former member, so group participation stays complete.
 - One chat_identifier can name several chats (the same group over iMessage and
-  SMS). An unlinked message's room is the only chat with its identifier, or
-  the only one with it on the message's own transport; otherwise it stays
-  unknown.
+  SMS). An unlinked message's room is the one chat with its identifier on the
+  message's own transport. A message on another transport, or with none
+  recorded, is not put in a room it cannot be shown to have been in: its room
+  stays unknown.
 - A message with no date is skipped, recorded as `no_timestamp`: dated as
   zero it would sit at 2001-01-01, years before anything real.
 """
@@ -221,16 +222,13 @@ class IMessageSource:
     @staticmethod
     def _room(roomname: str, service: str | None, chats: dict[int, _Chat],
               by_identifier: dict[str, list[int]]) -> _Chat | None:
-        """The chat an unlinked group message's room name stands for, when exactly
-        one fits: the only chat with that identifier, or the only one with it on
-        the message's own transport. Otherwise unknown."""
-        candidates = [chats[i] for i in by_identifier.get(roomname, [])]
-        same_service = [c for c in candidates if c.service == service]
-        if len(same_service) == 1:
-            return same_service[0]
-        if len(candidates) == 1:
-            return candidates[0]
-        return None
+        """The chat an unlinked group message's room name stands for: the one
+        chat with that identifier on the message's own transport. None when the
+        message has no transport recorded, or no chat or several fit."""
+        if not service:
+            return None
+        fits = [chats[i] for i in by_identifier.get(roomname, []) if chats[i].service == service]
+        return fits[0] if len(fits) == 1 else None
 
     def _messages(self, chats, by_identifier, direct_by_handle, counts, skipped):
         for r in self.conn.execute(SOURCE_QUERY):

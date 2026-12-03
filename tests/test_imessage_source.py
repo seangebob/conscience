@@ -36,12 +36,29 @@ def test_two_rooms_on_one_transport_leave_the_room_unknown(db):
     assert (m.chat_source_id, m.chat_link, m.chat_kind) == (None, "unlinked", "group")
 
 
-def test_one_room_with_the_identifier_is_it_whatever_the_transport(db):
+def test_one_room_on_another_transport_is_not_the_room(db):
+    """An SMS cannot be in a room that is iMessage only: the room stays unknown."""
     db.chat(1, STYLE_GROUP, [1, 2], "only-room", service="iMessage")
     db.message(chat=None, date=ns(T), text="sent by SMS", handle=1,
                roomname="only-room", service="SMS")
+    db.message(chat=None, date=ns(T + 1), text="sent by iMessage", handle=1,
+               roomname="only-room", service="iMessage")
     _, by = read(db)
-    assert (by["sent by SMS"].chat_source_id, by["sent by SMS"].chat_link) == ("1", "inferred")
+    assert (by["sent by SMS"].chat_source_id, by["sent by SMS"].chat_link) == (None, "unlinked")
+    assert (by["sent by iMessage"].chat_source_id, by["sent by iMessage"].chat_link) == (
+        "1", "inferred")
+
+
+@pytest.mark.parametrize("room_services", [("iMessage",), (None, "iMessage"), (None,)])
+def test_a_message_with_no_transport_is_put_in_no_room(db, room_services):
+    """Without the message's transport nothing says which room it was in, even
+    where one room also has none."""
+    for i, service in enumerate(room_services, 1):
+        db.chat(i, STYLE_GROUP, [1, 2], "shared-identifier", service=service)
+    db.message(chat=None, date=ns(T), text="no transport", handle=1,
+               roomname="shared-identifier", service=None)
+    _, by = read(db)
+    assert by["no transport"].chat_source_id is None
 
 
 def test_the_transport_picks_between_rooms_sharing_an_identifier(db):
@@ -107,3 +124,4 @@ def test_both_encodings_still_give_the_same_instant(db):
     db.message(chat=1, date=ns(T), text="nanoseconds", handle=1)
     _, by = read(db)
     assert by["seconds"].ts_unix == by["nanoseconds"].ts_unix == T
+
