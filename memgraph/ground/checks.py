@@ -149,8 +149,8 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
     asked = judges.judge_all(conn, found, judge, progress=progress, prune=False) \
         if judge else None
     answers = asked["answers"] if asked else {}
-    labels_seen = gold.state(conn)       # what the fit below is to
-    rows_labelled = labelled(found, scores, answers, gold.matching(conn, found))
+    labels_used = gold.matching(conn, found)     # exactly what the fit below is to
+    rows_labelled = labelled(found, scores, answers, labels_used)
     fitted = calibrate.fit(rows_labelled) if len(rows_labelled) >= gold.MINIMUM else None
     if fitted:
         low = fitted.low
@@ -164,7 +164,7 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
             raise ClaimsChanged("the sentences changed while they were being checked (was"
                                 " `memgraph narrate` running?). The last check is kept:"
                                 " run `memgraph ground` again.")
-        if gold.state(conn) != labels_seen:
+        if gold.matching(conn, found) != labels_used:
             raise ClaimsChanged("your labels changed while the sentences were being checked"
                                 " (labelling in another terminal?). The last check is kept:"
                                 " run `memgraph ground` again.")
