@@ -162,7 +162,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
 14. Run the tests:
    ```sh
    uv run pytest -m quick    # 106 tests, about 7 seconds: every stage and every privacy guarantee
-   uv run pytest             # all 1,107, about 80 seconds: what CI runs on every push
+   uv run pytest             # all 1,126, about 80 seconds: what CI runs on every push
    ```
    The quick set needs neither model. Running fewer tests changes nothing about how memgraph runs; the full set is what catches a regression.
 
