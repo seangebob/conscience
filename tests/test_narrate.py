@@ -691,3 +691,34 @@ def test_the_setup_hint_starts_ollama_with_its_cloud_features_off():
     """With its defaults Ollama's server reaches ollama.com; the hint must not lead there."""
     assert "OLLAMA_NO_CLOUD=1 ollama serve" in llm.SETUP and llm.MODEL in llm.SETUP
     assert "brew services" not in llm.SETUP
+
+
+def test_only_a_narration_that_kept_nothing_is_asked_again(selected):
+    """One relationship narrated, the other's every attempt came back empty:
+    the next run asks the empty one again — at most ATTEMPTS times, each
+    recorded — and reuses the one that kept its sentences."""
+    rels = selected.execute("SELECT DISTINCT person_id, chat_kind FROM selections"
+                            " ORDER BY 1, 2").fetchall()
+    assert len(rels) == 2
+    first = narrate(selected, FakeLLM([CLEAN] + [""] * ATTEMPTS))
+    assert first["narrated"] == 2
+    empty = tuple(rels[1])
+    kept = lambda: selected.execute(  # noqa: E731
+        "SELECT accepted, attempts FROM narrations WHERE person_id = ? AND chat_kind = ?",
+        empty).fetchone()
+    assert tuple(kept()) == (0, ATTEMPTS)
+
+    still = FakeLLM([""] * (ATTEMPTS * 2))
+    second = narrate(selected, still)
+    assert (second["reused"], second["narrated"]) == (1, 1)
+    assert len(still.calls) == ATTEMPTS                  # the limit holds, per run
+    assert tuple(kept()) == (0, ATTEMPTS)
+    assert selected.execute("SELECT count(*) FROM narration_attempts WHERE person_id = ?"
+                            " AND chat_kind = ?", empty).fetchone()[0] == ATTEMPTS
+
+    third = FakeLLM()
+    narrate(selected, third)
+    assert len(third.calls) == 1 and kept()[0] > 0
+    fourth = FakeLLM()
+    narrate(selected, fourth)
+    assert fourth.calls == []                            # both kept sentences: both reused
