@@ -15,11 +15,16 @@ from memgraph.ground.evidence import claims as load_claims
 from memgraph.resolve.verify import Finding, _q
 
 
+def _claims(conn, found):
+    """The sentences run_checks loaded once for every check, or load them."""
+    return load_claims(conn) if found is None else found
+
+
 def _has(conn, name: str) -> bool:
     return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (name,)).fetchone())
 
 
-def check_verdicts_follow_from_their_inputs(conn) -> Finding:
+def check_verdicts_follow_from_their_inputs(conn, found=None) -> Finding:
     (low,) = conn.execute(
         "SELECT low FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
     wrong = sum(verdict(s, j, low) != (v, t) for s, j, t, v in conn.execute(
@@ -29,8 +34,8 @@ def check_verdicts_follow_from_their_inputs(conn) -> Finding:
                    "Re-run `uv run python -m memgraph ground`")
 
 
-def check_checks_are_of_the_sentence_as_it_reads(conn) -> Finding:
-    now = {(c.person_id, c.chat_kind, c.position): c.key for c in load_claims(conn)}
+def check_checks_are_of_the_sentence_as_it_reads(conn, found=None) -> Finding:
+    now = {(c.person_id, c.chat_kind, c.position): c.key for c in _claims(conn, found)}
     stale = sum(now.get((p, k, pos)) != key for p, k, pos, key in conn.execute(
         "SELECT person_id, chat_kind, position, claim_key FROM claim_checks"))
     return Finding("every check is of the sentence and sources as they now are", not stale,
@@ -38,7 +43,7 @@ def check_checks_are_of_the_sentence_as_it_reads(conn) -> Finding:
                    "Re-run `uv run python -m memgraph ground`")
 
 
-def check_the_run_adds_up(conn) -> Finding:
+def check_the_run_adds_up(conn, found=None) -> Finding:
     stored = _q(conn, "SELECT claims FROM ground_runs ORDER BY rowid DESC LIMIT 1")
     runs = _q(conn, "SELECT count(*) FROM ground_runs")
     rows = _q(conn, "SELECT count(*) FROM claim_checks")
@@ -51,7 +56,7 @@ def check_the_run_adds_up(conn) -> Finding:
                    "Re-run `uv run python -m memgraph ground`")
 
 
-def check_judge_answers_are_the_judges(conn) -> Finding:
+def check_judge_answers_are_the_judges(conn, found=None) -> Finding:
     """Each stored answer is the one the run's judge gave this sentence — or, if
     the run asked no judge, there is none."""
     model, version = conn.execute(
@@ -65,14 +70,14 @@ def check_judge_answers_are_the_judges(conn) -> Finding:
             "SELECT claim_key, evidence_hash, answer FROM judgements WHERE model = ?"
             " AND version = ?", (model, version))} if _has(conn, "judgements") else {}
         wrong = sum(stored[where] != cached.get((c.key, judges.evidence_hash(c)))
-                    for c in load_claims(conn)
+                    for c in _claims(conn, found)
                     if (where := (c.person_id, c.chat_kind, c.position)) in stored)
     return Finding("every judge's answer is the one it gave", not wrong,
                    "all of them" if not wrong else f"{wrong:,} that are not",
                    "Re-run `uv run python -m memgraph ground`")
 
 
-def review_every_sentence_checked(conn) -> Finding:
+def review_every_sentence_checked(conn, found=None) -> Finding:
     unchecked = _q(conn, """SELECT count(*) FROM claims c WHERE NOT EXISTS (
         SELECT 1 FROM claim_checks k WHERE k.person_id = c.person_id
           AND k.chat_kind = c.chat_kind AND k.position = c.position)""")
@@ -82,7 +87,7 @@ def review_every_sentence_checked(conn) -> Finding:
                    advisory=True)
 
 
-def review_calibration_current(conn) -> Finding:
+def review_calibration_current(conn, found=None) -> Finding:
     """The fit is the one today's labels give. Labelling after `ground` is normal,
     so a mismatch is a nudge to re-run, not a fault."""
     from memgraph.ground import calibrate, gold
@@ -90,7 +95,7 @@ def review_calibration_current(conn) -> Finding:
 
     run = conn.execute("SELECT calibrated, low, agreement FROM ground_runs"
                        " ORDER BY rowid DESC LIMIT 1").fetchone()
-    found = load_claims(conn)
+    found = _claims(conn, found)
     stored = {(p, k, pos): (s, j) for p, k, pos, s, j in conn.execute(
         "SELECT person_id, chat_kind, position, similarity, judge FROM claim_checks")}
     found = [c for c in found if (c.person_id, c.chat_kind, c.position) in stored]
@@ -108,10 +113,10 @@ def review_calibration_current(conn) -> Finding:
                    advisory=True)
 
 
-def review_enough_labels(conn) -> Finding:
+def review_enough_labels(conn, found=None) -> Finding:
     from memgraph.ground import gold
 
-    have = gold.counts(conn)["labelled"]
+    have = gold.counts(conn, _claims(conn, found))["labelled"]
     return Finding("enough of your labels to calibrate the verifier", have >= gold.MINIMUM,
                    f"{have:,} of the {gold.MINIMUM} needed",
                    "Label sentences yourself (shows text): `uv run python -m memgraph ground --label`",
@@ -132,4 +137,5 @@ def run_checks(conn: sqlite3.Connection) -> list[Finding]:
     if not _has(conn, "claim_checks"):
         return [Finding("sentences checked", False, "not yet",
                         "Run `uv run python -m memgraph ground`", advisory=True)]
-    return [check(conn) for check in INVARIANTS + REVIEWS]
+    found = load_claims(conn)                  # once, for every check below
+    return [check(conn, found) for check in INVARIANTS + REVIEWS]

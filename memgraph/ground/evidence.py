@@ -97,6 +97,9 @@ def claims(conn: sqlite3.Connection) -> list[Claim]:
             " FROM narration_messages nm JOIN messages m ON m.id = nm.message_id"
             " LEFT JOIN person_messages pm ON pm.message_id = m.id"):
         shown.setdefault((pid, kind, mid), tuple(rest))
+    # Narrations from before the shown lines were kept: each message's window
+    # start, all in one query rather than one per citation.
+    starts = _window_starts(conn) if any(r[2] is None for r in shown.values()) else {}
     out = []
     for person_id, kind, position, text, raw in rows:
         cited, sources, current = [], [], True
@@ -106,7 +109,7 @@ def claims(conn: sqlite3.Connection) -> list[Claim]:
             now = (_speaker(kind, person_id, mine, author, names), _clean(body or ""))
             if said is None:                      # narrated before the lines were kept
                 speaker, said = now
-                day = heading(_window_start(conn, person_id, kind, message_id) or ts)
+                day = heading(starts.get((person_id, kind, message_id)) or ts)
             current = current and (speaker, said) == now
             cited.append(Cited(number, speaker, said, day))
             sources.append((source, source_id))
@@ -115,15 +118,12 @@ def claims(conn: sqlite3.Connection) -> list[Claim]:
     return out
 
 
-def _window_start(conn: sqlite3.Connection, person_id: int, kind: str,
-                  message_id: int) -> int | None:
-    """For a narration from before the shown lines were kept: the prompt dated
-    each window by its first message, so find the selected window this message
-    was shown in. Should M5 have picked again since, the message's own day is
-    the nearest truth."""
-    window = conn.execute(
-        "SELECT w.first_ts FROM selections s JOIN window_messages wm"
-        " ON wm.window_id = s.window_id JOIN windows w ON w.id = s.window_id"
-        " WHERE s.person_id = ? AND s.chat_kind = ? AND wm.message_id = ?"
-        " ORDER BY w.first_ts LIMIT 1", (person_id, kind, message_id)).fetchone()
-    return window[0] if window else None
+def _window_starts(conn: sqlite3.Connection) -> dict[tuple, int]:
+    """For narrations from before the shown lines were kept: the prompt dated
+    each window by its first message, so each message takes the start of the
+    earliest selected window it was shown in. Should M5 have picked again
+    since, the message's own day is the nearest truth (the caller's fallback)."""
+    return {(p, k, m): ts for p, k, m, ts in conn.execute(
+        "SELECT s.person_id, s.chat_kind, wm.message_id, min(w.first_ts) FROM selections s"
+        " JOIN window_messages wm ON wm.window_id = s.window_id"
+        " JOIN windows w ON w.id = s.window_id GROUP BY 1, 2, 3")}
