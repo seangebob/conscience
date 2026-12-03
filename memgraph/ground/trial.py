@@ -19,7 +19,7 @@ import time
 from memgraph.ground import gold
 from memgraph.ground.calibrate import NEVER_BELOW, Labelled, balanced, wilson
 from memgraph.ground.evidence import claims as load_claims
-from memgraph.ground.judge import CURRENT, SYSTEM, USER, Question, judge_all
+from memgraph.ground.judge import CURRENT, SYSTEM, USER, Question, evidence_hash, judge_all
 
 # Same wording, but allowed to reason before answering. Reasoning spends tokens
 # first: 512 ran out before any answer in the narration probe, so it gets room.
@@ -51,21 +51,22 @@ VARIANTS = {
 
 
 def sample(conn, extra_shown: int | None = None) -> list:
-    """The labelled sentences to ask about, once per key. With `extra_shown`,
+    """The labelled sentences to ask about, once per showing. With `extra_shown`,
     every "not shown" one and that many "shown" ones, in the fixed labelling
     shuffle — for a slow variant, a smaller set that still holds every
     sentence the owner rejected."""
     everything = load_claims(conn)
     have = gold.matching(conn, everything)
     at = lambda c: (c.person_id, c.chat_kind, c.position)  # noqa: E731
-    found = list({c.key: c for c in reversed(gold.order(everything))
+    # Once per showing: the same words shown two ways are two answers.
+    found = list({(c.key, evidence_hash(c)): c for c in reversed(gold.order(everything))
                   if at(c) in have}.values())[::-1]
     if extra_shown is None:
         return found
     no = [c for c in found if have[at(c)] == "unsupported"]
     yes = [c for c in found if have[at(c)] == "supported"][:extra_shown]
-    keep = {c.key for c in no + yes}
-    return [c for c in found if c.key in keep]
+    keep = {at(c) for c in no + yes}
+    return [c for c in found if at(c) in keep]
 
 
 def score(conn, found: list, answers: dict) -> dict:
