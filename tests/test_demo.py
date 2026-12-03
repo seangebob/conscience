@@ -300,6 +300,16 @@ def test_require_model_needs_it_only_for_the_steps_that_use_it(tmp_path, monkeyp
     assert ran == ["ingest"]
 
 
+def test_build_only_never_asks_for_the_model(tmp_path, monkeypatch):
+    """--build-only runs no step, so --require-model has nothing to require."""
+    import io
+    monkeypatch.setattr(demo_script, "model_ready", lambda: False)
+    ran = fake_steps(monkeypatch)
+    assert demo_script.main(["--require-model", "--build-only", "--dir", str(tmp_path / "d")],
+                            out=io.StringIO()) == 0
+    assert ran == [] and (tmp_path / "d" / history.MARKER).exists()
+
+
 def test_no_open_hint_when_the_visual_was_not_asked_for(tmp_path, monkeypatch):
     import io
     fake_steps(monkeypatch)
