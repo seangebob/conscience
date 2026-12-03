@@ -31,7 +31,9 @@ if [[ -r "$MEMORY_DB" ]]; then
     2>/dev/null || echo 0)"
 fi
 if [[ "$resolved" == "4" ]]; then
-  attach="ATTACH '$MEMORY_DB' AS mem;"
+  # Inside the SQL string literal ATTACH needs, a ' in the path is doubled.
+  quote="'"
+  attach="ATTACH '${MEMORY_DB//$quote/$quote$quote}' AS mem;"
   names="SELECT h.raw, p.name FROM mem.handles h
          JOIN mem.handle_keys k ON k.handle_id = h.id
          JOIN mem.person_handles ph ON ph.key = k.key

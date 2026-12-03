@@ -120,6 +120,26 @@ def test_every_database_it_opens_is_opened_read_only():
     assert len(calls) == 3 and all(" -readonly " in f" {c} " for c in calls)
 
 
+def test_a_folder_name_cannot_reach_the_sql(data):
+    """Whatever the folder is called, it stays a path: a name that would close
+    the SQL string and attach something else does neither."""
+    import hashlib
+
+    named(data)
+    plain = rows(run(data, "--no-snapshot").stdout)
+    folder = data.rename(data.with_name("x' AS mem; ATTACH 'evil.db"))
+    before = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+              for p in (folder / "memory.db", folder / "snapshots" / "chat.db")}
+    r = run(folder, "--no-snapshot")
+    assert r.returncode == 0, r.stderr
+    assert "Ada Lovelace" in r.stdout and rows(r.stdout) == plain
+    # An attach that broke out would make evil.db where sqlite3 ran, or beside the data.
+    assert not (Path.cwd() / "evil.db").exists() and not list(folder.parent.rglob("evil.db"))
+    after = {p.name: hashlib.sha256(p.read_bytes()).hexdigest()
+             for p in (folder / "memory.db", folder / "snapshots" / "chat.db")}
+    assert after == before                                  # nothing written to either
+
+
 def test_a_partly_built_memory_db_falls_back_to_handles(data):
     """Tables from `ingest` but not all of `resolve`'s: handles stand in."""
     plain = rows(run(data, "--no-snapshot").stdout)          # no memory.db at all
