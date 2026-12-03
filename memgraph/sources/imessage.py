@@ -13,6 +13,8 @@ Everything Apple-specific lives here (see "Real-data profile" in milestone.md):
 - One chat_identifier can name several chats (the same group over iMessage and
   SMS). An unlinked message's room is the one with its identifier and its
   transport; if that leaves more than one, the room stays unknown.
+- A message with no date is skipped, recorded as `no_timestamp`: dated as
+  zero it would sit at 2001-01-01, years before anything real.
 """
 
 import sqlite3
@@ -243,6 +245,10 @@ class IMessageSource:
                 skipped.append((source_id, "unknown_sender"))
                 counts["skipped_unknown_sender"] += 1
                 continue
+            if not date:                 # no date: kept out of the timeline, and recorded
+                skipped.append((source_id, "no_timestamp"))
+                counts["skipped_no_timestamp"] += 1
+                continue
 
             misses: list[str] = []
             if chat_links > 1:
@@ -285,7 +291,7 @@ class IMessageSource:
 
             yield MessageRecord(
                 source_id=source_id,
-                ts_unix=apple_time_to_unix(date or 0),
+                ts_unix=apple_time_to_unix(date),
                 is_from_me=is_from_me,
                 chat_kind=kind,
                 chat_link=link,

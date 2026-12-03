@@ -69,3 +69,24 @@ def test_links_are_counted_once_per_message(db):
     assert by["not linked"].chat_link == "inferred"           # its sender's only direct chat
     assert "multi_chat" in by["linked twice"].misses
     assert by["linked twice"].chat_source_id == "2"           # re-resolved from its room
+
+
+# --- dates ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("missing", [None, 0])
+def test_a_message_with_no_date_is_skipped_and_recorded(db, missing):
+    db.chat(1, STYLE_DIRECT, [1], identifier="+16135550123")
+    undated = db.message(chat=1, date=missing, text="when?", handle=1)
+    db.message(chat=1, date=ns(T), text="dated", handle=1)
+    data, by = read(db)
+    assert set(by) == {"dated"}
+    assert (str(undated), "no_timestamp") in data.skipped
+    assert data.counts["skipped_no_timestamp"] == 1
+
+
+def test_both_encodings_still_give_the_same_instant(db):
+    db.chat(1, STYLE_DIRECT, [1], identifier="+16135550123")
+    db.message(chat=1, date=T - APPLE_EPOCH, text="seconds", handle=1)
+    db.message(chat=1, date=ns(T), text="nanoseconds", handle=1)
+    _, by = read(db)
+    assert by["seconds"].ts_unix == by["nanoseconds"].ts_unix == T
