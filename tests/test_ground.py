@@ -1892,11 +1892,14 @@ def test_the_command_reads_the_sentences_three_times_and_no_citation_alone(
 
 # --- one key, two evidences --------------------------------------------------------------
 
-def _twins(conn):
+def _twins(conn, differ=True):
     """A second narration from the same picks, for another person's group chat:
     the scripted model writes the same sentences citing the same messages, so
     each shares its key with the first, but a group chat names the speakers
-    differently. Returns (first, second) for one such key."""
+    differently. Returns (first, second) for one such key. With everyone
+    named (differ=False), both show the same evidence."""
+    if not differ:
+        conn.execute("UPDATE persons SET name = 'Person ' || id")
     from collections import defaultdict
 
     (pid,) = conn.execute("SELECT person_id FROM narrations WHERE chat_kind = 'group'"
@@ -1913,8 +1916,8 @@ def _twins(conn):
     for c in claims(conn):
         by[c.key].append(c)
     pairs = [v for v in by.values() if len(v) == 2
-             and judges.evidence_hash(v[0]) != judges.evidence_hash(v[1])]
-    assert pairs, "the fixture should give one key two evidences"
+             and (judges.evidence_hash(v[0]) != judges.evidence_hash(v[1])) == differ]
+    assert pairs, "the fixture should give one key two showings, or one shown twice"
     return tuple(pairs[0])
 
 
@@ -2039,3 +2042,21 @@ def test_both_showings_of_one_sentence_are_asked_and_kept_apart(narrated):
     assert gold.pending(narrated) == []
     _, out = label(narrated, [])
     assert "Every one of the" in out
+
+
+def test_both_showings_count_in_calibration_and_trials(narrated):
+    """Each showing is its own answer: calibration and the judge trials keep
+    both (the owner's only "not shown", here), and both fall on the same side
+    of the calibration split, which goes by the words and sources."""
+    first, second = _twins(narrated)
+    label(narrated, ["y"] * len(gold.pending(narrated)))
+    _give_on(narrated, second, "unsupported")
+    found = claims(narrated)
+    rows = checks.labelled(found, [0.5] * len(found), {}, gold.matching(narrated, found))
+    units = {(c.key, judges.evidence_hash(c)) for c in found}
+    assert len(rows) == len(units)
+    assert sorted(r.label for r in rows if r.key == first.key) == ["supported", "unsupported"]
+    sample = trial.sample(narrated)
+    assert {(c.key, judges.evidence_hash(c)) for c in sample} == units
+    assert "unsupported" in {gold.matching(narrated)[(c.person_id, c.chat_kind, c.position)]
+                             for c in sample}

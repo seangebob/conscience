@@ -114,15 +114,18 @@ def verifier_passes(conn: sqlite3.Connection) -> bool | None:
 
 
 def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict):
-    """The current sentences the owner labelled, once per key, with what the
-    verifier read of the one the label answers for. `have` is gold.matching()."""
+    """The current sentences the owner labelled, once per showing (the words and
+    sources, with their messages shown one way: each its own answer), with what
+    the verifier read of it. `have` is gold.matching(). The split goes by the
+    words and sources alone, so every showing of a sentence falls on one side."""
     from memgraph.ground.calibrate import Labelled
 
     rows = {}
     for claim, score in zip(found, scores):
         at = (claim.person_id, claim.chat_kind, claim.position)
-        if at in have and claim.key not in rows:
-            rows[claim.key] = Labelled(claim.key, round(score, 6), answers.get(at), have[at])
+        unit = (claim.key, judges.evidence_hash(claim))
+        if at in have and unit not in rows:
+            rows[unit] = Labelled(claim.key, round(score, 6), answers.get(at), have[at])
     return list(rows.values())
 
 
