@@ -44,6 +44,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from ipaddress import IPv6Address
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -199,15 +200,32 @@ def parse_lsof(lines: list[str]) -> set[tuple[int, str, str]]:
 
 
 def held_outside(held: set[tuple[int, str, str]]) -> list[str]:
-    """lsof's 'local->remote' entries whose remote is another machine."""
+    """lsof's 'local->remote' entries whose remote is another machine.
+
+    lsof does not say which interface a connection uses, and it drops the
+    %lo0 zone from a link-local address (it prints fe80::1, or fe80:1::1 with
+    the interface's index inside), so link-local alone cannot tell lo0 from
+    the network. A link-local connection to its own address can: lo0's only
+    link-local address is fe80::1, so a loopback one runs from it to it, while
+    a peer on the network has an address of its own.
+    """
     away = []
     for pid, name, connection in sorted(held):
         if "->" not in connection:
             continue
-        host, _ = split_endpoint(connection.split("->", 1)[1], "tcp4")
-        if not is_local(host):
+        mine, theirs = (split_endpoint(end, "tcp4")[0] for end in connection.split("->", 1))
+        if not is_local(theirs) and not _to_itself(mine, theirs):
             away.append(f"{name}.{pid} {connection}")
     return away
+
+
+def _to_itself(mine: str, theirs: str) -> bool:
+    """Both ends are the same IPv6 link-local address: this Mac talking to itself."""
+    try:
+        mine, theirs = (IPv6Address(h.partition("%")[0]) for h in (mine, theirs))
+    except ValueError:
+        return False
+    return mine == theirs and theirs.is_link_local
 
 
 def _follow(watch: Watch, done: threading.Event, every: float = 0.05) -> None:
