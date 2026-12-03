@@ -1672,3 +1672,25 @@ def test_one_check_reads_the_sentences_twice_and_no_citation_alone(narrated):
     narrated.set_trace_callback(None)
     assert sum("FROM claims" in s and "cited_message_ids" in s for s in statements) == 2
     assert not any("nm.message_id = " in s for s in statements)
+
+
+def test_an_older_run_that_gives_way_leaves_a_newer_result_whole(narrated):
+    """An older run waits on the judge while the sentences change and a newer
+    run checks them and finishes. The older one must not keep its verdicts —
+    nor prune the newer run's answers from the cache on its way out."""
+    from memgraph.ground import ClaimsChanged
+
+    class Older(FakeJudge):
+        newer_done = False
+
+        def generate(self, system, user, **kw):
+            if not Older.newer_done:
+                Older.newer_done = True
+                narrated.execute("UPDATE claims SET text = 'You and them said something else.'"
+                                 " WHERE position = 0")
+                ground(narrated, FakeEmbedder(), FakeJudge())       # the newer run
+            return super().generate(system, user, **kw)
+
+    with pytest.raises(ClaimsChanged):
+        ground(narrated, FakeEmbedder(), Older())
+    assert failed(narrated) == set()                      # the newer result stands, whole
