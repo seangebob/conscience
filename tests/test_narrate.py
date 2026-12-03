@@ -722,3 +722,31 @@ def test_only_a_narration_that_kept_nothing_is_asked_again(selected):
     fourth = FakeLLM()
     narrate(selected, fourth)
     assert fourth.calls == []                            # both kept sentences: both reused
+
+
+def test_a_slower_empty_retry_keeps_what_a_faster_run_saved(selected):
+    """Two runs retry the same empty narration. The faster one saves its
+    sentences while the slower one is still asking; the slower one, empty
+    again, must not overwrite them."""
+    from memgraph.db import open_memory
+
+    narrate(selected, FakeLLM([CLEAN] + [""] * ATTEMPTS))
+    empty = tuple(selected.execute("SELECT DISTINCT person_id, chat_kind FROM selections"
+                                   " ORDER BY 1, 2").fetchall()[1])
+    path = selected.execute("PRAGMA database_list").fetchone()[2]
+
+    class Slower(FakeLLM):
+        def generate(self, system, user, *, seed):
+            if not self.calls:                           # meanwhile, a faster run finishes
+                other = open_memory(path)
+                narrate(other, FakeLLM())
+                other.close()
+            return super().generate(system, user, seed=seed)
+
+    saved = lambda: [tuple(r) for r in selected.execute(  # noqa: E731
+        "SELECT position, text FROM claims WHERE person_id = ? AND chat_kind = ?"
+        " ORDER BY position", empty)]
+    slow = Slower([""] * ATTEMPTS)
+    narrate(selected, slow)
+    assert len(slow.calls) == ATTEMPTS
+    assert saved(), "the faster run's sentences were overwritten by an empty retry"

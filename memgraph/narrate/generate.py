@@ -260,16 +260,33 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
         narration = ask(llm, p)
         conn.execute("BEGIN IMMEDIATE")
         try:
-            _store(conn, narration, llm.model_id)
+            # Asking takes minutes. Should another run have saved a narration
+            # of this same prompt and model meanwhile, one that kept sentences
+            # stands: this one, perhaps empty, must not overwrite it.
+            theirs = _usable_narration(conn, p, llm.model_id)
+            if not theirs:
+                _store(conn, narration, llm.model_id)
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")
             raise
+        if theirs:
+            counts["reused"] += 1
+            continue
         counts["narrated"] += 1
         counts["attempts"] += len(narration.attempts)
         counts["retried"] += len(narration.attempts) > 1
         counts["seconds"] += sum(a.reply.seconds for a in narration.attempts)
     return report(conn, counts, len(selected))
+
+
+def _usable_narration(conn: sqlite3.Connection, prompt: prompts.Prompt, model: str) -> bool:
+    """A stored narration of exactly this prompt, by this model, worth reusing."""
+    stored = conn.execute(
+        "SELECT prompt_digest, model FROM narrations WHERE person_id = ? AND chat_kind = ?",
+        (prompt.person_id, prompt.chat_kind)).fetchone()
+    return bool(stored and tuple(stored) == (prompt.digest, model)
+                and _cached_claims_valid(conn, prompt))
 
 
 def _cached_claims_valid(conn: sqlite3.Connection, prompt: prompts.Prompt) -> bool:
