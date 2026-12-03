@@ -184,3 +184,18 @@ def test_link_local_over_loopback_is_still_this_mac():
                              row("tcp6 fe80::1%lo0.50000<->fe80::1%lo0.11434", "lo0")))
     assert len(found) == 1 and not netlog.outside(found[0])
     assert not netlog.held_outside({(100, "Python", "[fe80::1%lo0]:50000->[fe80::1%lo0]:11434")})
+
+
+@pytest.mark.parametrize("connection, away", [
+    # lsof drops the %lo0 zone: a loopback link-local connection runs from
+    # lo0's own address to itself, spelled bare or with the interface index
+    # embedded (fe80:1::, as this Mac's lsof writes it)
+    ("[fe80::1]:50000->[fe80::1]:11434", False),
+    ("[fe80:1::1]:50050->[fe80:1::1]:50049", False),
+    # a peer on the network has an address of its own, also without a zone
+    ("[fe80::abcd]:50000->[fe80::1]:443", True),
+    ("[fe80:4::abcd]:50000->[fe80:4::1]:443", True),
+    ("[fe80::1]:50000->[fe80::2]:443", True),
+])
+def test_a_scope_less_link_local_connection_is_judged_by_its_own_address(connection, away):
+    assert bool(netlog.held_outside({(100, "Python", connection)})) is away
