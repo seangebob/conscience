@@ -45,9 +45,10 @@ fi
 # Older rows count seconds since 2001, newer ones nanoseconds: convert before
 # sorting too, or a seconds row sorts first whatever its time.
 secs="(CASE WHEN m.date > 100000000000 THEN m.date / 1000000000 ELSE m.date END)"
-sqlite3 -readonly -header -column "$CHAT_DB" "
-$attach
-WITH names AS ($names)
+list() {   # $1: the ATTACH statement, or nothing; $2: the query naming senders
+  sqlite3 -readonly -header -column "$CHAT_DB" "
+$1
+WITH names AS ($2)
 SELECT datetime($secs + 978307200, 'unixepoch', 'localtime') AS at,
        coalesce((SELECT name FROM names WHERE raw = h.id LIMIT 1), h.id, '?') AS sender,
        coalesce(c.display_name, CASE WHEN m.cache_roomnames IS NULL THEN 'direct' ELSE 'group' END)
@@ -61,6 +62,14 @@ WHERE m.is_from_me = 0 AND m.is_read = 0
   AND m.associated_message_type = 0 AND m.item_type = 0
 GROUP BY m.ROWID
 ORDER BY $secs, m.ROWID;"
+}
+# `ingest` can finish between the check above and this query, taking the
+# tables the names come from with it: then the list is shown by handle.
+# Captured first, so a failed try prints nothing.
+if ! out="$(list "$attach" "$names" 2>/dev/null)"; then
+  out="$(list "" "SELECT NULL AS raw, NULL AS name WHERE 0")"
+fi
+printf '%s\n' "$out"
 
 count="$(sqlite3 -readonly "$CHAT_DB" "SELECT count(*) FROM message WHERE is_from_me = 0
   AND is_read = 0 AND associated_message_type = 0 AND item_type = 0;")"

@@ -150,3 +150,31 @@ def test_a_partly_built_memory_db_falls_back_to_handles(data):
     r = run(data, "--no-snapshot")
     assert r.returncode == 0, r.stderr
     assert ADA in r.stdout and rows(r.stdout) == plain
+
+
+def test_tables_gone_between_the_check_and_the_list_fall_back_to_handles(data, tmp_path):
+    """`ingest` can finish between the check that memory.db is resolved and the
+    query that uses it, removing the tables the names come from: the list is
+    still shown, by handle."""
+    import shutil
+
+    named(data)
+    plain = rows(run(data, "--no-snapshot").stdout)
+    real = shutil.which("sqlite3")
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    calls = tmp_path / "calls"
+    (bin_ / "sqlite3").write_text(f"""#!/bin/sh
+n=$(($(cat "{calls}" 2>/dev/null || echo 0) + 1)); echo $n > "{calls}"
+if [ "$n" = 2 ]; then    # just after the check: ingest rebuilds memory.db
+  "{real}" "{data / 'memory.db'}" "DROP TABLE person_handles; DROP TABLE persons;"
+fi
+exec "{real}" "$@"
+""")
+    (bin_ / "sqlite3").chmod(0o700)
+    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(data), "PATH": f"{bin_}:{os.environ['PATH']}"}
+    r = subprocess.run(["bash", str(SCRIPT), "--no-snapshot"], env=env, capture_output=True,
+                       text=True)
+    assert r.returncode == 0, r.stderr
+    assert ADA in r.stdout and "Ada Lovelace" not in r.stdout
+    assert len(rows(r.stdout)) == len(plain)
