@@ -71,6 +71,23 @@ def test_links_are_counted_once_per_message(db):
     assert by["linked twice"].chat_source_id == "2"           # re-resolved from its room
 
 
+def test_the_source_query_has_no_lookup_per_message(db):
+    plan = " ".join(r[-1] for r in db.conn.execute(f"EXPLAIN QUERY PLAN {SOURCE_QUERY}"))
+    assert "CORRELATED" not in plan
+
+
+def test_an_index_on_the_join_table_changes_nothing_read(db):
+    db.chat(1, STYLE_DIRECT, [1], identifier="+16135550123")
+    db.chat(2, STYLE_GROUP, [1, 2], "room")
+    for i in range(60):
+        db.message(chat=[1, 2, None][i % 3], date=ns(T + i), text=f"m{i}", handle=1 + i % 2,
+                   roomname="room" if i % 3 == 1 else None,
+                   extra_chats=(2,) if i % 7 == 0 and i % 3 == 0 else ())
+    without = read(db)[0].messages
+    db.conn.execute("CREATE INDEX cmj_message ON chat_message_join (message_id)")
+    assert read(db)[0].messages == without
+
+
 # --- dates ---------------------------------------------------------------------------------
 
 @pytest.mark.parametrize("missing", [None, 0])
