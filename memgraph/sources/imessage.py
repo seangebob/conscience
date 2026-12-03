@@ -15,8 +15,9 @@ Everything Apple-specific lives here (see "Real-data profile" in docs/milestone.
   message's own transport. A message on another transport, or with none
   recorded, is not put in a room it cannot be shown to have been in: its room
   stays unknown.
-- A message with no date is skipped, recorded as `no_timestamp`: dated as
-  zero it would sit at 2001-01-01, years before anything real.
+- A message with no date (NULL) is skipped, recorded as `no_timestamp`: read
+  as zero it would sit at 2001-01-01, years before anything real. A date of 0
+  is Apple's epoch itself and read as such.
 """
 
 import sqlite3
@@ -249,7 +250,7 @@ class IMessageSource:
                 skipped.append((source_id, "unknown_sender"))
                 counts["skipped_unknown_sender"] += 1
                 continue
-            if not date:                 # no date: kept out of the timeline, and recorded
+            if date is None:             # no date: kept out of the timeline, and recorded
                 skipped.append((source_id, "no_timestamp"))
                 counts["skipped_no_timestamp"] += 1
                 continue

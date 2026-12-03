@@ -107,10 +107,9 @@ def test_an_index_on_the_join_table_changes_nothing_read(db):
 
 # --- dates ---------------------------------------------------------------------------------
 
-@pytest.mark.parametrize("missing", [None, 0])
-def test_a_message_with_no_date_is_skipped_and_recorded(db, missing):
+def test_a_message_with_no_date_is_skipped_and_recorded(db):
     db.chat(1, STYLE_DIRECT, [1], identifier="+16135550123")
-    undated = db.message(chat=1, date=missing, text="when?", handle=1)
+    undated = db.message(chat=1, date=None, text="when?", handle=1)
     db.message(chat=1, date=ns(T), text="dated", handle=1)
     data, by = read(db)
     assert set(by) == {"dated"}
@@ -125,3 +124,11 @@ def test_both_encodings_still_give_the_same_instant(db):
     _, by = read(db)
     assert by["seconds"].ts_unix == by["nanoseconds"].ts_unix == T
 
+
+def test_a_date_of_zero_is_a_date(db):
+    """0 is Apple's epoch itself, a value like any other (as apple_time_to_unix
+    reads it): only a missing date is no date."""
+    db.chat(1, STYLE_DIRECT, [1], identifier="+16135550123")
+    db.message(chat=1, date=0, text="at the epoch", handle=1)
+    data, by = read(db)
+    assert by["at the epoch"].ts_unix == APPLE_EPOCH and not data.skipped
