@@ -85,8 +85,19 @@ if [[ $result -ne 0 ]]; then
 fi
 
 step "The page"
-[[ -z "${MEMGRAPH_NO_OPEN:-}" ]] && open "$DEMO/visual/index.html"
-echo "Opened $DEMO/visual/index.html"
+page="$DEMO/visual/index.html"
+echo "Written: $page"
+if [[ -n "${MEMGRAPH_NO_OPEN:-}" ]]; then
+  echo "Not opening it (MEMGRAPH_NO_OPEN is set)."
+else
+  open "$page"
+  opener=$?
+  if [[ $opener -eq 0 ]]; then
+    echo "Opened it in your browser."
+  else
+    echo "Could not open it (open exited $opener): open the file above yourself."
+  fi
+fi
 echo "Drag the timeline: Theo fades after he moves away; Sam goes quiet for a year and comes back."
 echo "Click Maya, then a citation, to open the message behind a sentence."
 exit $result
