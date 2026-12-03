@@ -231,10 +231,20 @@ def ingest_snapshot(doctor_module, tmp_path, *, sha="abc123"):
     conn.close()
 
 
-def write_manifest(doctor_module, sha):
+def sha_of(content: str) -> str:
+    import hashlib
+    return hashlib.sha256(content.encode()).hexdigest()
+
+
+def write_manifest(doctor_module, content):
+    """A snapshot whose bytes are `content`, and its manifest recording their
+    sha256 (which doctor now checks against the file). Returns that sha256."""
     doctor_module.SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
+    doctor_module.CHAT_DB.write_text(content)
+    sha = sha_of(content)
     (doctor_module.SNAPSHOT_DIR / "manifest.json").write_text(json.dumps(
         {"created_at": "2026-09-20T00:00:00Z", "chat_db": {"sha256": sha, "message_rows": 1}}))
+    return sha
 
 
 def test_memory_db_missing_is_advisory(doctor):
@@ -243,23 +253,24 @@ def test_memory_db_missing_is_advisory(doctor):
 
 
 def test_memory_db_matching_the_snapshot_passes(doctor, tmp_path):
-    write_manifest(doctor, "sha-one")
-    ingest_snapshot(doctor, tmp_path, sha="sha-one")
+    sha = write_manifest(doctor, "snapshot one")
+    ingest_snapshot(doctor, tmp_path, sha=sha)
     assert doctor.check_memory_db_current().ok
 
 
 def test_memory_db_built_from_an_older_snapshot_fails(doctor, tmp_path):
     """The silent case: tables exist, queries work, answers are out of date."""
-    ingest_snapshot(doctor, tmp_path, sha="old-sha")
-    write_manifest(doctor, "new-sha")
+    old = sha_of("the old snapshot")
+    ingest_snapshot(doctor, tmp_path, sha=old)
+    new = write_manifest(doctor, "the new snapshot")
     check = doctor.check_memory_db_current()
     assert not check.ok and not check.advisory, "a stale memory.db must fail, not just warn"
-    assert "old-sha"[:12] in check.detail and "new-sha"[:12] in check.detail
+    assert old[:12] in check.detail and new[:12] in check.detail
     assert "ingest" in check.fix
 
 
 def test_memory_db_without_an_ingest_record_is_advisory(doctor, tmp_path):
-    write_manifest(doctor, "sha-one")
+    write_manifest(doctor, "snapshot one")
     doctor.MEMORY_DB.parent.mkdir(parents=True, exist_ok=True)
     sqlite3.connect(doctor.MEMORY_DB).execute("CREATE TABLE unrelated (x)").connection.close()
     check = doctor.check_memory_db_current()
@@ -267,8 +278,8 @@ def test_memory_db_without_an_ingest_record_is_advisory(doctor, tmp_path):
 
 
 def test_stale_memory_db_fails_the_whole_doctor_run(doctor, tmp_path, capsys):
-    ingest_snapshot(doctor, tmp_path, sha="old-sha")
-    write_manifest(doctor, "new-sha")
+    ingest_snapshot(doctor, tmp_path, sha=sha_of("the old snapshot"))
+    write_manifest(doctor, "the new snapshot")
     checks = [c for c in doctor.run_checks() if c.name == "memory.db matches the snapshot"]
     assert len(checks) == 1
     assert doctor.report(checks) is False

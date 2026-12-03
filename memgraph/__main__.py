@@ -125,14 +125,34 @@ def missing_step(error: str) -> str | None:
 
 
 def cmd_ingest() -> int:
-    from memgraph.db import CHAT_DB, MEMORY_DB, SNAPSHOT_DIR, open_memory, open_snapshot
+    from memgraph.db import (CHAT_DB, MEMORY_DB, SNAPSHOT_DIR, file_sha256, open_memory,
+                             open_snapshot)
     from memgraph.ingest.pipeline import format_report, ingest
     from memgraph.sources.imessage import IMessageSource
 
+    # What is recorded is the hash of the bytes read, not the manifest's word
+    # for them: a snapshot edited or replaced after it was taken no longer
+    # matches its manifest, and is refused before anything is read.
     manifest = SNAPSHOT_DIR / "manifest.json"
-    sha = json.loads(manifest.read_text())["chat_db"]["sha256"] if manifest.exists() else None
-    source = IMessageSource(open_snapshot(CHAT_DB))
-    report = ingest(source, open_memory(MEMORY_DB), snapshot_sha256=sha)
+    expected = json.loads(manifest.read_text())["chat_db"]["sha256"] if manifest.exists() else None
+    if not CHAT_DB.exists():
+        open_snapshot(CHAT_DB)                    # says how to take one
+    before = file_sha256(CHAT_DB)                 # hashed before it is opened: see below
+    if expected is not None and before != expected:
+        print(f"memgraph: the snapshot on disk ({before[:12]}) is not the one its manifest"
+              f" describes ({expected[:12]}): it was changed after it was taken. Take a"
+              " fresh one with ./scripts/snapshot.sh, then ingest.", file=sys.stderr)
+        return 1
+    mem = open_memory(MEMORY_DB)
+    report = ingest(IMessageSource(open_snapshot(CHAT_DB)), mem, snapshot_sha256=before)
+    if file_sha256(CHAT_DB) != before:
+        # Replaced or written while being read: nothing vouches for what was read.
+        mem.execute("UPDATE ingest_runs SET snapshot_sha256 = NULL"
+                    " WHERE rowid = (SELECT max(rowid) FROM ingest_runs)")
+        mem.commit()
+        print("memgraph: the snapshot changed while it was being read, so this ingest is not"
+              " recorded as being of any snapshot. Run `memgraph ingest` again.", file=sys.stderr)
+        return 1
     print(format_report(report))
     print(f"\nwrote {MEMORY_DB}")
     coverage = report.get("text_coverage")
