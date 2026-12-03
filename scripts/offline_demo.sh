@@ -14,7 +14,10 @@
 # It shows the Mac is offline, and stops if it is not, so a recording of it
 # cannot be a recording of an online run. Then it runs every step on the
 # made-up demo history, local model included, under scripts/netlog.py (the
-# operating system's own log of every connection), and opens the page.
+# operating system's own log of every connection), and opens the page. The
+# pinned model is required, not just a server that answers: without it the
+# run fails rather than skipping narrate and ground, and a failed run opens
+# no page.
 # Everything on screen is about people who do not exist.
 #
 #   --anyway   run while online (for trying it out; the recording must not use this)
@@ -73,8 +76,13 @@ step "Every step, on the made-up history, watched by the operating system"
 # --offline: otherwise uv re-checks the spaCy model's download with GitHub first.
 export UV_OFFLINE=1
 uv run --offline python scripts/netlog.py -- \
-  .venv/bin/python scripts/demo.py --dir "$DEMO"
+  .venv/bin/python scripts/demo.py --require-model --dir "$DEMO"
 result=$?
+if [[ $result -ne 0 ]]; then
+  echo
+  echo "The run failed (exit $result): this is not a recording of a complete offline run."
+  exit $result
+fi
 
 step "The page"
 [[ -z "${MEMGRAPH_NO_OPEN:-}" ]] && open "$DEMO/visual/index.html"
