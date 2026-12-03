@@ -1943,3 +1943,51 @@ def test_labels_changed_after_the_fit_keep_the_last_calibration(many, monkeypatc
         ground(many, FakeEmbedder(), FakeJudge())
     assert many.execute("SELECT count(*) FROM sqlite_master WHERE name = 'ground_runs'"
                         ).fetchone()[0] == before
+
+
+def test_a_label_restored_then_removed_around_the_fit_keeps_the_last_calibration(many, monkeypatch):
+    """One label is gone when ground starts, comes back just before the fit
+    reads the labels, and is gone again before the result is kept: the tables
+    look as they did at the start, but the fit used a label that is gone."""
+    import sqlite3
+
+    from memgraph.ground import ClaimsChanged
+
+    path = many.execute("PRAGMA database_list").fetchone()[2]
+    (key, answer, at) = many.execute("SELECT * FROM gold_labels LIMIT 1").fetchone()
+    (hash_,) = many.execute("SELECT evidence_hash FROM gold_evidence WHERE claim_key = ?",
+                            (key,)).fetchone()
+
+    def other(*statements):
+        conn = sqlite3.connect(path)
+        for sql, args in statements:
+            conn.execute(sql, args)
+        conn.commit()
+        conn.close()
+
+    def gone():
+        other(("DELETE FROM gold_labels WHERE claim_key = ?", (key,)),
+              ("DELETE FROM gold_evidence WHERE claim_key = ?", (key,)))
+
+    def back():
+        other(("INSERT INTO gold_labels VALUES (?, ?, ?)", (key, answer, at)),
+              ("INSERT INTO gold_evidence (claim_key, evidence_hash, recorded_at)"
+               " VALUES (?, ?, 't')", (key, hash_)))
+    gone()
+    many.commit()
+    real_matching, real_fit, calls = gold.matching, calibrate.fit, []
+
+    def matching(conn, found=None):
+        if not calls:
+            calls.append(1)
+            back()                                       # just before the fit reads them
+        return real_matching(conn, found)
+
+    def fit(rows, *a, **kw):
+        fitted = real_fit(rows, *a, **kw)
+        gone()                                           # and gone before the result is kept
+        return fitted
+    monkeypatch.setattr(gold, "matching", matching)
+    monkeypatch.setattr(calibrate, "fit", fit)
+    with pytest.raises(ClaimsChanged):
+        ground(many, FakeEmbedder(), FakeJudge())
