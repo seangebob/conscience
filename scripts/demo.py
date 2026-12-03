@@ -17,7 +17,7 @@ are skipped and said to be, and every step before them still runs. With
 model must be ready before anything runs: a server that answers is not enough,
 and a run that would skip them fails instead. `ground` is told so too, so a
 model gone by the time it starts fails it rather than leaving it to check by
-similarity alone.
+similarity alone. --build-only runs no step, so it needs no model.
 """
 
 import argparse
@@ -77,7 +77,7 @@ def main(argv=None, out=None) -> int:
         print(f"demo: {error}", file=sys.stderr)
         return 2
     ready = None
-    if args.require_model and NEEDS_MODEL & set(args.steps):
+    if args.require_model and not args.build_only and NEEDS_MODEL & set(args.steps):
         ready = model_ready()
         if not ready:
             print("demo: narrate and ground need the pinned local model, and it is not ready"
