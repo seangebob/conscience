@@ -56,7 +56,13 @@ fi
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR"
 STAGE="$(mktemp -d "$DATA_DIR/.snapshot.XXXXXX")"
-trap 'chmod -R u+w "$STAGE" 2>/dev/null; rm -rf "$STAGE"' EXIT
+# On any exit: a last snapshot moved aside but not replaced (the run stopped
+# between the two moves below) goes back first; then the stage goes.
+cleanup() {
+  if [[ -d "$STAGE/old" && ! -e "$DEST" ]]; then mv "$STAGE/old" "$DEST"; fi
+  chmod -R u+w "$STAGE" 2>/dev/null; rm -rf "$STAGE"
+}
+trap cleanup EXIT                 # bash runs it on a signal's exit too
 mkdir -p "$STAGE/out/contacts" "$STAGE/raw"
 
 # "mtime size" of a file and its -wal; changes if the app writes mid-copy.
@@ -149,9 +155,9 @@ chmod -R a-w "$STAGE/out"
 chmod u+w "$STAGE/out"  # directory stays writable so the next run can replace it
 
 # Swap in: the old snapshot is only discarded once the new one is in place,
-# and is put back if the swap fails.
+# and is put back if the swap fails, as it was: moving a directory needs no
+# write permission on what it holds, so its read-only files stay read-only.
 if [[ -d "$DEST" ]]; then
-  chmod -R u+w "$DEST"
   mv "$DEST" "$STAGE/old"
 fi
 if ! mv "$STAGE/out" "$DEST"; then
