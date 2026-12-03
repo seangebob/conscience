@@ -646,7 +646,8 @@ def test_labels_survive_every_rebuild_and_wait_for_their_sentence(narrated):
     label(narrated, ["y", "y", "n", "n"])
     narrate(narrated, type("Newer", (FakeLLM,), {"model_id": "fake-llm@newer"})(
         ["You and them made dinner plans. [1]"] * 8))
-    assert gold.counts(narrated) == {"labelled": 0, "supported": 0, "unsupported": 0, "waiting": 4}
+    assert gold.counts(narrated) == {"labelled": 0, "supported": 0, "unsupported": 0,
+                                   "review": 0, "waiting": 4}
     narrate(narrated, FakeLLM())                    # the same words from the same messages
     assert gold.counts(narrated)["labelled"] == 4
 
@@ -1532,3 +1533,86 @@ def test_the_answer_cache_key_does_not_depend_on_the_wording(narrated, monkeypat
     before = [judges.evidence_hash(c) for c in claims(narrated)]
     monkeypatch.setattr(judges, "CURRENT", judges.Question("judge-x", "other rules", "{messages} / {statement}"))
     assert [judges.evidence_hash(c) for c in claims(narrated)] == before
+
+
+# --- a label answers for the evidence it was given on -------------------------------------
+
+def _edit_and_narrate_again(conn):
+    """Edit the message behind number 1 and narrate again: the same sentences,
+    citing the same messages, now showing other text."""
+    before = {c.key: c.shown() for c in claims(conn)}
+    conn.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
+                 " (SELECT message_id FROM narration_messages WHERE number = 1 LIMIT 1)")
+    narrate(conn, FakeLLM())
+    after = {c.key: c.shown() for c in claims(conn)}
+    assert after.keys() == before.keys()
+    return {k for k in after if after[k] != before[k]}
+
+
+def test_a_label_on_changed_evidence_comes_up_again(narrated):
+    label(narrated, ["y", "y", "n", "n"])
+    assert gold.counts(narrated)["labelled"] == 4
+    changed = _edit_and_narrate_again(narrated)
+    assert changed
+    n = gold.counts(narrated)
+    assert n["review"] == len(changed) and n["labelled"] == 4 - len(changed)
+    assert set(gold.sort(narrated)["review"]) == changed
+    added, out = label(narrated, ["n"] * len(changed))
+    assert added == len(changed) and "the messages it cites have changed since" in out
+    n = gold.counts(narrated)
+    assert (n["labelled"], n["review"], n["waiting"]) == (4, 0, 0)
+    assert {k: v for k, v in gold.labels(narrated).items() if k in changed} == {
+        k: "unsupported" for k in changed}
+
+
+def test_undoing_a_label_given_again_puts_the_old_one_back(narrated):
+    label(narrated, ["y", "y", "y", "y"])
+    narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id IN"
+                     " (SELECT message_id FROM narration_messages WHERE number = 1)")
+    narrate(narrated, FakeLLM())
+    again = gold.sort(narrated)["review"]
+    assert len(again) >= 2              # so the first one asked is one to label again
+
+    def tables():
+        return (sorted(map(tuple, narrated.execute("SELECT * FROM gold_labels"))),
+                sorted(map(tuple, narrated.execute("SELECT * FROM gold_evidence"))))
+    before = tables()
+    added, out = label(narrated, ["n", "u", "q"])
+    assert "(last label undone)" in out and tables() == before
+    assert gold.sort(narrated)["review"] == again
+
+
+def test_a_label_from_before_fingerprints_is_tied_on_first_sight(narrated):
+    """Labels given before gold_evidence existed have no fingerprint: they are
+    taken as given on what their sentence shows when first seen current, and
+    from then on behave like any other."""
+    label(narrated, ["y", "y", "n", "n"])
+    narrated.execute("DELETE FROM gold_evidence")
+    assert gold.counts(narrated)["labelled"] == 4          # counted, not yet tied
+    ground(narrated, FakeEmbedder())
+    assert narrated.execute("SELECT count(*) FROM gold_evidence").fetchone()[0] == 4
+    changed = _edit_and_narrate_again(narrated)
+    assert gold.counts(narrated)["review"] == len(changed) > 0
+
+
+def test_a_label_on_a_sentence_not_current_waits_and_is_not_asked(narrated):
+    label(narrated, ["y", "y", "n", "n"])
+    narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
+                     " (SELECT message_id FROM narration_messages WHERE number = 1 LIMIT 1)")
+    stale = {c.key for c in claims(narrated) if not c.current}
+    assert stale
+    n = gold.counts(narrated)
+    assert n["waiting"] == len(stale) and n["labelled"] == 4 - len(stale) and n["review"] == 0
+    added, out = label(narrated, [])
+    assert added == 0 and "Every one of the" not in out
+    assert f"{len(stale)} wait until `memgraph narrate` writes them again" in out
+
+
+def test_changing_a_label_in_review_records_its_evidence_and_deleting_drops_it(narrated):
+    label(narrated, ["y", "y", "y", "y"])
+    narrated.execute("DELETE FROM gold_evidence")
+    review(narrated, ["n", "d", "q"])
+    on = dict(narrated.execute("SELECT claim_key, evidence_hash FROM gold_evidence"))
+    given = dict(narrated.execute("SELECT claim_key, label FROM gold_labels"))
+    assert len(given) == 3 and set(on) == set(given)      # tied on review; the deleted one gone
+    assert sorted(given.values()) == ["supported", "supported", "unsupported"]

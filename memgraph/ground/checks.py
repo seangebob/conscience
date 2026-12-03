@@ -132,10 +132,12 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
     from memgraph.ground import calibrate
 
     found = load_claims(conn)
+    conn.isolation_level = None
+    gold.record(conn, found)            # labels from before fingerprints: tied to what is shown now
     scores = similarities(found, embedder)
     asked = judges.judge_all(conn, found, judge, progress=progress) if judge else None
     answers = asked["answers"] if asked else {}
-    rows_labelled = labelled(found, scores, answers, gold.labels(conn))
+    rows_labelled = labelled(found, scores, answers, gold.labels(conn, found))
     fitted = calibrate.fit(rows_labelled) if len(rows_labelled) >= gold.MINIMUM else None
     if fitted:
         low = fitted.low
@@ -250,6 +252,9 @@ def format_report(r: dict) -> str:
                  f" messages, {g['unsupported']:,} not)"
                  + (f"; {gold.MINIMUM} needed to calibrate: `memgraph ground --label`"
                     if g["labelled"] < gold.MINIMUM else ""))
+    if g.get("review"):
+        lines.append(f"  to label again           {g['review']:>6,}   (their messages read"
+                     " differently now: `memgraph ground --label` asks them again)")
     if g["labelled"]:
         from memgraph.ground.calibrate import wilson   # here, not above: it imports this module
 
