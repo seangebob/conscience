@@ -48,13 +48,19 @@ SCHEMA = [
         PRIMARY KEY (person_id, chat_kind),
         CHECK (chosen < attempts)
     )""",
-    # What the prompt numbered: number n showed message_id. Claims may cite
-    # these and nothing else.
+    # What the prompt numbered: number n showed message_id, as `speaker: text`
+    # under the date heading `day`. Claims may cite these and nothing else, and
+    # M7 checks them against this, not against the messages as they read now.
+    # (speaker, text and day are NULL only in rows narrated before they were
+    # kept; narrate fills them in when it next finds that prompt unchanged.)
     """CREATE TABLE IF NOT EXISTS narration_messages (
         person_id  INTEGER NOT NULL,
         chat_kind  TEXT NOT NULL,
         number     INTEGER NOT NULL CHECK (number > 0),
         message_id INTEGER NOT NULL REFERENCES messages(id),
+        speaker    TEXT,
+        text       TEXT,
+        day        TEXT,
         PRIMARY KEY (person_id, chat_kind, number),
         UNIQUE (person_id, chat_kind, message_id),
         FOREIGN KEY (person_id, chat_kind) REFERENCES narrations (person_id, chat_kind)
@@ -121,6 +127,16 @@ SCHEMA = [
 
 # Children first, for replacing one relationship's narration.
 _CHILDREN = ("claims", "claim_rejections", "narration_attempts", "narration_messages")
+SHOWN_COLUMNS = ("speaker", "text", "day")
+
+
+def _keep_what_was_shown(conn: sqlite3.Connection) -> None:
+    """A narration_messages table from before the shown lines were kept gets
+    their columns, empty until narrate next finds that prompt unchanged."""
+    have = {row[1] for row in conn.execute("PRAGMA table_info(narration_messages)")}
+    for column in SHOWN_COLUMNS:
+        if column not in have:
+            conn.execute(f"ALTER TABLE narration_messages ADD COLUMN {column} TEXT")
 
 
 @dataclass
@@ -174,8 +190,9 @@ def _store(conn: sqlite3.Connection, narration: Narration, model: str) -> None:
         (*key, p.version, model, p.digest, p.shown, len(narration.attempts), chosen.number,
          len(chosen.accepted), datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
     conn.executemany(
-        "INSERT INTO narration_messages (person_id, chat_kind, number, message_id)"
-        " VALUES (?, ?, ?, ?)", [(*key, n, m) for n, m in enumerate(p.message_ids, 1)])
+        "INSERT INTO narration_messages (person_id, chat_kind, number, message_id, speaker,"
+        " text, day) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [(*key, n, m, *line) for n, (m, line) in enumerate(zip(p.message_ids, p.lines, strict=True), 1)])
     for a in narration.attempts:
         conn.execute(
             "INSERT INTO narration_attempts (person_id, chat_kind, attempt, seed, done_reason,"
@@ -205,6 +222,7 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
         # Replace older trigger definitions atomically, even on an existing DB.
         for stmt in SCHEMA:
             conn.execute(stmt)
+        _keep_what_was_shown(conn)
         selected = conn.execute(
             "SELECT DISTINCT person_id, chat_kind FROM selections ORDER BY 1, 2").fetchall()
         gone = conn.execute(
@@ -227,6 +245,14 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
             (person_id, kind)).fetchone()
         current_statements = _cached_claims_valid(conn, p)
         if stored and tuple(stored) == (p.digest, llm.model_id) and current_statements:
+            # The same prompt, word for word: what it shows now is what it showed
+            # then, so a row narrated before the lines were kept can have them.
+            conn.executemany(
+                "UPDATE narration_messages SET speaker = ?, text = ?, day = ? WHERE"
+                " person_id = ? AND chat_kind = ? AND number = ? AND message_id = ?"
+                " AND text IS NULL",
+                [(*line, person_id, kind, n, m)
+                 for n, (m, line) in enumerate(zip(p.message_ids, p.lines, strict=True), 1)])
             counts["reused"] += 1
             continue
         if progress:
