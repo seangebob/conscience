@@ -12,22 +12,40 @@ transactions that leave the last picks standing:
      outlives every rebuild. Each batch commits as it is made, so a failure
      keeps what was made for the next try.
   3. One transaction rebuilds the windows, checks they need exactly the texts
-     just embedded, prunes the cache, and picks. Only its COMMIT replaces the
-     last windows and picks, and a failure anywhere in it leaves them.
+     just embedded, prunes the cache, picks, and runs M5's checks on the
+     result. Only its COMMIT replaces the last windows and picks: a failure
+     anywhere in it, or picks that fail a check, leave them.
 """
 
 import sqlite3
 
-from memgraph.retrieve import embed, select, windows
+from memgraph.retrieve import embed, select, verify, windows
+
+KEPT = "The last windows and picks are kept: run `memgraph retrieve` again."
 
 
-class MessagesChanged(RuntimeError):
-    """The messages changed between embedding and picking: nothing was replaced."""
+class Interrupted(RuntimeError):
+    """Something changed under the run between embedding and picking: nothing
+    was replaced, and running again is the fix."""
 
 
-def retrieve(conn: sqlite3.Connection, embedder) -> tuple[dict, dict, dict]:
+class MessagesChanged(Interrupted):
+    pass
+
+
+class PicksFailed(RuntimeError):
+    """The new picks failed M5's checks: nothing was replaced."""
+
+    def __init__(self, findings):
+        super().__init__("the new picks failed the checks above; the last windows and picks"
+                         " are kept")
+        self.findings = findings
+
+
+def retrieve(conn: sqlite3.Connection, embedder) -> tuple[dict, dict, dict, list]:
     """Rebuild windows, embed what they need, and pick; the last windows and
-    picks stand until all of it has worked. Returns the three reports."""
+    picks stand until all of it has worked and passed M5's checks. Returns the
+    three reports and the checks' findings."""
     conn.isolation_level = None
     conn.execute("BEGIN IMMEDIATE")
     try:
@@ -41,13 +59,15 @@ def retrieve(conn: sqlite3.Connection, embedder) -> tuple[dict, dict, dict]:
         built = windows.build_windows(conn, manage_transaction=False)
         if windows.texts(conn) != needed:
             raise MessagesChanged("the messages changed while they were being embedded"
-                                  " (was `memgraph ingest` running?). The last windows and"
-                                  " picks are kept: run `memgraph retrieve` again.")
+                                  " (was `memgraph ingest` running?). " + KEPT)
         embedded = embed.finish(conn, embedder, made, manage_transaction=False)
         picked = select.build_selections(conn, model_id=embedder.model_id,
                                          manage_transaction=False)
+        findings = verify.run_checks(conn, model_id=embedder.model_id, dim=embedder.dim)
+        if any(not f.ok and not f.advisory for f in findings):
+            raise PicksFailed(findings)
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")
         raise
-    return built, embedded, picked
+    return built, embedded, picked, findings

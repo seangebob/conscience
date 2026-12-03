@@ -31,7 +31,7 @@ def _changed_messages(conn):
 
 def test_a_repeat_run_embeds_nothing_and_picks_the_same(picked):
     before = tables(picked)
-    _, embedded, _ = retrieve(picked, FakeEmbedder())
+    _, embedded, _ = retrieve(picked, FakeEmbedder())[:3]
     assert embedded["embedded"] == 0 and tables(picked) == before
 
 
@@ -65,7 +65,7 @@ def test_vectors_made_before_a_failure_are_kept_for_the_retry(picked, monkeypatc
     with pytest.raises(OSError):
         retrieve(picked, FailsLater())
     assert tables(picked) == before                                     # nothing replaced
-    _, embedded, _ = retrieve(picked, FakeEmbedder())
+    _, embedded, _ = retrieve(picked, FakeEmbedder())[:3]
     assert embedded["embedded"] == embedded["needed"] - embedded["reused"]
     assert embedded["reused"] >= 4                                      # the two batches made
 
@@ -102,7 +102,7 @@ def test_a_bad_cached_vector_fails_verification_and_is_made_again(picked, blob):
     picked.execute("UPDATE embedding_cache SET vector = ? WHERE model = ? AND text_hash = ?",
                    (blob, FAKE, h))
     assert not verify.check_every_window_has_a_vector(picked, FAKE, FakeEmbedder.dim).ok
-    _, embedded, _ = retrieve(picked, FakeEmbedder())                   # the retry path
+    _, embedded, _ = retrieve(picked, FakeEmbedder())[:3]               # the retry path
     assert embedded["embedded"] == 1
     assert verify.check_every_window_has_a_vector(picked, FAKE, FakeEmbedder.dim).ok
 
@@ -120,4 +120,28 @@ def test_messages_changed_while_embedding_keep_the_last_picks(picked, monkeypatc
     monkeypatch.setattr(embed, "embed_texts", then_ingest)
     with pytest.raises(MessagesChanged):
         retrieve(picked, FakeEmbedder())
+    assert tables(picked) == before
+
+
+def test_picks_that_fail_the_checks_are_not_kept(picked, monkeypatch, tmp_path, capsys):
+    """The new picks are checked before they replace the last ones: picks that
+    fail an invariant are rolled back, and the command says so and exits 1."""
+    import memgraph.db
+    from memgraph.__main__ import main
+
+    before = tables(picked)
+    _changed_messages(picked)
+    real = select.build_selections
+
+    def false_anchor(conn, **kw):
+        report = real(conn, **kw)
+        conn.execute("UPDATE selections SET anchors = '[\"latest\"]'"
+                     " WHERE rank = (SELECT min(rank) FROM selections)")
+        return report
+    monkeypatch.setattr(select, "build_selections", false_anchor)
+    picked.commit()
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
+    assert main(["retrieve"]) == 1
+    assert "the last windows and picks are kept" in capsys.readouterr().err.lower()
     assert tables(picked) == before
