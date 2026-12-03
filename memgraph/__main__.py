@@ -255,6 +255,7 @@ def cmd_retrieve(person: str | None = None) -> int:
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.retrieve import display, embed, select, windows
     from memgraph.retrieve import verify as verify_retrieve
+    from memgraph.retrieve.run import MessagesChanged, retrieve
 
     if person:
         # Read what was built; never rebuild, or load the model, to show it.
@@ -266,11 +267,17 @@ def cmd_retrieve(person: str | None = None) -> int:
     # model should cost nothing but the message saying how to fetch it.
     embedder = embed.Embedder()
     mem = open_memory(MEMORY_DB)
-    print(windows.format_report(windows.build_windows(mem)))
+    # The last windows and picks stand until the new ones are complete (run.py).
+    try:
+        built, embedded, picked = retrieve(mem, embedder)
+    except (MessagesChanged, embed.BadVector) as error:
+        print(f"memgraph: {error}", file=sys.stderr)
+        return 1
+    print(windows.format_report(built))
     print()
-    print(embed.format_report(embed.embed_windows(mem, embedder)))
+    print(embed.format_report(embedded))
     print()
-    print(select.format_report(select.build_selections(mem, model_id=embedder.model_id)))
+    print(select.format_report(picked))
     print()
     ok = verify_retrieve.report(verify_retrieve.run_checks(
         mem, model_id=embedder.model_id, dim=embedder.dim))
