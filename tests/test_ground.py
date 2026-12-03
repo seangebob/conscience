@@ -573,6 +573,11 @@ def label(conn, answers, **kw):
     return added, out.getvalue()
 
 
+def forget_labels(conn):
+    conn.execute("DELETE FROM gold_labels")
+    conn.execute("DELETE FROM gold_answers")
+
+
 def stored(conn):
     keys = {c.key: c.text for c in claims(conn)}
     return sorted((keys[k], v) for k, v in conn.execute("SELECT claim_key, label FROM gold_labels"))
@@ -906,7 +911,7 @@ def test_labelling_after_the_run_asks_for_another(many):
     review = lambda: {f.name: f for f in verify_ground.run_checks(many)}[  # noqa: E731
         "the cut is the one your labels give now"]
     assert review().ok
-    many.execute("UPDATE gold_labels SET label = 'supported'")
+    many.execute("UPDATE gold_answers SET label = 'supported'")
     assert not review().ok and review().advisory
 
 
@@ -1522,11 +1527,11 @@ def test_the_results_table_reads_counts_only(narrated):
 def test_trial_balanced_accuracy_is_untested_with_one_kind_of_label(narrated):
     for answers in (["y", "y", "y", "y"], ["n", "n", "n", "n"]):
         gold.ensure(narrated)
-        narrated.execute("DELETE FROM gold_labels")
+        forget_labels(narrated)
         label(narrated, answers)
         line = trial.format_results(trial.run(narrated, ByWording(), ["fair"])).splitlines()[1]
         assert line.split()[1] == "untested" and "%" not in line
-    narrated.execute("DELETE FROM gold_labels")
+    forget_labels(narrated)
     label(narrated, ["y", "n", "y", "n"])
     line = trial.format_results(trial.run(narrated, ByWording(), ["fair"])).splitlines()[1]
     assert line.split()[1] == "50%"
@@ -1586,7 +1591,7 @@ def test_a_label_on_changed_evidence_comes_up_again(narrated):
     assert n["review"] == len(changed) and n["labelled"] == 4 - len(changed)
     assert set(gold.sort(narrated)["review"]) == changed
     added, out = label(narrated, ["n"] * len(changed))
-    assert added == len(changed) and "the messages it cites have changed since" in out
+    assert added == len(changed) and "with its messages shown differently" in out
     n = gold.counts(narrated)
     assert (n["labelled"], n["review"], n["waiting"]) == (4, 0, 0)
     assert {k: v for k, v in gold.labels(narrated).items() if k in changed} == {
@@ -1603,7 +1608,7 @@ def test_undoing_a_label_given_again_puts_the_old_one_back(narrated):
 
     def tables():
         return (sorted(map(tuple, narrated.execute("SELECT * FROM gold_labels"))),
-                sorted(map(tuple, narrated.execute("SELECT * FROM gold_evidence"))))
+                sorted(map(tuple, narrated.execute("SELECT * FROM gold_answers"))))
     before = tables()
     added, out = label(narrated, ["n", "u", "q"])
     assert "(last label undone)" in out and tables() == before
@@ -1611,14 +1616,14 @@ def test_undoing_a_label_given_again_puts_the_old_one_back(narrated):
 
 
 def test_a_label_from_before_fingerprints_is_tied_on_first_sight(narrated):
-    """Labels given before gold_evidence existed have no fingerprint: they are
+    """Labels given before gold_answers existed have no fingerprint: they are
     taken as given on what their sentence shows when first seen current, and
     from then on behave like any other."""
     label(narrated, ["y", "y", "n", "n"])
-    narrated.execute("DELETE FROM gold_evidence")
+    narrated.execute("DELETE FROM gold_answers")
     assert gold.counts(narrated)["labelled"] == 4          # counted, not yet tied
     ground(narrated, FakeEmbedder())
-    assert narrated.execute("SELECT count(*) FROM gold_evidence").fetchone()[0] == 4
+    assert narrated.execute("SELECT count(*) FROM gold_answers").fetchone()[0] == 4
     changed = _edit_and_narrate_again(narrated)
     assert gold.counts(narrated)["review"] == len(changed) > 0
 
@@ -1638,9 +1643,9 @@ def test_a_label_on_a_sentence_not_current_waits_and_is_not_asked(narrated):
 
 def test_changing_a_label_in_review_records_its_evidence_and_deleting_drops_it(narrated):
     label(narrated, ["y", "y", "y", "y"])
-    narrated.execute("DELETE FROM gold_evidence")
+    narrated.execute("DELETE FROM gold_answers")
     review(narrated, ["n", "d", "q"])
-    on = dict(narrated.execute("SELECT claim_key, evidence_hash FROM gold_evidence"))
+    on = dict(narrated.execute("SELECT claim_key, evidence_hash FROM gold_answers"))
     given = dict(narrated.execute("SELECT claim_key, label FROM gold_labels"))
     assert len(given) == 3 and set(on) == set(given)      # tied on review; the deleted one gone
     assert sorted(given.values()) == ["supported", "supported", "unsupported"]
@@ -1750,12 +1755,12 @@ def test_a_label_whose_fingerprint_cannot_be_written_is_not_kept(narrated):
     import sqlite3
 
     gold.ensure(narrated)
-    narrated.execute("CREATE TRIGGER no_evidence BEFORE INSERT ON gold_evidence"
+    narrated.execute("CREATE TRIGGER no_evidence BEFORE INSERT ON gold_labels"
                      " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
     with pytest.raises(sqlite3.Error):
         label(narrated, ["y"])
     narrated.execute("DROP TRIGGER no_evidence")
-    assert narrated.execute("SELECT count(*) FROM gold_labels").fetchone()[0] == 0
+    assert narrated.execute("SELECT count(*) FROM gold_answers").fetchone()[0] == 0
     assert gold.counts(narrated)["labelled"] == 0
 
 
@@ -1763,7 +1768,7 @@ def test_a_label_whose_fingerprint_cannot_be_deleted_stays_whole(narrated):
     import sqlite3
 
     label(narrated, ["y", "y", "y", "y"])
-    narrated.execute("CREATE TRIGGER keep_evidence BEFORE DELETE ON gold_evidence"
+    narrated.execute("CREATE TRIGGER keep_evidence BEFORE DELETE ON gold_labels"
                      " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
     with pytest.raises(sqlite3.Error):
         review(narrated, ["d"])
@@ -1785,7 +1790,7 @@ def test_an_undo_that_cannot_finish_leaves_the_label_it_undid(narrated):
     def read(prompt):
         step = steps.pop(0)
         if step == "u":
-            narrated.execute("CREATE TRIGGER no_evidence BEFORE INSERT ON gold_evidence"
+            narrated.execute("CREATE TRIGGER no_evidence BEFORE INSERT ON gold_labels"
                              " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
         return step
 
@@ -1793,8 +1798,8 @@ def test_an_undo_that_cannot_finish_leaves_the_label_it_undid(narrated):
         gold.session(narrated, read=read, out=io.StringIO())
     narrated.execute("DROP TRIGGER no_evidence")
     given = dict(narrated.execute("SELECT claim_key, label FROM gold_labels"))
-    on = dict(narrated.execute("SELECT claim_key, evidence_hash FROM gold_evidence"))
-    assert set(given) == set(on)                    # never a label without its fingerprint
+    on = {k for (k,) in narrated.execute("SELECT claim_key FROM gold_answers")}
+    assert set(given) == on                         # never a label without its fingerprint
     assert "unsupported" in given.values()          # the "n" stands: the undo did not happen
 
 
@@ -1811,7 +1816,7 @@ def test_a_label_applies_to_the_claim_showing_its_evidence():
     labelled_one = Claim(1, "group", 0, "S", "k", (Cited(1, "Ada", "dinner", "Sat 3 May 2025"),))
     other = Claim(2, "group", 0, "S", "k", (Cited(1, "someone else", "dinner", "Sat 3 May 2025"),))
     conn.execute("INSERT INTO gold_labels VALUES ('k', 'supported', 't')")
-    conn.execute("INSERT INTO gold_evidence VALUES ('k', ?, 't')",
+    conn.execute("INSERT INTO gold_answers VALUES ('k', ?, 'supported', 't')",
                  (judges.evidence_hash(labelled_one),))
     found = [other, labelled_one]
     assert gold.matching(conn, found) == {(1, "group", 0): "supported"}
@@ -1822,7 +1827,7 @@ def test_a_label_applies_to_the_claim_showing_its_evidence():
 def _as_before_fingerprints(conn):
     """A database from before this change: no shown lines kept, no fingerprints."""
     conn.execute("UPDATE narration_messages SET speaker = NULL, text = NULL, day = NULL")
-    conn.execute("DELETE FROM gold_evidence")
+    conn.execute("DELETE FROM gold_answers")
 
 
 def test_an_old_label_on_since_edited_messages_comes_up_again(narrated):
@@ -1836,7 +1841,7 @@ def test_an_old_label_on_since_edited_messages_comes_up_again(narrated):
     ground(narrated, FakeEmbedder())
     n = gold.counts(narrated)
     assert n["review"] > 0 and n["labelled"] == 4 - n["review"]
-    tied = {k for (k,) in narrated.execute("SELECT claim_key FROM gold_evidence")}
+    tied = {k for (k,) in narrated.execute("SELECT claim_key FROM gold_answers")}
     assert not tied & set(gold.sort(narrated)["review"])
 
 
@@ -1845,7 +1850,7 @@ def test_an_old_label_on_unchanged_messages_is_kept(narrated):
     _as_before_fingerprints(narrated)
     ground(narrated, FakeEmbedder())
     assert gold.counts(narrated)["labelled"] == 4
-    assert narrated.execute("SELECT count(*) FROM gold_evidence").fetchone()[0] == 4
+    assert narrated.execute("SELECT count(*) FROM gold_answers").fetchone()[0] == 4
 
 
 def test_an_old_label_older_than_its_narration_comes_up_again(narrated):
@@ -1917,17 +1922,17 @@ def _give_on(conn, claim, answer):
     gold.ensure(conn)
     conn.execute("INSERT OR REPLACE INTO gold_labels VALUES (?, ?, '2999-01-01T00:00:00Z')",
                  (claim.key, answer))
-    conn.execute("INSERT OR REPLACE INTO gold_evidence VALUES (?, ?, 't')",
-                 (claim.key, judges.evidence_hash(claim)))
+    conn.execute("INSERT OR REPLACE INTO gold_answers VALUES (?, ?, ?, '2999-01-01T00:00:00Z')",
+                 (claim.key, judges.evidence_hash(claim), answer))
 
 
 def test_an_old_label_two_evidences_could_answer_for_comes_up_again(narrated):
     first, second = _twins(narrated)
     _give_on(narrated, first, "supported")
-    narrated.execute("DELETE FROM gold_evidence")          # from before fingerprints
+    narrated.execute("DELETE FROM gold_answers")           # from before fingerprints
     assert first.key in gold.sort(narrated)["review"]
     gold.record(narrated, claims(narrated))
-    assert narrated.execute("SELECT count(*) FROM gold_evidence WHERE claim_key = ?",
+    assert narrated.execute("SELECT count(*) FROM gold_answers WHERE claim_key = ?",
                             (first.key,)).fetchone()[0] == 0
 
 
@@ -1936,7 +1941,7 @@ def test_reviewing_a_label_shows_and_keeps_the_sentence_it_was_given_on(narrated
     _give_on(narrated, second, "supported")
     done, out = review(narrated, ["n"] + ["k"] * 20)
     assert second.shown("    ") in out and first.shown("    ") not in out
-    assert narrated.execute("SELECT evidence_hash FROM gold_evidence WHERE claim_key = ?",
+    assert narrated.execute("SELECT evidence_hash FROM gold_answers WHERE claim_key = ?",
                             (second.key,)).fetchone()[0] == judges.evidence_hash(second)
 
 
@@ -1954,6 +1959,7 @@ def test_labels_changed_after_the_fit_keep_the_last_calibration(many, monkeypatc
         fitted = real(rows, *a, **kw)
         other = sqlite3.connect(path)
         other.execute("DELETE FROM gold_labels")
+        other.execute("DELETE FROM gold_answers")
         other.commit()
         other.close()
         return fitted
@@ -1977,7 +1983,7 @@ def test_a_label_restored_then_removed_around_the_fit_keeps_the_last_calibration
 
     path = many.execute("PRAGMA database_list").fetchone()[2]
     (key, answer, at) = many.execute("SELECT * FROM gold_labels LIMIT 1").fetchone()
-    (hash_,) = many.execute("SELECT evidence_hash FROM gold_evidence WHERE claim_key = ?",
+    (hash_,) = many.execute("SELECT evidence_hash FROM gold_answers WHERE claim_key = ?",
                             (key,)).fetchone()
 
     def other(*statements):
@@ -1989,12 +1995,11 @@ def test_a_label_restored_then_removed_around_the_fit_keeps_the_last_calibration
 
     def gone():
         other(("DELETE FROM gold_labels WHERE claim_key = ?", (key,)),
-              ("DELETE FROM gold_evidence WHERE claim_key = ?", (key,)))
+              ("DELETE FROM gold_answers WHERE claim_key = ?", (key,)))
 
     def back():
         other(("INSERT INTO gold_labels VALUES (?, ?, ?)", (key, answer, at)),
-              ("INSERT INTO gold_evidence (claim_key, evidence_hash, recorded_at)"
-               " VALUES (?, ?, 't')", (key, hash_)))
+              ("INSERT INTO gold_answers VALUES (?, ?, ?, ?)", (key, hash_, answer, at)))
     gone()
     many.commit()
     real_matching, real_fit, calls = gold.matching, calibrate.fit, []
@@ -2013,3 +2018,24 @@ def test_a_label_restored_then_removed_around_the_fit_keeps_the_last_calibration
     monkeypatch.setattr(calibrate, "fit", fit)
     with pytest.raises(ClaimsChanged):
         ground(many, FakeEmbedder(), FakeJudge())
+
+
+def test_both_showings_of_one_sentence_are_asked_and_kept_apart(narrated):
+    """The same words citing the same messages, shown two ways: labelling one
+    does not label the other. --label asks the second rather than saying all
+    is labelled, and each keeps its own answer."""
+    first, second = _twins(narrated)
+    label(narrated, ["y"] * len(gold.pending(narrated)))      # every sentence as it stands
+    narrated.execute("DELETE FROM gold_answers WHERE claim_key = ? AND evidence_hash = ?",
+                     (second.key, judges.evidence_hash(second)))
+    assert [(c.key, judges.evidence_hash(c)) for c in gold.pending(narrated)] == [
+        (second.key, judges.evidence_hash(second))]
+    added, out = label(narrated, ["n"])
+    assert added == 1 and "Every one of the" not in out
+    assert "with its messages shown differently" in out
+    mine = gold.matching(narrated)
+    at = lambda c: (c.person_id, c.chat_kind, c.position)  # noqa: E731
+    assert (mine[at(first)], mine[at(second)]) == ("supported", "unsupported")
+    assert gold.pending(narrated) == []
+    _, out = label(narrated, [])
+    assert "Every one of the" in out
