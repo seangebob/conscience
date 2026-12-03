@@ -750,3 +750,40 @@ def test_a_slower_empty_retry_keeps_what_a_faster_run_saved(selected):
     narrate(selected, slow)
     assert len(slow.calls) == ATTEMPTS
     assert saved(), "the faster run's sentences were overwritten by an empty retry"
+
+
+def test_a_retry_whose_prompt_changed_meanwhile_keeps_the_newer_narration(selected):
+    """A retry of an empty narration waits on the model; meanwhile a message in
+    its prompt is edited and another run narrates the new prompt. The retry,
+    empty again and asked about the old prompt, must keep the newer one (#17)."""
+    from memgraph.db import open_memory
+
+    narrate(selected, FakeLLM([CLEAN] + [""] * ATTEMPTS))
+    empty = tuple(selected.execute("SELECT DISTINCT person_id, chat_kind FROM selections"
+                                   " ORDER BY 1, 2").fetchall()[1])
+    path = selected.execute("PRAGMA database_list").fetchone()[2]
+
+    class Slower(FakeLLM):
+        def generate(self, system, user, *, seed):
+            if not self.calls:
+                other = open_memory(path)
+                other.execute(
+                    "UPDATE messages SET text = 'we moved it to saturday' WHERE id ="
+                    " (SELECT message_id FROM narration_messages WHERE person_id = ?"
+                    " AND chat_kind = ? AND number = 1)", empty)
+                other.commit()
+                narrate(other, FakeLLM())                  # the newer prompt, narrated
+                other.close()
+            return super().generate(system, user, seed=seed)
+
+    slow = Slower([""] * ATTEMPTS)
+    r = narrate(selected, slow)
+    assert len(slow.calls) == ATTEMPTS
+    digest = selected.execute("SELECT prompt_digest FROM narrations WHERE person_id = ?"
+                              " AND chat_kind = ?", empty).fetchone()[0]
+    assert digest == build(selected, *empty).digest       # the newer prompt's narration
+    assert selected.execute("SELECT count(*) FROM claims WHERE person_id = ? AND chat_kind = ?",
+                            empty).fetchone()[0] > 0
+    assert r["outdated"] == 1
+    assert "not kept                      1   (their messages changed" in generate.format_report(r)
+

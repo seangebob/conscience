@@ -260,16 +260,24 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
         narration = ask(llm, p)
         conn.execute("BEGIN IMMEDIATE")
         try:
-            # Asking takes minutes. Should another run have saved a narration
-            # of this same prompt and model meanwhile, one that kept sentences
-            # stands: this one, perhaps empty, must not overwrite it.
-            theirs = _usable_narration(conn, p, llm.model_id)
-            if not theirs:
+            # Asking takes minutes. Should the messages have changed meanwhile,
+            # this answers a prompt that is no longer the one they give: it is
+            # not kept, and whatever is saved (newer, or the last) stands.
+            # Should another run have saved a narration of this same prompt and
+            # model, one that kept sentences stands: this one, perhaps empty,
+            # must not overwrite it.
+            now = prompts.build(conn, person_id, kind)
+            outdated = now is None or now.digest != p.digest
+            theirs = not outdated and _usable_narration(conn, p, llm.model_id)
+            if not (outdated or theirs):
                 _store(conn, narration, llm.model_id)
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")
             raise
+        if outdated:
+            counts["outdated"] += 1
+            continue
         if theirs:
             counts["reused"] += 1
             continue
@@ -314,6 +322,7 @@ def report(conn: sqlite3.Connection, counts: Counter, selected: int) -> dict:
         "selected": selected,
         "narrated": counts["narrated"],
         "reused": counts["reused"],
+        "outdated": counts["outdated"],
         "removed": counts["removed"],
         "attempts": counts["attempts"],
         "retried": counts["retried"],
@@ -331,6 +340,9 @@ def format_report(r: dict) -> str:
         f"relationships narrated     {r['narrated']:>6,}   of {r['selected']:,} selected"
         + (f" ({r['reused']:,} unchanged since last time, not asked again)" if r["reused"] else ""),
     ]
+    if r.get("outdated"):
+        lines.append(f"  not kept                 {r['outdated']:>6,}   (their messages changed while"
+                     " the model was asked: run `memgraph narrate` again)")
     if r["narrated"]:
         lines.append(f"  attempts                 {r['attempts']:>6,}   ({r['retried']:,} needed a retry;"
                      f" {r['seconds']:.0f}s asking)")
