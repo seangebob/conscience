@@ -34,6 +34,7 @@ first time labelling or `ground` sees it current.
 import hashlib
 import sqlite3
 import sys
+from contextlib import contextmanager
 from datetime import datetime, timezone
 
 from memgraph.ground import judge as judges
@@ -130,8 +131,26 @@ def record(conn: sqlite3.Connection, found: list[Claim]) -> int:
     return len(rows)
 
 
+@contextmanager
+def _together(conn: sqlite3.Connection):
+    """A label and its fingerprint change as one, or not at all: a label whose
+    fingerprint failed to write would count for evidence it was not given on."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        yield
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    conn.execute("COMMIT")
+
+
 def _give(conn: sqlite3.Connection, claim: Claim, label: str) -> None:
-    """Store a label and the evidence it was given on."""
+    """Store a label and the evidence it was given on, together."""
+    with _together(conn):
+        _write(conn, claim, label)
+
+
+def _write(conn: sqlite3.Connection, claim: Claim, label: str) -> None:
     now = _now()
     conn.execute("INSERT OR REPLACE INTO gold_labels (claim_key, label, labelled_at)"
                  " VALUES (?, ?, ?)", (claim.key, label, now))
@@ -164,6 +183,11 @@ def _held(conn: sqlite3.Connection, key: str) -> tuple:
 
 
 def _put_back(conn: sqlite3.Connection, key: str, held: tuple) -> None:
+    with _together(conn):
+        _restore(conn, key, held)
+
+
+def _restore(conn: sqlite3.Connection, key: str, held: tuple) -> None:
     label, evidence = held
     conn.execute("DELETE FROM gold_labels WHERE claim_key = ?", (key,))
     conn.execute("DELETE FROM gold_evidence WHERE claim_key = ?", (key,))
@@ -302,8 +326,9 @@ def review(conn: sqlite3.Connection, *, read=None, out=None, only: str | None = 
                 done["changed"] += 1
                 print("  (changed)", file=out)
         elif answer == "d":
-            conn.execute("DELETE FROM gold_labels WHERE claim_key = ?", (claim.key,))
-            conn.execute("DELETE FROM gold_evidence WHERE claim_key = ?", (claim.key,))
+            with _together(conn):
+                conn.execute("DELETE FROM gold_labels WHERE claim_key = ?", (claim.key,))
+                conn.execute("DELETE FROM gold_evidence WHERE claim_key = ?", (claim.key,))
             done["deleted"] += 1
             print("  (deleted: `ground --label` will ask it again)", file=out)
         else:
