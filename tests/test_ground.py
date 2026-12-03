@@ -2070,3 +2070,29 @@ def test_one_answer_for_a_sentence_shown_alike_twice_counts_both(narrated):
     added, out = label(narrated, ["y"] * len(gold.pending(narrated)))
     assert added < len(found)                               # fewer answers than sentences
     assert f"{len(found)} of {len(found)} sentences labelled in all" in out
+
+
+def test_two_runs_filing_the_same_old_label_store_it_once(narrated, monkeypatch):
+    """Two `ground` runs read the same label from before fingerprints; the
+    other files it first. This one must find it filed, not fail on it, and
+    both runs go on to their usual checks (#16)."""
+    from memgraph.db import open_memory
+
+    label(narrated, ["y", "y", "n", "n"])
+    _as_before_fingerprints(narrated)
+    narrated.commit()
+    path = narrated.execute("PRAGMA database_list").fetchone()[2]
+    real, done = gold._vouched, []
+
+    def then_the_other_run(conn, found, old):
+        vouched = real(conn, found, old)
+        if not done:                               # between reading and filing
+            done.append(1)
+            other = open_memory(path)
+            ground(other, FakeEmbedder())          # the other run, start to finish
+            other.close()
+        return vouched
+    monkeypatch.setattr(gold, "_vouched", then_the_other_run)
+    ground(narrated, FakeEmbedder())               # must not fail on the label filed meanwhile
+    assert narrated.execute("SELECT count(*) FROM gold_answers").fetchone()[0] == 4
+    assert gold.counts(narrated)["labelled"] == 4

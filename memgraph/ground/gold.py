@@ -196,13 +196,17 @@ def labels(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict[s
 
 def record(conn: sqlite3.Connection, found: list[Claim]) -> int:
     """File each label from before fingerprints, where it can be vouched for,
-    with the evidence its sentence shows. Returns how many were filed."""
+    with the evidence its sentence shows. Returns how many were filed. Another
+    run may have filed the same label between this one reading it and writing
+    it: the answer already there stands, and this one is not written again."""
     ensure(conn)
     old, _ = _stored(conn)
     rows = [(key, shows, *old[key]) for key, shows in _vouched(conn, found, old).items()]
-    conn.executemany("INSERT INTO gold_answers (claim_key, evidence_hash, label, labelled_at)"
-                     " VALUES (?, ?, ?, ?)", rows)
-    return len(rows)
+    filed = 0
+    for row in rows:
+        filed += conn.execute("INSERT OR IGNORE INTO gold_answers (claim_key, evidence_hash,"
+                              " label, labelled_at) VALUES (?, ?, ?, ?)", row).rowcount
+    return filed
 
 
 @contextmanager
