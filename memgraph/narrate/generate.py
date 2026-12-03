@@ -273,7 +273,13 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
 
 
 def _cached_claims_valid(conn: sqlite3.Connection, prompt: prompts.Prompt) -> bool:
+    """Whether the stored narration is worth reusing: it kept at least one
+    sentence, and each cites only what this prompt shows. A narration that kept
+    none (every attempt refused, or a bad reply from the server) is asked again
+    on the next run rather than reused forever; each run still makes at most
+    ATTEMPTS attempts, and their refusals are recorded as always."""
     allowed = set(prompt.message_ids)
+    kept = 0
     for text, raw in conn.execute(
             "SELECT text, cited_message_ids FROM claims WHERE person_id = ? AND chat_kind = ?",
             (prompt.person_id, prompt.chat_kind)):
@@ -281,7 +287,8 @@ def _cached_claims_valid(conn: sqlite3.Connection, prompt: prompts.Prompt) -> bo
         if (not one_sentence(text) or not isinstance(citations, list) or not citations
                 or any(type(mid) is not int or mid not in allowed for mid in citations)):
             return False
-    return True
+        kept += 1
+    return kept > 0
 
 
 def report(conn: sqlite3.Connection, counts: Counter, selected: int) -> dict:
