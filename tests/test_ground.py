@@ -1813,3 +1813,41 @@ def test_a_label_applies_to_the_claim_showing_its_evidence():
     assert gold.matching(conn, found) == {(1, "group", 0): "supported"}
     rows = checks.labelled(found, [0.1, 0.9], {}, gold.matching(conn, found))
     assert [(r.key, r.similarity) for r in rows] == [("k", 0.9)]
+
+
+def _as_before_fingerprints(conn):
+    """A database from before this change: no shown lines kept, no fingerprints."""
+    conn.execute("UPDATE narration_messages SET speaker = NULL, text = NULL, day = NULL")
+    conn.execute("DELETE FROM gold_evidence")
+
+
+def test_an_old_label_on_since_edited_messages_comes_up_again(narrated):
+    """Labelled, then a cited message edited, all before fingerprints: what
+    the label was given on cannot be shown, so it is asked again rather than
+    tied to the edited text."""
+    label(narrated, ["y", "y", "n", "n"])
+    _as_before_fingerprints(narrated)
+    narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id IN"
+                     " (SELECT message_id FROM narration_messages WHERE number = 1)")
+    ground(narrated, FakeEmbedder())
+    n = gold.counts(narrated)
+    assert n["review"] > 0 and n["labelled"] == 4 - n["review"]
+    tied = {k for (k,) in narrated.execute("SELECT claim_key FROM gold_evidence")}
+    assert not tied & set(gold.sort(narrated)["review"])
+
+
+def test_an_old_label_on_unchanged_messages_is_kept(narrated):
+    label(narrated, ["y", "y", "n", "n"])
+    _as_before_fingerprints(narrated)
+    ground(narrated, FakeEmbedder())
+    assert gold.counts(narrated)["labelled"] == 4
+    assert narrated.execute("SELECT count(*) FROM gold_evidence").fetchone()[0] == 4
+
+
+def test_an_old_label_older_than_its_narration_comes_up_again(narrated):
+    """Narrated again after the label (a new model, say): the label was given
+    on an earlier narration, which nothing kept, so it cannot be vouched for."""
+    label(narrated, ["y", "y", "n", "n"])
+    _as_before_fingerprints(narrated)
+    narrated.execute("UPDATE gold_labels SET labelled_at = '2000-01-01T00:00:00Z'")
+    assert gold.counts(narrated)["review"] == 4

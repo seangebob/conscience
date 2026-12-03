@@ -26,9 +26,13 @@ gold_evidence keeps a fingerprint of what labelling showed (the judge's
 evidence hash). A label counts only for a current sentence (see evidence.py)
 showing that same evidence. If its sentence was narrated again from messages
 that read differently, the label needs review: `ground --label` asks it again.
-Until its sentence is current again, a label waits. A label from before the
-fingerprints were kept is taken as given on what its sentence shows the
-first time labelling or `ground` sees it current.
+Until its sentence is current again, a label waits.
+
+A label from before the fingerprints were kept is vouched for only where what
+it was given on can be shown: its sentence's narration is no newer than the
+label, and that narration's prompt is word for word what the messages give
+now (its digest). Then the label was given on what the sentence shows today,
+and is tied to it. Otherwise it comes up again in `ground --label`.
 """
 
 import hashlib
@@ -92,13 +96,42 @@ def _stored(conn: sqlite3.Connection) -> tuple[dict[str, str], dict[str, str]]:
     return given, on
 
 
+def _vouched(conn: sqlite3.Connection, found: list[Claim], given: dict, on: dict
+             ) -> dict[str, set[str]]:
+    """For each label from before fingerprints: the evidence it can be shown to
+    have been given on (see the module's notes), as fingerprints."""
+    old = {k for k in given if k not in on}
+    if not old:
+        return {}
+    from memgraph.narrate.prompt import build   # here: only older databases need it
+
+    when = dict(conn.execute("SELECT claim_key, labelled_at FROM gold_labels"))
+    made = {(p, k): (d, c) for p, k, d, c in conn.execute(
+        "SELECT person_id, chat_kind, prompt_digest, created_at FROM narrations")}
+    now: dict[tuple, str | None] = {}
+    out: dict[str, set[str]] = {}
+    for c in found:
+        if not c.current or c.key not in old:
+            continue
+        rel = (c.person_id, c.chat_kind)
+        if rel not in now:
+            prompt = build(conn, *rel)
+            now[rel] = prompt.digest if prompt else None
+        digest, created = made.get(rel, (None, None))
+        if digest and digest == now[rel] and created <= when[c.key]:
+            out.setdefault(c.key, set()).add(judges.evidence_hash(c))
+    return out
+
+
 def sort(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
     """Each label given, sorted: `valid` (key -> label) for a current sentence
     showing the evidence it was given on (or given before that was kept),
     `review` (key -> label) for a current sentence now showing other evidence,
-    and `waiting` for the rest."""
+    or for one from before fingerprints that cannot be vouched for, and
+    `waiting` for the rest."""
     found = load_claims(conn) if found is None else found
     given, on = _stored(conn)
+    vouched = _vouched(conn, found, given, on)
     shown: dict[str, set[str]] = {}
     for c in found:
         if c.current:
@@ -107,7 +140,7 @@ def sort(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
     for key, label in given.items():
         if key not in shown:
             continue
-        if key not in on or on[key] in shown[key]:
+        if (on[key] in shown[key]) if key in on else (vouched.get(key, set()) & shown[key]):
             valid[key] = label
         else:
             review[key] = label
@@ -122,10 +155,13 @@ def matching(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict
     is the owner's answer about one of them only."""
     found = load_claims(conn) if found is None else found
     given, on = _stored(conn)
+    vouched = _vouched(conn, found, given, on)
     out = {}
     for c in found:
-        if c.current and c.key in given and on.get(c.key, judges.evidence_hash(c)) \
-                == judges.evidence_hash(c):
+        if not (c.current and c.key in given):
+            continue
+        shows = judges.evidence_hash(c)
+        if (on[c.key] == shows) if c.key in on else (shows in vouched.get(c.key, set())):
             out[(c.person_id, c.chat_kind, c.position)] = given[c.key]
     return out
 
@@ -136,12 +172,13 @@ def labels(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict[s
 
 
 def record(conn: sqlite3.Connection, found: list[Claim]) -> int:
-    """Tie each label from before fingerprints were kept to the evidence its
-    current sentence shows now. Returns how many were tied."""
+    """Tie each label from before fingerprints were kept, where it can be
+    vouched for, to the evidence its sentence shows. Returns how many were tied."""
     ensure(conn)
     given, on = _stored(conn)
+    vouched = _vouched(conn, found, given, on)
     rows = {c.key: (c.key, judges.evidence_hash(c), _now()) for c in found
-            if c.current and c.key in given and c.key not in on}
+            if judges.evidence_hash(c) in vouched.get(c.key, set())}
     conn.executemany("INSERT INTO gold_evidence (claim_key, evidence_hash, recorded_at)"
                      " VALUES (?, ?, ?)", list(rows.values()))
     return len(rows)
