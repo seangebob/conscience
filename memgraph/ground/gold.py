@@ -125,6 +125,12 @@ def _vouched(conn: sqlite3.Connection, found: list[Claim], given: dict, on: dict
     return {key: shown for key, shown in out.items() if len(shown) == 1}
 
 
+def state(conn: sqlite3.Connection) -> str:
+    """Every label and fingerprint as they stand, as one hash: what a fit used."""
+    given, on = _stored(conn)
+    return hashlib.sha256(repr((sorted(given.items()), sorted(on.items()))).encode()).hexdigest()
+
+
 def sort(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
     """Each label given, sorted: `valid` (key -> label) for a current sentence
     showing the evidence it was given on (or given before that was kept),

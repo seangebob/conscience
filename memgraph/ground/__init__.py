@@ -29,4 +29,5 @@ def drop_ground(conn: sqlite3.Connection) -> None:
 
 
 class ClaimsChanged(RuntimeError):
-    """The sentences changed while ground was checking them: its verdicts were not kept."""
+    """The sentences, or the owner's labels, changed while ground was checking:
+    its verdicts and fit were not kept."""

@@ -1938,3 +1938,30 @@ def test_reviewing_a_label_shows_and_keeps_the_sentence_it_was_given_on(narrated
     assert second.shown("    ") in out and first.shown("    ") not in out
     assert narrated.execute("SELECT evidence_hash FROM gold_evidence WHERE claim_key = ?",
                             (second.key,)).fetchone()[0] == judges.evidence_hash(second)
+
+
+def test_labels_changed_after_the_fit_keep_the_last_calibration(many, monkeypatch):
+    """Another connection deletes the labels after ground fitted to them and
+    before it keeps the result: that fit is to labels that are gone."""
+    import sqlite3
+
+    from memgraph.ground import ClaimsChanged
+
+    path = many.execute("PRAGMA database_list").fetchone()[2]
+    real = calibrate.fit
+
+    def fit_then_unlabel(rows, *a, **kw):
+        fitted = real(rows, *a, **kw)
+        other = sqlite3.connect(path)
+        other.execute("DELETE FROM gold_labels")
+        other.commit()
+        other.close()
+        return fitted
+    many.commit()
+    monkeypatch.setattr(calibrate, "fit", fit_then_unlabel)
+    before = many.execute("SELECT count(*) FROM sqlite_master WHERE name = 'ground_runs'"
+                          ).fetchone()[0]
+    with pytest.raises(ClaimsChanged):
+        ground(many, FakeEmbedder(), FakeJudge())
+    assert many.execute("SELECT count(*) FROM sqlite_master WHERE name = 'ground_runs'"
+                        ).fetchone()[0] == before
