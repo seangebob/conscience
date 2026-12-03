@@ -190,13 +190,13 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
     except BaseException:
         conn.execute("ROLLBACK")
         raise
-    r = report(conn)
+    r = report(conn, found)             # the sentences just checked: not read a third time
     if asked:
         r.update(asked=asked["asked"], reused=asked["reused"])
     return r
 
 
-def report(conn: sqlite3.Connection) -> dict:
+def report(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
     run = conn.execute("SELECT embedder, judge_model, low, calibrated, fitted_on,"
                        " tested_on, agreement, agreement_low, agreement_high, judge_alone,"
                        " similarity_alone, balanced, caught, not_shown, false_alarms, shown,"
@@ -220,7 +220,7 @@ def report(conn: sqlite3.Connection) -> dict:
         "tier2_supported": by[(2, "supported")],
         "tier2_unsupported": by[(2, "unsupported")],
         "undecided": by[(2, "undecided")],
-        "gold": gold.counts(conn),
+        "gold": gold.counts(conn, found),
     }
 
 
