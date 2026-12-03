@@ -370,6 +370,43 @@ def test_ctrl_c_stops_the_watched_command_and_its_children(tmp_path, monkeypatch
     assert _gone(child)
 
 
+# The command starts a child in its group, writes both pids, and exits at
+# once: the child is left in the group after the leader is gone.
+LEADER_EXITS = """
+import os, subprocess, sys
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+open(sys.argv[1], "w").write(f"{os.getpid()} {child.pid}")
+"""
+
+
+def test_sigterm_after_the_command_ended_still_stops_what_it_left_running(tmp_path):
+    """Cancelled while netlog lets the last sample land: the command has exited
+    and been reaped, but its child is still in its group and must be stopped."""
+    import os
+    import signal
+    import subprocess
+    family = tmp_path / "family"
+    script = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(Path(netlog.__file__).parent)!r}); import netlog\n"
+        f"netlog.NETTOP = [sys.executable, '-c', {_healthy()!r}]\n"
+        "netlog.STARTUP = 0.4; netlog.SETTLE = 30; netlog._ps = lambda: []\n"
+        f"sys.exit(netlog.main(['--out', {str(tmp_path)!r}, '--', sys.executable, '-c',"
+        f" {LEADER_EXITS!r}, {str(family)!r}]))\n")
+    proc = subprocess.Popen([sys.executable, "-c", script], stdout=subprocess.DEVNULL,
+                            stderr=subprocess.DEVNULL)
+    command, child = _family_pids(family)
+    try:
+        assert _gone(command, within=10)                # exited and reaped: netlog is settling
+        assert _alive(child)
+        proc.send_signal(signal.SIGTERM)
+        assert proc.wait(timeout=15) == 128 + signal.SIGTERM
+        assert _gone(child), "the command's child went on without netlog"
+    finally:
+        if _alive(child):
+            os.kill(child, signal.SIGKILL)
+
+
 def test_a_child_that_ignores_sigterm_is_killed_after_the_grace(tmp_path, monkeypatch, stand_in):
     import time
     monkeypatch.setattr(netlog, "GRACE", 0.5)
