@@ -1,0 +1,71 @@
+"""The iMessage reader: which room an unlinked message belongs to, messages with
+no date, and one pass over chat_message_join instead of two lookups a message."""
+
+import pytest
+
+from memgraph.demo.chatdb import ChatDB, ns
+from memgraph.sources.imessage import (APPLE_EPOCH, SOURCE_QUERY, STYLE_DIRECT, STYLE_GROUP,
+                                       IMessageSource)
+
+T = 1_730_000_000
+
+
+def read(db):
+    data = IMessageSource(db.conn).read()
+    return data, {m.text: m for m in data.messages}
+
+
+@pytest.fixture
+def db(tmp_path):
+    db = ChatDB(tmp_path / "chat.db")
+    db.handle(1, "+16135550123")
+    db.handle(2, "+16135550124")
+    yield db
+    db.done()
+
+
+# --- an unlinked message's room ----------------------------------------------------------
+
+def test_two_rooms_on_one_transport_leave_the_room_unknown(db):
+    db.chat(1, STYLE_GROUP, [1, 2], "shared-identifier", service="iMessage")
+    db.chat(2, STYLE_GROUP, [1, 2], "shared-identifier", service="iMessage")
+    db.message(chat=None, date=ns(T), text="which room?", handle=1,
+               roomname="shared-identifier", service="iMessage")
+    _, by = read(db)
+    m = by["which room?"]
+    assert (m.chat_source_id, m.chat_link, m.chat_kind) == (None, "unlinked", "group")
+
+
+def test_one_room_with_the_identifier_is_it_whatever_the_transport(db):
+    db.chat(1, STYLE_GROUP, [1, 2], "only-room", service="iMessage")
+    db.message(chat=None, date=ns(T), text="sent by SMS", handle=1,
+               roomname="only-room", service="SMS")
+    _, by = read(db)
+    assert (by["sent by SMS"].chat_source_id, by["sent by SMS"].chat_link) == ("1", "inferred")
+
+
+def test_the_transport_picks_between_rooms_sharing_an_identifier(db):
+    db.chat(1, STYLE_GROUP, [1, 2], "shared-identifier", service="iMessage")
+    db.chat(2, STYLE_GROUP, [1, 2], "shared-identifier", service="SMS")
+    db.message(chat=None, date=ns(T), text="over iMessage", handle=1,
+               roomname="shared-identifier", service="iMessage")
+    db.message(chat=None, date=ns(T + 1), text="over SMS", handle=1,
+               roomname="shared-identifier", service="SMS")
+    _, by = read(db)
+    assert (by["over iMessage"].chat_source_id, by["over SMS"].chat_source_id) == ("1", "2")
+
+
+# --- linked, unlinked and doubly linked rows, through the one join ------------------------
+
+def test_links_are_counted_once_per_message(db):
+    db.chat(1, STYLE_DIRECT, [1], identifier="+16135550123")
+    db.chat(2, STYLE_GROUP, [1, 2], "room")
+    db.message(chat=1, date=ns(T), text="linked once", handle=1)
+    db.message(chat=None, date=ns(T + 1), text="not linked", handle=1)
+    db.message(chat=1, date=ns(T + 2), text="linked twice", handle=1, extra_chats=(2,),
+               roomname="room")
+    _, by = read(db)
+    assert (by["linked once"].chat_link, by["linked once"].chat_source_id) == ("linked", "1")
+    assert by["not linked"].chat_link == "inferred"           # its sender's only direct chat
+    assert "multi_chat" in by["linked twice"].misses
+    assert by["linked twice"].chat_source_id == "2"           # re-resolved from its room
