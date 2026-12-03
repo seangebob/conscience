@@ -55,14 +55,19 @@ def missing_schema(conn) -> list[str]:
         missing.extend(f"{table}.{c}" for c in columns if c not in present)
     return missing
 
+# Each message's chat links, counted once for the whole table rather than
+# looked up twice per message: without an index on chat_message_join.message_id
+# (a copied or rebuilt chat.db may lack one) the per-message lookups each
+# scanned the join table.
 SOURCE_QUERY = """
 SELECT m.ROWID AS id, m.guid, m.text, m.attributedBody, m.date, m.is_from_me,
        h.id AS sender, m.service, m.cache_has_attachments, m.cache_roomnames,
        m.associated_message_type, m.item_type,
-       (SELECT min(j.chat_id) FROM chat_message_join j WHERE j.message_id = m.ROWID) AS chat_id,
-       (SELECT count(*) FROM chat_message_join j WHERE j.message_id = m.ROWID) AS chat_links
+       j.chat_id AS chat_id, coalesce(j.links, 0) AS chat_links
 FROM message m
 LEFT JOIN handle h ON h.ROWID = m.handle_id
+LEFT JOIN (SELECT message_id, min(chat_id) AS chat_id, count(*) AS links
+           FROM chat_message_join GROUP BY message_id) j ON j.message_id = m.ROWID
 ORDER BY m.ROWID
 """
 
