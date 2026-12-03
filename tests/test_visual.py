@@ -107,10 +107,14 @@ def test_without_narrations_the_page_still_builds(demo_db):
 
 
 def test_every_citation_opens_the_message_it_cites(narrated_story):
+    from memgraph.narrate.generate import narrate
+    from tests.test_narrate import FakeLLM
+
     conn = narrated_story
     # Real messages have capitals and punctuation; the panel must show them as written.
     conn.execute("UPDATE messages SET text = upper(substr(text, 1, 1)) || substr(text, 2) || ' — OK!'"
                  " WHERE text IS NOT NULL")
+    narrate(conn, FakeLLM())        # a citation shows what the narrator was shown
     data = export.build(conn)
     by_person = {n["id"]: n for n in data["nodes"]}
     nodes = {pid: by_person[nid] for nid, pid in conn.execute(

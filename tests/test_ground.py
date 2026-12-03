@@ -66,15 +66,79 @@ def test_each_cited_message_is_rendered_exactly_as_the_prompt_showed_it(narrated
     narrated.execute("UPDATE messages SET text = ? WHERE id = (SELECT message_id FROM"
                      " narration_messages WHERE number = 1 LIMIT 1)",
                      ("dinner plans\n" + "word " * 120,))
+    narrate(narrated, FakeLLM())                    # the prompts changed: narrated again
     found = claims(narrated)
     assert any("Ada Lovelace" in c.evidence for c in found) == named
     assert any(x.text.endswith("…") for c in found for x in c.cited)
-    assert len(found) == 4
+    assert len(found) == 4 and all(c.current for c in found)
     for c in found:
         prompt = build(narrated, c.person_id, c.chat_kind).user
         for cited in c.cited:
             assert f"[{cited.number}] {cited.speaker}: {cited.text}" in prompt.splitlines()
         assert c.evidence == "\n".join(f"{x.speaker}: {x.text}" for x in c.cited)
+
+
+@pytest.mark.parametrize("change", ["text", "name"])
+def test_a_source_changed_after_narration_leaves_what_was_shown(narrated, change):
+    """The evidence is what the narrator saw, kept when it was asked: an edit or
+    a rename afterwards does not rewrite it, and the claim is no longer current
+    until it is narrated again."""
+    before = {c.key: c.shown() for c in claims(narrated)}
+    if change == "text":
+        narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
+                         " (SELECT message_id FROM narration_messages WHERE number = 1 LIMIT 1)")
+    else:
+        narrated.execute("UPDATE persons SET name = 'Ada Lovelace' WHERE id = ?",
+                         (person(narrated, ADA),))
+    found = claims(narrated)
+    assert {c.key: c.shown() for c in found} == before
+    assert not all(c.current for c in found)
+    narrate(narrated, FakeLLM())
+    assert all(c.current for c in claims(narrated))
+
+
+def test_a_rebuilt_window_does_not_redate_what_was_shown(narrated):
+    """M5 can re-cut its windows, and with them the heading over a message:
+    the date the prompt showed stays the one it showed."""
+    before = {c.key: c.shown() for c in claims(narrated)}
+    narrated.execute("UPDATE windows SET first_ts = first_ts - 40 * 86400")
+    assert {c.key: c.shown() for c in claims(narrated)} == before
+
+
+def test_a_narration_from_before_the_lines_were_kept_is_rebuilt_then_filled_in(narrated):
+    """An older database has no shown lines: its claims read as they always
+    did, and the next narrate that finds the prompt unchanged fills them in
+    without asking the model again."""
+    before = {c.key: c.shown() for c in claims(narrated)}
+    narrated.execute("UPDATE narration_messages SET speaker = NULL, text = NULL, day = NULL")
+    assert {c.key: c.shown() for c in claims(narrated)} == before
+    llm = FakeLLM()
+    narrate(narrated, llm)
+    assert llm.calls == []
+    assert narrated.execute("SELECT count(*) FROM narration_messages WHERE text IS NULL"
+                            ).fetchone()[0] == 0
+    assert {c.key: c.shown() for c in claims(narrated)} == before
+
+
+def test_an_older_table_gains_the_shown_columns(story):
+    """narration_messages made before the columns existed gets them, empty."""
+    story.execute("""CREATE TABLE narration_messages (person_id INTEGER NOT NULL,
+        chat_kind TEXT NOT NULL, number INTEGER NOT NULL, message_id INTEGER NOT NULL,
+        PRIMARY KEY (person_id, chat_kind, number))""")
+    build_selections(story, model_id=FAKE)
+    narrate(story, FakeLLM())
+    columns = {r[1] for r in story.execute("PRAGMA table_info(narration_messages)")}
+    assert {"speaker", "text", "day"} <= columns
+    assert len(claims(story)) == 4
+
+
+def test_claims_are_read_in_a_few_queries_not_per_citation(narrated):
+    statements = []
+    narrated.set_trace_callback(statements.append)
+    found = claims(narrated)
+    narrated.set_trace_callback(None)
+    assert sum(len(c.cited) for c in found) > 4
+    assert len(statements) <= 4
 
 
 def test_the_numbers_cited_are_the_ones_the_sentence_wrote(narrated):
@@ -424,6 +488,10 @@ def test_a_changed_source_is_asked_about_again_and_only_there(narrated):
     ground(narrated, FakeEmbedder(), FakeJudge())
     narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
                      " (SELECT message_id FROM narration_messages WHERE number = 3 LIMIT 1)")
+    unchanged = FakeJudge()             # until it is narrated again, it was shown the old text
+    ground(narrated, FakeEmbedder(), unchanged)
+    assert unchanged.asked == []
+    narrate(narrated, FakeLLM())
     again = FakeJudge()
     ground(narrated, FakeEmbedder(), again)
     assert [u.split("Statement: ")[1].splitlines()[0] for _, u, _ in again.asked] == [SECOND]
