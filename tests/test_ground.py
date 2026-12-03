@@ -1929,3 +1929,12 @@ def test_an_old_label_two_evidences_could_answer_for_comes_up_again(narrated):
     gold.record(narrated, claims(narrated))
     assert narrated.execute("SELECT count(*) FROM gold_evidence WHERE claim_key = ?",
                             (first.key,)).fetchone()[0] == 0
+
+
+def test_reviewing_a_label_shows_and_keeps_the_sentence_it_was_given_on(narrated):
+    first, second = _twins(narrated)
+    _give_on(narrated, second, "supported")
+    done, out = review(narrated, ["n"] + ["k"] * 20)
+    assert second.shown("    ") in out and first.shown("    ") not in out
+    assert narrated.execute("SELECT evidence_hash FROM gold_evidence WHERE claim_key = ?",
+                            (second.key,)).fetchone()[0] == judges.evidence_hash(second)

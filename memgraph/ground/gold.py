@@ -346,11 +346,12 @@ def review(conn: sqlite3.Connection, *, read=None, out=None, only: str | None = 
     ensure(conn)
     found = load_claims(conn)
     record(conn, found)
-    have = labels(conn, found)
+    have = matching(conn, found)          # per sentence: the one each label was given on
+    at = lambda c: (c.person_id, c.chat_kind, c.position)  # noqa: E731
     wanted = {"y": "supported", "n": "unsupported"}.get(only)
     # Same order as labelling, once per key, only what the owner asked to see.
-    todo = [c for c in dict((c.key, c) for c in reversed(order(found)) if c.current).values()
-            if c.key in have and (wanted is None or have[c.key] == wanted)][::-1]
+    todo = [c for c in dict((c.key, c) for c in reversed(order(found)) if at(c) in have).values()
+            if wanted is None or have[at(c)] == wanted][::-1]
     done = {"reviewed": 0, "changed": 0, "deleted": 0}
     if not todo:
         print("No labels to review" + (f" marked {only}" if only else "") + ".", file=out)
@@ -359,7 +360,7 @@ def review(conn: sqlite3.Connection, *, read=None, out=None, only: str | None = 
     i = 0
     while i < len(todo):
         claim = todo[i]
-        now = have[claim.key]            # each key comes up once, so this is still current
+        now = have[at(claim)]            # each key comes up once, so this is still current
         print(f"\n— {i + 1} of {len(todo)} —   your label: "
               + ("y — the messages show it" if now == "supported" else "n — they do not"),
               file=out)
@@ -377,7 +378,7 @@ def review(conn: sqlite3.Connection, *, read=None, out=None, only: str | None = 
             new = "supported" if answer == "y" else "unsupported"
             if new != now:
                 _give(conn, claim, new)
-                have[claim.key] = new
+                have[at(claim)] = new
                 done["changed"] += 1
                 print("  (changed)", file=out)
         elif answer == "d":

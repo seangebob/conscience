@@ -44,11 +44,18 @@ def _has(conn, name):
     return bool(conn.execute("SELECT 1 FROM sqlite_master WHERE name = ?", (name,)).fetchone())
 
 
+def _place(c) -> tuple:
+    """Where a sentence is: its relationship and position, as gold.matching keys it."""
+    return (c.person_id, c.chat_kind, c.position)
+
+
 def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
     found = load_claims(conn)
-    sorted_ = gold.sort(conn, found)            # read-only: the labels that count, and the rest
-    labels, again = sorted_["valid"], sorted_["review"]
-    labelled = sum(c.key in labels for c in found)
+    # Read-only: each sentence's label, matched on the evidence it was given on
+    # (two sentences can share a key and show different messages), and the rest.
+    given = gold.matching(conn, found)
+    again = gold.sort(conn, found)["review"]
+    labelled = sum(_place(c) in given for c in found)
     checks = {(p, k, pos): (s, j, v) for p, k, pos, s, j, v in conn.execute(
         "SELECT person_id, chat_kind, position, similarity, judge, verdict FROM claim_checks")} \
         if _has(conn, "claim_checks") else {}
@@ -101,7 +108,7 @@ def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
                 # Your own answer is always shown: it cannot sway itself. The
                 # judge's stays hidden until labelling is done.
                 mark = {"supported": "y — the messages show it",
-                        "unsupported": "n — they do not"}.get(labels.get(c.key))
+                        "unsupported": "n — they do not"}.get(given.get(_place(c)))
                 yours = f"your label **{mark}**" if mark else \
                     "your label: to give again (its messages read differently now)" \
                     if c.key in again else \

@@ -151,3 +151,20 @@ def test_a_label_on_changed_messages_is_marked_to_give_again(judged):
     text, counts = review.render(judged, show_verdicts=False)
     again = text.count("your label: to give again")
     assert again > 0 and counts["labelled"] == counts["total"] - again
+
+
+def test_a_label_counts_for_the_sentence_it_was_given_on_only(judged):
+    """Two sentences share a key and show different messages; only the second
+    is labelled. The file counts that one label once, not for both, and the
+    first stays unlabelled."""
+    from memgraph.ground import gold
+    from tests.test_ground import _give_on, _twins
+
+    first, second = _twins(judged)
+    ground(judged, FakeEmbedder(), FakeJudge(default="no"))
+    judged.execute("DELETE FROM gold_labels") if judged.execute(
+        "SELECT 1 FROM sqlite_master WHERE name = 'gold_labels'").fetchone() else None
+    _give_on(judged, second, "supported")
+    text, counts = review.render(judged, show_verdicts=False)
+    assert counts["labelled"] == 1 and not counts["revealed"]
+    assert list(gold.matching(judged)) == [(second.person_id, second.chat_kind, second.position)]
