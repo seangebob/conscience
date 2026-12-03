@@ -11,8 +11,9 @@ Everything Apple-specific lives here (see "Real-data profile" in milestone.md):
 - chat_handle_join lists only *current* members. Anyone who posted and later
   left is reported as a former member, so group participation stays complete.
 - One chat_identifier can name several chats (the same group over iMessage and
-  SMS). An unlinked message's room is the one with its identifier and its
-  transport; if that leaves more than one, the room stays unknown.
+  SMS). An unlinked message's room is the only chat with its identifier, or
+  the only one with it on the message's own transport; otherwise it stays
+  unknown.
 - A message with no date is skipped, recorded as `no_timestamp`: dated as
   zero it would sit at 2001-01-01, years before anything real.
 """
