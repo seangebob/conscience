@@ -68,6 +68,7 @@ memgraph/
 │   ├── embed.py             ONNX on the CPU, cached by text
 │   ├── index.py             every vector in one matrix
 │   ├── select.py            8 picks per relationship
+│   ├── run.py               all three, the last picks kept until new ones are complete
 │   ├── display.py           owner-run view (messages)
 │   └── verify.py
 │
