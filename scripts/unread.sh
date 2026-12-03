@@ -19,10 +19,18 @@ if [[ "${1:-}" != "--no-snapshot" ]]; then
 fi
 [[ -r "$CHAT_DB" ]] || { echo "unread: no snapshot yet — run ./scripts/snapshot.sh" >&2; exit 1; }
 
-# Names come from memory.db if it exists; without it, the handle stands in.
+# Names come from memory.db once `memgraph resolve` has filled it; before
+# that (no memory.db, or only `ingest` run), the handle stands in.
 names="SELECT NULL AS raw, NULL AS name WHERE 0"
 attach=""
+resolved=0
 if [[ -r "$MEMORY_DB" ]]; then
+  # The path goes to sqlite3 as an argument here, never into SQL text.
+  resolved="$(sqlite3 -readonly "$MEMORY_DB" "SELECT count(*) FROM sqlite_master
+    WHERE type = 'table' AND name IN ('handles', 'handle_keys', 'person_handles', 'persons');" \
+    2>/dev/null || echo 0)"
+fi
+if [[ "$resolved" == "4" ]]; then
   attach="ATTACH '$MEMORY_DB' AS mem;"
   names="SELECT h.raw, p.name FROM mem.handles h
          JOIN mem.handle_keys k ON k.handle_id = h.id
