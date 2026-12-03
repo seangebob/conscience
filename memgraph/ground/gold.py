@@ -120,7 +120,9 @@ def _vouched(conn: sqlite3.Connection, found: list[Claim], given: dict, on: dict
         digest, created = made.get(rel, (None, None))
         if digest and digest == now[rel] and created <= when[c.key]:
             out.setdefault(c.key, set()).add(judges.evidence_hash(c))
-    return out
+    # Two sentences with that key, showing different evidence, could each be
+    # what the label answered for: nothing says which, so it is asked again.
+    return {key: shown for key, shown in out.items() if len(shown) == 1}
 
 
 def sort(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
