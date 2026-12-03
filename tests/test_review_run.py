@@ -168,3 +168,20 @@ def test_a_label_counts_for_the_sentence_it_was_given_on_only(judged):
     text, counts = review.render(judged, show_verdicts=False)
     assert counts["labelled"] == 1 and not counts["revealed"]
     assert list(gold.matching(judged)) == [(second.person_id, second.chat_kind, second.position)]
+
+
+def test_the_file_waits_on_exactly_what_labelling_asks(judged):
+    """What --label still asks and what the file counts as unlabelled agree:
+    verdicts show when, and only when, there is nothing left to ask."""
+    from memgraph.ground import gold
+    from tests.test_ground import _twins
+
+    first, second = _twins(judged)
+    ground(judged, FakeEmbedder(), FakeJudge(default="no"))
+    asked = len(gold.pending(judged))
+    label(judged, ["y"] * (asked - 1))                        # all but the last showing
+    text, counts = review.render(judged, show_verdicts=False)
+    assert len(gold.pending(judged)) == 1 and not counts["revealed"]
+    label(judged, ["y"])
+    text, counts = review.render(judged, show_verdicts=False)
+    assert gold.pending(judged) == [] and counts["revealed"]
