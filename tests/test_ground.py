@@ -1683,3 +1683,14 @@ def test_the_command_says_the_sentences_changed(narrated, tmp_path, monkeypatch,
     narrated.commit()
     assert main(["ground"]) == 1
     assert "changed while they were being checked" in capsys.readouterr().err
+
+
+def test_one_check_reads_the_sentences_twice_and_no_citation_alone(narrated):
+    """Once to check them, once to see they did not change before the verdicts
+    are kept: never once per citation, nor again for the report."""
+    statements = []
+    narrated.set_trace_callback(statements.append)
+    ground(narrated, FakeEmbedder(), FakeJudge())
+    narrated.set_trace_callback(None)
+    assert sum("FROM claims" in s and "cited_message_ids" in s for s in statements) == 2
+    assert not any("nm.message_id = " in s for s in statements)
