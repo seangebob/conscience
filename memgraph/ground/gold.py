@@ -20,6 +20,15 @@ pruned: each is filed under the claim's stable key (the sentence and the
 source's own ids for what it cites), and a sentence narrated again, word for
 word from the same messages, finds its label waiting. A label stores the key,
 one word, and when — no text.
+
+A label answers for the messages as they were shown, so it is tied to them:
+gold_evidence keeps a fingerprint of what labelling showed (the judge's
+evidence hash). A label counts only for a current sentence (see evidence.py)
+showing that same evidence. If its sentence was narrated again from messages
+that read differently, the label needs review: `ground --label` asks it again.
+Until its sentence is current again, a label waits. A label from before the
+fingerprints were kept is taken as given on what its sentence shows the
+first time labelling or `ground` sees it current.
 """
 
 import hashlib
@@ -27,6 +36,7 @@ import sqlite3
 import sys
 from datetime import datetime, timezone
 
+from memgraph.ground import judge as judges
 from memgraph.ground.evidence import Claim, claims as load_claims
 
 LABELS = ("supported", "unsupported")
@@ -39,8 +49,14 @@ GOLD_SCHEMA = [
         label       TEXT NOT NULL CHECK (label IN ('supported', 'unsupported')),
         labelled_at TEXT NOT NULL
     )""",
+    # What each label was given on: a hash of the cited messages as shown, no text.
+    """CREATE TABLE IF NOT EXISTS gold_evidence (
+        claim_key     TEXT PRIMARY KEY,
+        evidence_hash TEXT NOT NULL,
+        recorded_at   TEXT NOT NULL
+    )""",
 ]
-PERSISTENT = ("gold_labels",)
+PERSISTENT = ("gold_labels", "gold_evidence")
 
 INTRO = """\
 For each sentence below, answer one question: do the messages under it show
@@ -59,9 +75,68 @@ def ensure(conn: sqlite3.Connection) -> None:
         conn.execute(stmt)
 
 
-def labels(conn: sqlite3.Connection) -> dict[str, str]:
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _stored(conn: sqlite3.Connection) -> tuple[dict[str, str], dict[str, str]]:
+    """Every label given, and the evidence each was given on. Works read-only:
+    a database without the tables yet has neither."""
+    have = {n for (n,) in conn.execute(
+        "SELECT name FROM sqlite_master WHERE name IN ('gold_labels', 'gold_evidence')")}
+    given = dict(conn.execute("SELECT claim_key, label FROM gold_labels")) \
+        if "gold_labels" in have else {}
+    on = dict(conn.execute("SELECT claim_key, evidence_hash FROM gold_evidence")) \
+        if "gold_evidence" in have else {}
+    return given, on
+
+
+def sort(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
+    """Each label given, sorted: `valid` (key -> label) for a current sentence
+    showing the evidence it was given on (or given before that was kept),
+    `review` (key -> label) for a current sentence now showing other evidence,
+    and `waiting` for the rest."""
+    found = load_claims(conn) if found is None else found
+    given, on = _stored(conn)
+    shown: dict[str, set[str]] = {}
+    for c in found:
+        if c.current:
+            shown.setdefault(c.key, set()).add(judges.evidence_hash(c))
+    valid, review = {}, {}
+    for key, label in given.items():
+        if key not in shown:
+            continue
+        if key not in on or on[key] in shown[key]:
+            valid[key] = label
+        else:
+            review[key] = label
+    return {"valid": valid, "review": review, "waiting": len(given) - len(valid) - len(review)}
+
+
+def labels(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict[str, str]:
+    """The labels that count: on a current sentence, given on what it shows."""
+    return sort(conn, found)["valid"]
+
+
+def record(conn: sqlite3.Connection, found: list[Claim]) -> int:
+    """Tie each label from before fingerprints were kept to the evidence its
+    current sentence shows now. Returns how many were tied."""
     ensure(conn)
-    return dict(conn.execute("SELECT claim_key, label FROM gold_labels"))
+    given, on = _stored(conn)
+    rows = {c.key: (c.key, judges.evidence_hash(c), _now()) for c in found
+            if c.current and c.key in given and c.key not in on}
+    conn.executemany("INSERT INTO gold_evidence (claim_key, evidence_hash, recorded_at)"
+                     " VALUES (?, ?, ?)", list(rows.values()))
+    return len(rows)
+
+
+def _give(conn: sqlite3.Connection, claim: Claim, label: str) -> None:
+    """Store a label and the evidence it was given on."""
+    now = _now()
+    conn.execute("INSERT OR REPLACE INTO gold_labels (claim_key, label, labelled_at)"
+                 " VALUES (?, ?, ?)", (claim.key, label, now))
+    conn.execute("INSERT OR REPLACE INTO gold_evidence (claim_key, evidence_hash, recorded_at)"
+                 " VALUES (?, ?, ?)", (claim.key, judges.evidence_hash(claim), now))
 
 
 def order(found: list[Claim]) -> list[Claim]:
@@ -69,41 +144,79 @@ def order(found: list[Claim]) -> list[Claim]:
     return sorted(found, key=lambda c: hashlib.sha256(c.key.encode()).hexdigest())
 
 
-def counts(conn: sqlite3.Connection) -> dict:
-    """How many of the current sentences carry a label, and of which kind. Counts only."""
-    have = labels(conn)
-    keys = {c.key for c in load_claims(conn)}
-    current = [label for key, label in have.items() if key in keys]
+def counts(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
+    """How many of the current sentences carry a label that counts, and of which
+    kind; how many need review, and how many wait for their sentence. Counts only."""
+    sorted_ = sort(conn, found)
+    current = list(sorted_["valid"].values())
     return {"labelled": len(current), "supported": current.count("supported"),
             "unsupported": current.count("unsupported"),
-            "waiting": len(have) - len(current)}     # for sentences not narrated just now
+            "review": len(sorted_["review"]),
+            "waiting": sorted_["waiting"]}           # for sentences not narrated just now
+
+
+def _held(conn: sqlite3.Connection, key: str) -> tuple:
+    """A key's label and evidence rows as they stand, for undo."""
+    return (conn.execute("SELECT label, labelled_at FROM gold_labels WHERE claim_key = ?",
+                         (key,)).fetchone(),
+            conn.execute("SELECT evidence_hash, recorded_at FROM gold_evidence"
+                         " WHERE claim_key = ?", (key,)).fetchone())
+
+
+def _put_back(conn: sqlite3.Connection, key: str, held: tuple) -> None:
+    label, evidence = held
+    conn.execute("DELETE FROM gold_labels WHERE claim_key = ?", (key,))
+    conn.execute("DELETE FROM gold_evidence WHERE claim_key = ?", (key,))
+    if label:
+        conn.execute("INSERT INTO gold_labels (claim_key, label, labelled_at) VALUES (?, ?, ?)",
+                     (key, *label))
+    if evidence:
+        conn.execute("INSERT INTO gold_evidence (claim_key, evidence_hash, recorded_at)"
+                     " VALUES (?, ?, ?)", (key, *evidence))
 
 
 def session(conn: sqlite3.Connection, *, read=None, out=None, limit: int | None = None) -> int:
-    """Ask the owner about unlabelled sentences until they stop. Shows text:
-    for the owner's own terminal. Returns how many labels were added."""
+    """Ask the owner about unlabelled sentences, and labels whose messages now
+    read differently, until they stop. Shows text: for the owner's own
+    terminal. Returns how many labels were given."""
     out = out or sys.stdout
     read = read or input                 # looked up now, not when this was defined
     conn.isolation_level = None          # every label commits as it is given
     ensure(conn)
     found = load_claims(conn)
-    have = labels(conn)
+    record(conn, found)
+    sorted_ = sort(conn, found)
+    have, again = sorted_["valid"], sorted_["review"]
     # One label per key: the same sentence citing the same messages in two
-    # narrations (direct and group, say) is one question, asked once.
-    todo = list({c.key: c for c in reversed(order(found)) if c.key not in have}.values())[::-1]
+    # narrations (direct and group, say) is one question, asked once. A
+    # sentence not current waits: what it shows is not what its messages say.
+    todo = list({c.key: c for c in reversed(order(found))
+                 if c.current and c.key not in have}.values())[::-1]
     done = sum(c.key in have for c in found)
     if not found:
         print("No sentences to label: `memgraph narrate` has kept none yet.", file=out)
         return 0
+    stale = len({c.key for c in found if not c.current})
+    waits = (f"; {stale:,} wait until `memgraph narrate` writes them again (the messages they"
+             " cite read differently now)") if stale else ""
     if not todo:
-        print(f"Every one of the {len(found):,} sentences is labelled.", file=out)
+        print(("Every current sentence is labelled" + waits + ".") if stale else
+              f"Every one of the {len(found):,} sentences is labelled.", file=out)
         return 0
     print(INTRO, file=out)
-    added: list[tuple[str, int]] = []      # (key, where in `todo`), newest last, for undo
+    if stale:
+        print(f"Not asked: {waits[2:]}.", file=out)
+    if again:
+        print(f"{len(again):,} of your labels come up again: the messages their sentences cite"
+              " read differently now.", file=out)
+    added: list[tuple[str, int, tuple]] = []   # (key, where in `todo`, rows before), for undo
     i = 0
     while i < len(todo) and (limit is None or len(added) < limit):
         claim = todo[i]
         print(f"\n— {done + len(added) + 1} of {min(TARGET, len(found))} —", file=out)
+        if claim.key in again:
+            print("  (you labelled this " + ("y" if again[claim.key] == "supported" else "n")
+                  + " before; the messages it cites have changed since)", file=out)
         print(f"\n  {claim.text}\n", file=out)
         print(claim.shown("    "), file=out)
         try:
@@ -114,18 +227,16 @@ def session(conn: sqlite3.Connection, *, read=None, out=None, limit: int | None 
             break
         if answer == "u":
             if added:
-                key, i = added.pop()       # back to it; anything skipped since comes round again
-                conn.execute("DELETE FROM gold_labels WHERE claim_key = ?", (key,))
+                key, i, before = added.pop()   # back to it; anything skipped since comes round again
+                _put_back(conn, key, before)
                 print("  (last label undone)", file=out)
             else:
                 print("  (nothing to undo this session)", file=out)
             continue
         if answer in ("y", "n"):
-            conn.execute(
-                "INSERT INTO gold_labels (claim_key, label, labelled_at) VALUES (?, ?, ?)",
-                (claim.key, "supported" if answer == "y" else "unsupported",
-                 datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")))
-            added.append((claim.key, i))
+            before = _held(conn, claim.key)
+            _give(conn, claim, "supported" if answer == "y" else "unsupported")
+            added.append((claim.key, i, before))
         elif answer != "s":
             print("  Type y, n, s, u or q.", file=out)
             continue
@@ -154,10 +265,12 @@ def review(conn: sqlite3.Connection, *, read=None, out=None, only: str | None = 
     read = read or input
     conn.isolation_level = None          # every change commits as it is made
     ensure(conn)
-    have = labels(conn)
+    found = load_claims(conn)
+    record(conn, found)
+    have = labels(conn, found)
     wanted = {"y": "supported", "n": "unsupported"}.get(only)
     # Same order as labelling, once per key, only what the owner asked to see.
-    todo = [c for c in dict((c.key, c) for c in reversed(order(load_claims(conn)))).values()
+    todo = [c for c in dict((c.key, c) for c in reversed(order(found)) if c.current).values()
             if c.key in have and (wanted is None or have[c.key] == wanted)][::-1]
     done = {"reviewed": 0, "changed": 0, "deleted": 0}
     if not todo:
@@ -184,14 +297,13 @@ def review(conn: sqlite3.Connection, *, read=None, out=None, only: str | None = 
         elif answer in ("y", "n"):
             new = "supported" if answer == "y" else "unsupported"
             if new != now:
-                conn.execute("UPDATE gold_labels SET label = ?, labelled_at = ? WHERE claim_key = ?",
-                             (new, datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-                              claim.key))
+                _give(conn, claim, new)
                 have[claim.key] = new
                 done["changed"] += 1
                 print("  (changed)", file=out)
         elif answer == "d":
             conn.execute("DELETE FROM gold_labels WHERE claim_key = ?", (claim.key,))
+            conn.execute("DELETE FROM gold_evidence WHERE claim_key = ?", (claim.key,))
             done["deleted"] += 1
             print("  (deleted: `ground --label` will ask it again)", file=out)
         else:
