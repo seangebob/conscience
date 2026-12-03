@@ -1616,3 +1616,48 @@ def test_changing_a_label_in_review_records_its_evidence_and_deleting_drops_it(n
     given = dict(narrated.execute("SELECT claim_key, label FROM gold_labels"))
     assert len(given) == 3 and set(on) == set(given)      # tied on review; the deleted one gone
     assert sorted(given.values()) == ["supported", "supported", "unsupported"]
+
+
+# --- verdicts are kept only for the sentences they were about ---------------------------
+
+def test_sentences_changed_while_checking_keep_the_last_result(narrated):
+    """narrate run alongside: the sentences change while the judge is asked.
+    Those verdicts are about sentences that are gone, so none are kept."""
+    from memgraph.ground import ClaimsChanged
+
+    ground(narrated, FakeEmbedder(), FakeJudge())
+    before = (sorted(map(tuple, narrated.execute("SELECT * FROM claim_checks"))),
+              narrated.execute("SELECT count(*) FROM ground_runs").fetchone()[0])
+
+    class Alongside(FakeJudge):
+        def generate(self, system, user, **kw):
+            narrated.execute("UPDATE claims SET text = 'You and them said something else.'"
+                             " WHERE position = 0")
+            return super().generate(system, user, **kw)
+
+    narrated.execute("DELETE FROM judgements")             # so the judge is asked again
+    with pytest.raises(ClaimsChanged):
+        ground(narrated, FakeEmbedder(), Alongside())
+    after = (sorted(map(tuple, narrated.execute("SELECT * FROM claim_checks"))),
+             narrated.execute("SELECT count(*) FROM ground_runs").fetchone()[0])
+    assert after == before
+
+
+def test_unchanged_sentences_are_kept_as_checked(narrated):
+    r = ground(narrated, FakeEmbedder(), FakeJudge())
+    assert r["claims"] == len(claims(narrated)) > 0
+
+
+def test_the_command_says_the_sentences_changed(narrated, tmp_path, monkeypatch, capsys):
+    import memgraph.db
+    from memgraph.__main__ import main
+    from memgraph.ground import ClaimsChanged, checks as checks_module
+
+    def changed(*args, **kw):
+        raise ClaimsChanged("the sentences changed while they were being checked")
+    monkeypatch.setattr(checks_module, "ground", changed)
+    monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    narrated.commit()
+    assert main(["ground"]) == 1
+    assert "changed while they were being checked" in capsys.readouterr().err

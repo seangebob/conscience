@@ -26,3 +26,7 @@ GROUND_OBJECTS = [
 def drop_ground(conn: sqlite3.Connection) -> None:
     for kind, name in GROUND_OBJECTS:
         conn.execute(f"DROP {kind.upper()} IF EXISTS {name}")
+
+
+class ClaimsChanged(RuntimeError):
+    """The sentences changed while ground was checking them: its verdicts were not kept."""

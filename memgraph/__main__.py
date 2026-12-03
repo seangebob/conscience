@@ -33,6 +33,7 @@ from datetime import datetime
 from memgraph import doctor, netguard
 from memgraph.db import SyncedLocationError
 from memgraph.narrate.llm import ModelUnavailable
+from memgraph.ground import ClaimsChanged
 from memgraph.resolve.overrides import OverridesError
 from memgraph.retrieve.model import ModelMissing
 
@@ -538,7 +539,7 @@ def main(argv=None) -> int:
         if args.command == "spot-check":
             return cmd_spot_check(args.n, args.seed)
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
-            OverridesError, ModelMissing, ModelUnavailable) as error:
+            OverridesError, ModelMissing, ModelUnavailable, ClaimsChanged) as error:
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):
             step = missing_step(str(error)) or (
