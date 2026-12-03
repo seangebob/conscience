@@ -380,10 +380,16 @@ def _signal_group(group: int, number: int) -> bool:
 
 
 def _stop_group(process: subprocess.Popen | None) -> None:
-    """Stop a command that is still running and everything it started (its
-    process group), and reap it: SIGTERM, then SIGKILL for what is left after
-    GRACE seconds."""
-    if process is None or process.poll() is not None:
+    """Stop a command and everything it started (its process group), and reap
+    it: SIGTERM, then SIGKILL for what is left after GRACE seconds.
+
+    The group is signalled even when the command itself has already exited:
+    children it left behind are still in its group. A group's id is not given
+    to a new process while any member is left, and netlog cancels within
+    seconds of the command ending, so the signal reaches only the run's own
+    processes (an empty group just answers that nothing is left).
+    """
+    if process is None:
         return
     group = process.pid
     if _signal_group(group, signal.SIGTERM):
@@ -470,6 +476,7 @@ def _lock(folder: Path) -> int | None:
 def _watch(args, folder: Path, command: list[str], out) -> int:
     raw = folder / ".nettop.csv"                      # every app's connections: deleted below
     logger = control = run = fd = None
+    finished = False
     done = threading.Event()
     signals = _exit_on_signals()
     try:                                              # cleanup covers the file from its creation
@@ -507,9 +514,11 @@ def _watch(args, folder: Path, command: list[str], out) -> int:
         data = raw.read_bytes()
         sockets = parse(data.decode(errors="replace"))
         problem = capture_problem(data, stopped, ended)
+        finished = True
     finally:
         done.set()
-        _stop_group(run)                              # only if cancelled: it has ended otherwise
+        if not finished:                              # cancelled, even after the command ended
+            _stop_group(run)
         _stop(control)
         _stop(logger)
         if fd is not None:
