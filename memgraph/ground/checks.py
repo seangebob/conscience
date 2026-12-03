@@ -114,15 +114,15 @@ def verifier_passes(conn: sqlite3.Connection) -> bool | None:
 
 
 def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict):
-    """The current sentences the owner labelled, once per key, with what the verifier read."""
+    """The current sentences the owner labelled, once per key, with what the
+    verifier read of the one the label answers for. `have` is gold.matching()."""
     from memgraph.ground.calibrate import Labelled
 
     rows = {}
     for claim, score in zip(found, scores):
-        if claim.key in have and claim.key not in rows:
-            rows[claim.key] = Labelled(claim.key, round(score, 6),
-                                       answers.get((claim.person_id, claim.chat_kind,
-                                                    claim.position)), have[claim.key])
+        at = (claim.person_id, claim.chat_kind, claim.position)
+        if at in have and claim.key not in rows:
+            rows[claim.key] = Labelled(claim.key, round(score, 6), answers.get(at), have[at])
     return list(rows.values())
 
 
@@ -149,7 +149,7 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
     asked = judges.judge_all(conn, found, judge, progress=progress, prune=False) \
         if judge else None
     answers = asked["answers"] if asked else {}
-    rows_labelled = labelled(found, scores, answers, gold.labels(conn, found))
+    rows_labelled = labelled(found, scores, answers, gold.matching(conn, found))
     fitted = calibrate.fit(rows_labelled) if len(rows_labelled) >= gold.MINIMUM else None
     if fitted:
         low = fitted.low

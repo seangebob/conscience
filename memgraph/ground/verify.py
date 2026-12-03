@@ -97,7 +97,7 @@ def review_calibration_current(conn) -> Finding:
     at = [stored[(c.person_id, c.chat_kind, c.position)] for c in found]
     rows = labelled(found, [s for s, _ in at],
                     {(c.person_id, c.chat_kind, c.position): j for c, (_, j) in zip(found, at)},
-                    gold.labels(conn))
+                    gold.matching(conn, found))
     fit = calibrate.fit(rows) if len(rows) >= gold.MINIMUM else None
     now = (1, fit.low, fit.agreement) if fit else (0,)
     ok = tuple(run[:3] if fit else run[:1]) == now
