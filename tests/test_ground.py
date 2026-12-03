@@ -1371,9 +1371,13 @@ def test_labelling_and_reviewing_show_the_dates_too(narrated):
     assert first.shown("    ") in out
 
 
-def test_a_message_past_midnight_keeps_its_windows_heading(narrated):
+@pytest.mark.parametrize("older", [False, True])
+def test_a_message_past_midnight_keeps_its_windows_heading(narrated, older):
     """The prompt dates a window by its first message; one sent after midnight in
-    that window is still shown under the earlier day, so the judge must see it there."""
+    that window is still shown under the earlier day, so the judge must see it there
+    — on an older database too, where the heading is rebuilt from the windows."""
+    if older:
+        narrated.execute("UPDATE narration_messages SET speaker = NULL, text = NULL, day = NULL")
     c = claims(narrated)[0]
     last = c.cited[-1]
     before = last.day
@@ -1829,3 +1833,31 @@ def test_an_old_label_older_than_its_narration_comes_up_again(narrated):
     _as_before_fingerprints(narrated)
     narrated.execute("UPDATE gold_labels SET labelled_at = '2000-01-01T00:00:00Z'")
     assert gold.counts(narrated)["review"] == 4
+
+
+def test_the_command_reads_the_sentences_three_times_and_no_citation_alone(
+        narrated, tmp_path, monkeypatch):
+    """`memgraph ground` on an older database (no shown lines kept): twice to
+    check (before and after asking), once to verify — never per citation."""
+    import memgraph.db
+    from memgraph.__main__ import main
+
+    label(narrated, ["y", "y", "n", "n"])
+    _as_before_fingerprints(narrated)
+    narrated.commit()
+    statements = []
+    real = memgraph.db.open_memory
+
+    def traced(*args, **kw):
+        conn = real(*args, **kw)
+        conn.set_trace_callback(statements.append)
+        return conn
+    monkeypatch.setattr(memgraph.db, "open_memory", traced)
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")
+    import memgraph.retrieve.embed as embed
+    monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
+    assert main(["ground"]) in (0, 1)
+    loads = sum("FROM claims" in s and "cited_message_ids" in s for s in statements)
+    lookups = sum("wm.message_id = " in s or "nm.message_id = " in s for s in statements)
+    assert (loads, lookups) == (3, 0)
