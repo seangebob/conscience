@@ -111,8 +111,22 @@ def test_without_the_flag_it_takes_a_snapshot_first(data, tmp_path):
 
 
 def test_every_database_it_opens_is_opened_read_only():
-    """It only reads; -readonly makes that the database's rule, not just this script's."""
+    """It only reads; -readonly makes that the database's rule, not just this script's.
+    Three opens: memory.db, to see whether it is resolved yet; the snapshot (with
+    memory.db attached) for the list; the snapshot for the count."""
     import re
 
     calls = re.findall(r"^\s*(?:[\w\"$]+=\"\$\()?(sqlite3\b[^\n]*)", SCRIPT.read_text(), re.M)
-    assert len(calls) == 2 and all(" -readonly " in f" {c} " for c in calls)
+    assert len(calls) == 3 and all(" -readonly " in f" {c} " for c in calls)
+
+
+def test_a_partly_built_memory_db_falls_back_to_handles(data):
+    """Tables from `ingest` but not all of `resolve`'s: handles stand in."""
+    plain = rows(run(data, "--no-snapshot").stdout)          # no memory.db at all
+    conn = memory_db(data / "memory.db")
+    conn.execute("CREATE TABLE IF NOT EXISTS persons (id INTEGER PRIMARY KEY, name TEXT)")
+    conn.commit()
+    conn.close()
+    r = run(data, "--no-snapshot")
+    assert r.returncode == 0, r.stderr
+    assert ADA in r.stdout and rows(r.stdout) == plain
