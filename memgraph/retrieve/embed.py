@@ -123,32 +123,60 @@ def from_blob(blob: bytes) -> np.ndarray:
     return np.frombuffer(blob, dtype="<f4")
 
 
-def embed_windows(conn: sqlite3.Connection, embedder) -> dict:
-    """Embed every window whose text the cache does not already hold."""
+def usable(blob: bytes, dim: int) -> bool:
+    """A cached vector that can be trusted: `dim` little-endian float32s, every
+    one finite, of unit length. NaN fails every comparison, so a test of the
+    norm alone lets it through: finiteness is checked first."""
+    if not isinstance(blob, bytes) or len(blob) != dim * 4:
+        return False
+    v = from_blob(blob)
+    return bool(np.isfinite(v).all()) and abs(float(np.linalg.norm(v)) - 1.0) <= 1e-3
+
+
+class BadVector(ValueError):
+    pass
+
+
+def embed_texts(conn: sqlite3.Connection, embedder, needed: dict[str, str]) -> dict:
+    """Add to the cache a vector for every text in `needed` (hash -> text) that
+    has no usable one. Each batch commits as it is made, so a failure keeps the
+    vectors already made for the next try. A cached vector that is not usable
+    (see usable()) is made again, not reused."""
     conn.isolation_level = None
     for stmt in CACHE_SCHEMA:
         conn.execute(stmt)
-    needed = windows.texts(conn)
-    have = {h for (h,) in conn.execute(
-        "SELECT text_hash FROM embedding_cache WHERE model = ?", (embedder.model_id,))}
+    have = {h for h, blob in conn.execute(
+        "SELECT text_hash, vector FROM embedding_cache WHERE model = ?", (embedder.model_id,))
+        if usable(blob, embedder.dim)}
     missing = sorted(h for h in needed if h not in have)
-
     started = time.perf_counter()
     for start in range(0, len(missing), BATCH):
         chunk = missing[start:start + BATCH]
         vectors, tokens = embedder.encode([needed[h] for h in chunk], return_tokens=True)
+        blobs = [to_blob(v) for v in vectors]
+        if len(blobs) != len(chunk) or not all(usable(b, embedder.dim) for b in blobs):
+            raise BadVector(f"{embedder.model_id} gave a vector that is not {embedder.dim}"
+                            " finite numbers of unit length: none of this batch was kept")
         conn.execute("BEGIN IMMEDIATE")
         try:
             conn.executemany(
-                "INSERT INTO embedding_cache (model, text_hash, tokens, vector) VALUES (?, ?, ?, ?)",
-                [(embedder.model_id, h, n, to_blob(v)) for h, n, v in zip(chunk, tokens, vectors)])
+                "INSERT OR REPLACE INTO embedding_cache (model, text_hash, tokens, vector)"
+                " VALUES (?, ?, ?, ?)",
+                [(embedder.model_id, h, n, b) for h, n, b in zip(chunk, tokens, blobs)])
             conn.execute("COMMIT")
         except BaseException:
             conn.execute("ROLLBACK")
             raise
-    seconds = time.perf_counter() - started
+    return {"needed": len(needed), "embedded": len(missing),
+            "seconds": time.perf_counter() - started}
 
-    conn.execute("BEGIN IMMEDIATE")
+
+def finish(conn: sqlite3.Connection, embedder, made: dict, *,
+           manage_transaction: bool = True) -> dict:
+    """Once the windows are the ones `made` embedded for: prune what no window
+    needs, record the run, and report."""
+    if manage_transaction:
+        conn.execute("BEGIN IMMEDIATE")
     try:
         # Nothing about a message outlives it here: a vector no window needs —
         # its messages deleted, or made by a model no longer pinned — goes.
@@ -160,20 +188,28 @@ def embed_windows(conn: sqlite3.Connection, embedder) -> dict:
             "INSERT INTO embedding_runs (run_at, model, needed, embedded, reused, pruned, seconds)"
             " VALUES (?, ?, ?, ?, ?, ?, ?)",
             (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), embedder.model_id,
-             len(needed), len(missing), len(needed) - len(missing), pruned, round(seconds, 3)))
-        conn.execute("COMMIT")
+             made["needed"], made["embedded"], made["needed"] - made["embedded"], pruned,
+             round(made["seconds"], 3)))
+        if manage_transaction:
+            conn.execute("COMMIT")
     except BaseException:
-        conn.execute("ROLLBACK")
+        if manage_transaction:
+            conn.execute("ROLLBACK")
         raise
-
     cut, = conn.execute(
         "SELECT count(*) FROM embedding_cache WHERE model = ? AND tokens > ?",
         (embedder.model_id, embedder.max_tokens)).fetchone()
     return {"model": embedder.model_id, "windows": conn.execute(
                 "SELECT count(*) FROM windows").fetchone()[0],
-            "needed": len(needed), "embedded": len(missing),
-            "reused": len(needed) - len(missing), "pruned": pruned,
-            "seconds": seconds, "cut_short": cut, "max_tokens": embedder.max_tokens}
+            "needed": made["needed"], "embedded": made["embedded"],
+            "reused": made["needed"] - made["embedded"], "pruned": pruned,
+            "seconds": made["seconds"], "cut_short": cut, "max_tokens": embedder.max_tokens}
+
+
+def embed_windows(conn: sqlite3.Connection, embedder) -> dict:
+    """Embed every window whose text the cache does not already hold usably."""
+    made = embed_texts(conn, embedder, windows.texts(conn))
+    return finish(conn, embedder, made)
 
 
 def format_report(r: dict) -> str:
