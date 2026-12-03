@@ -15,7 +15,9 @@ prints is about the made-up people, so it is safe to show anyone.
 are skipped and said to be, and every step before them still runs. With
 --require-model (the recorded offline run, scripts/offline_demo.sh) the pinned
 model must be ready before anything runs: a server that answers is not enough,
-and a run that would skip them fails instead.
+and a run that would skip them fails instead. `ground` is told so too, so a
+model gone by the time it starts fails it rather than leaving it to check by
+similarity alone.
 """
 
 import argparse
@@ -103,7 +105,10 @@ def main(argv=None, out=None) -> int:
                 continue
         print(f"\n=== {step}", file=out, flush=True)
         live = out is sys.stdout          # a terminal sees each step as it runs
-        done = subprocess.run([sys.executable, "-m", "memgraph", step], env=env,
+        command = [sys.executable, "-m", "memgraph", step]
+        if args.require_model and step == "ground":
+            command.append("--require-model")     # narrate always needs it; ground falls back
+        done = subprocess.run(command, env=env,
                               stdout=None if live else subprocess.PIPE,
                               stderr=None if live else subprocess.STDOUT, text=True)
         if done.stdout:
