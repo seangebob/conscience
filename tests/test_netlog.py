@@ -75,7 +75,8 @@ def test_endpoints_split_in_either_tool_s_spelling(endpoint, proto, expected):
 @pytest.mark.parametrize("host, interface, local", [
     ("127.0.0.1", "", True), ("::1", "", True), ("*", "", True), ("fe80::1", "", False),
     ("10.0.0.2", "lo0", True), ("192.0.2.1", "en0", False), ("20.184.175.13", "", False),
-    ("2607:f8b0::1", "", False),
+    ("2607:f8b0::1", "", False), ("fe80::2%en0", "", False), ("fe80::1", "lo0", True),
+    ("fe80::1%lo0", "", True), ("FE80::1%LO0", "", True),
 ])
 def test_local_means_this_machine(host, interface, local):
     assert netlog.is_local(host, interface) is local
@@ -174,3 +175,12 @@ def test_a_nettop_connection_to_an_ipv6_link_local_peer_is_outside():
 def test_an_lsof_connection_to_an_ipv6_link_local_peer_is_outside():
     held = {(100, "Python", "[fe80::1%en0]:50000->[fe80::2%en0]:443")}
     assert netlog.held_outside(held)
+
+
+def test_link_local_over_loopback_is_still_this_mac():
+    """macOS gives lo0 its own link-local address, fe80::1%lo0: a connection to
+    it never leaves the machine, in either tool's view."""
+    found = netlog.parse(log(row("Python.100"),
+                             row("tcp6 fe80::1%lo0.50000<->fe80::1%lo0.11434", "lo0")))
+    assert len(found) == 1 and not netlog.outside(found[0])
+    assert not netlog.held_outside({(100, "Python", "[fe80::1%lo0]:50000->[fe80::1%lo0]:11434")})

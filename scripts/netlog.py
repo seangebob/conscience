@@ -109,10 +109,15 @@ def split_endpoint(endpoint: str, proto: str) -> tuple[str, str]:
 
 
 def is_local(host: str, interface: str = "") -> bool:
-    if interface == "lo0" or host in ("*", "", "localhost", "::1", "::"):
+    """Whether a far end is this Mac: loopback, a listener's or unconnected
+    socket's wildcard, or anything over lo0. An IPv6 link-local address
+    (fe80::) is not, by itself: another machine on the same network has one
+    too. Only on loopback (interface lo0, or lsof's zone, fe80::1%lo0) is it
+    this Mac."""
+    host, _, zone = host.lower().partition("%")
+    if interface == "lo0" or zone == "lo0" or host in ("*", "", "localhost", "::1", "::"):
         return True
-    host = host.lower()
-    return host.startswith(("127.", "::ffff:127.", "fe80:"))
+    return host.startswith(("127.", "::ffff:127."))
 
 
 def outside(s: Socket) -> bool:
