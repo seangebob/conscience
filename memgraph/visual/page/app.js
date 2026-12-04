@@ -114,40 +114,82 @@ const when = document.getElementById("when");
 const panel = document.getElementById("panel");
 const play = document.getElementById("play");
 let selected = null;
-let drawn = { nodes: [], edges: [] };
+let drawn = { nodes: [], edges: [] };   // made once; a new layout only moves them
+let laid = null;                        // the last full layout, and the size it was for
+let shown = null;                       // the size the drawing fits now
 
-function draw() {
-  graph.replaceChildren();
+function frame() {
   const { width, height } = graph.getBoundingClientRect();
-  const pos = layout(DATA.nodes, DATA.edges, width || 900, height || 600);
-  const at = new Map(DATA.nodes.map((node, i) => [node.id, pos[i]]));
+  return { width: width || 900, height: height || 600 };
+}
+
+function build() {
+  const index = new Map(DATA.nodes.map((node, i) => [node.id, i]));
   const maxM = Math.max(1, ...DATA.nodes.filter(n => n.kind !== "self").map(n => n.messages));
   const maxW = Math.max(1, ...DATA.edges.map(e => e.weight));
   const edgeLayer = svg("g"), nodeLayer = svg("g");
-  graph.append(edgeLayer, nodeLayer);
+  graph.replaceChildren(edgeLayer, nodeLayer);
   drawn = { nodes: [], edges: [] };
   for (const e of DATA.edges) {
-    const a = at.get(e.source), b = at.get(e.target);
-    if (!a || !b) continue;
-    const line = svg("line", { x1: a.x, y1: a.y, x2: b.x, y2: b.y, class: "edge " + e.kind,
+    const a = index.get(e.source), b = index.get(e.target);
+    if (a === undefined || b === undefined) continue;
+    const line = svg("line", { class: "edge " + e.kind,
       "stroke-width": 1 + 4 * Math.log1p(e.weight) / Math.log1p(maxW) });
     edgeLayer.append(line);
-    drawn.edges.push({ data: e, line });
+    drawn.edges.push({ data: e, line, a, b });
   }
-  for (const node of DATA.nodes) {
-    const p = at.get(node.id);
+  DATA.nodes.forEach((node, i) => {
     const r = node.kind === "self" ? 14 : 6 + 20 * Math.sqrt(node.messages / maxM);
-    const g = svg("g", { class: "node " + node.kind, transform: `translate(${p.x},${p.y})`,
-      tabindex: 0, role: "button" });
+    const g = svg("g", { class: "node " + node.kind, tabindex: 0, role: "button" });
     const title = svg("title"); title.textContent = `${node.label}: ${node.messages} messages`;
     const label = svg("text", { x: r + 4, y: 4 }); label.textContent = node.label;
     g.append(title, svg("circle", { r }), label);
     g.addEventListener("click", () => select(node));
     g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") select(node); });
     nodeLayer.append(g);
-    drawn.nodes.push({ data: node, g });
-  }
+    drawn.nodes.push({ data: node, g, i });
+  });
   fade();
+}
+
+function place(pos) {
+  for (const { line, a, b } of drawn.edges) {
+    line.setAttribute("x1", pos[a].x); line.setAttribute("y1", pos[a].y);
+    line.setAttribute("x2", pos[b].x); line.setAttribute("y2", pos[b].y);
+  }
+  for (const { g, i } of drawn.nodes) g.setAttribute("transform", `translate(${pos[i].x},${pos[i].y})`);
+}
+
+// The full layout: on load, and once a resize has stopped.
+function draw() {
+  const { width, height } = frame();
+  if (!laid || laid.width !== width || laid.height !== height) {
+    laid = { pos: layout(DATA.nodes, DATA.edges, width, height), width, height };
+  }
+  shown = { width, height };
+  place(laid.pos);
+}
+
+// While the window is being resized: the last layout, stretched to fit. It
+// costs one pass over the nodes, keeps every node on screen, and moves the
+// same elements, so focus and an open panel stay where they are.
+function stretch(width, height) {
+  const from = bounds(laid.width, laid.height), to = bounds(width, height);
+  const sx = (to.right - to.left) / (from.right - from.left);
+  const sy = (to.bottom - to.top) / (from.bottom - from.top);
+  return laid.pos.map(p => ({ x: to.left + (p.x - from.left) * sx, y: to.top + (p.y - from.top) * sy }));
+}
+
+const SETTLE = 200;   // ms without a resize before the full layout runs again
+let settling = null;
+
+function resized() {
+  const { width, height } = frame();
+  if (width === shown.width && height === shown.height) return;
+  shown = { width, height };
+  place(stretch(width, height));
+  clearTimeout(settling);
+  settling = setTimeout(draw, SETTLE);
 }
 
 function fade() {
@@ -275,8 +317,9 @@ if (DATA.weeks > 0) {
   slider.max = DATA.weeks - 1;
   slider.value = DATA.weeks - 1;
   slider.addEventListener("input", fade);
-  window.addEventListener("resize", draw);
+  window.addEventListener("resize", resized);
   sparkline();
+  build();
   draw();
 
   // A link can open a view: #week=40&node=5 (add &cites=open to open every citation).
