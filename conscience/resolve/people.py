@@ -209,15 +209,19 @@ def _name_key(name: str | None) -> str | None:
 
 
 def _one_person_cards(contact_ids_by_key: dict[str, set[int]], names: dict[int, str | None],
-                      kinds: dict[int, str]) -> dict[int, int]:
+                      kinds: dict[int, str], sources: dict[int, frozenset[str]]) -> dict[int, int]:
     """Cards that are one person's, kept in more than one account.
 
     Contacts combines a card across databases only by its unique ID, and a
     person saved in both iCloud and Google has two. Two cards that share a
     handle are treated as one person only when they carry the same name and
-    kind: a shared number alone could be a family landline or a typo, and
-    nothing is merged on a guess. Returns each card's representative: the
-    lowest id among the cards it is combined with (itself if none).
+    kind, and every card in the group comes from a different Contacts
+    database: a shared number alone could be a family landline or a typo, and
+    two same-named cards in one account were kept apart on purpose (a parent
+    and child sharing a home number). Nothing is merged on a guess; a group
+    with two cards from one account is not combined at all. Returns each
+    card's representative: the lowest id among the cards it is combined with
+    (itself if none).
     """
     parent = {c: c for ids in contact_ids_by_key.values() for c in ids}
 
@@ -236,7 +240,23 @@ def _one_person_cards(contact_ids_by_key: dict[str, set[int]], names: dict[int, 
         roots = sorted({find(c) for c in ids})
         for r in roots[1:]:
             parent[r] = roots[0]
-    return {c: find(c) for c in parent}
+
+    groups: dict[int, list[int]] = {}
+    for c in parent:
+        groups.setdefault(find(c), []).append(c)
+    card_of = {}
+    for root, cards in groups.items():
+        seen: set[str] = set()
+        one_account_each = True
+        for c in cards:
+            card_sources = sources.get(c, frozenset())
+            if not card_sources or seen & card_sources:
+                one_account_each = False       # source unknown, or two cards in one account
+                break
+            seen |= card_sources
+        for c in cards:
+            card_of[c] = root if one_account_each else c
+    return card_of
 
 
 def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *,
@@ -257,16 +277,20 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
     contact_ids_by_key: dict[str, set[int]] = {}
     contact_names: dict[int, str | None] = {}
     contact_kinds: dict[int, str] = {}
+    contact_sources: dict[int, frozenset[str]] = {}
     if _has_table(conn, "contact_handles"):
         for row in conn.execute(
-            "SELECT ch.key, ch.kind, ch.contact_id, c.name, c.kind AS contact_kind"
+            "SELECT ch.key, ch.kind, ch.contact_id, c.name, c.kind AS contact_kind, c.sources"
             " FROM contact_handles ch JOIN contacts c ON c.id = ch.contact_id"
         ):
             contact_ids_by_key.setdefault(row["key"], set()).add(row["contact_id"])
             contact_names[row["contact_id"]] = row["name"]
             contact_kinds[row["contact_id"]] = row["contact_kind"]
+            contact_sources[row["contact_id"]] = frozenset(
+                s for s in (row["sources"] or "").split(",") if s)
             key_kinds.setdefault(row["key"], row["kind"])
-    card_of = _one_person_cards(contact_ids_by_key, contact_names, contact_kinds)
+    card_of = _one_person_cards(contact_ids_by_key, contact_names, contact_kinds,
+                                 contact_sources)
     combined_cards = sum(1 for c, r in card_of.items() if c != r)
     contact_ids_by_key = {key: {card_of[c] for c in ids} for key, ids in contact_ids_by_key.items()}
     shared_contact_keys = {
@@ -397,9 +421,9 @@ def format_report(report: dict) -> str:
         f"unclassified               {report['unknown']:>6,}\n"
         f"people with >1 handle      {report['multi_handle_people']:>6,}\n"
         f"Contact cards combined     {report.get('combined_contact_cards', 0):>6,}"
-        "   (one person's cards in more than one account: same handle, same name)\n"
+        "   (one person's cards in more than one account: same handle, same name, one card per account)\n"
         f"shared Contact keys        {report.get('shared_contact_keys', 0):>6,}"
-        "   (left anonymous: on cards with different names; name them in overrides.toml)\n"
+        "   (left anonymous: cards with different names, or two in one account; name them in overrides.toml)\n"
         f"your own handles           {report['self_handles']:>6,}\n"
         f"messages attributed        {report['messages_resolved']:>6,} of "
         f"{report['messages_attributable']:,}"

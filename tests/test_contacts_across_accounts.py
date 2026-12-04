@@ -2,8 +2,9 @@
 
 Contacts combines cards across databases only by their unique ID; someone
 saved in both iCloud and Google has two. Cards that share a handle are one
-person when, and only when, they carry the same name and kind. Anything else
-stays as it was: the shared handle is left anonymous and reported.
+person when, and only when, they carry the same name and kind and each comes
+from a different account. Anything else stays as it was: the shared handle is
+left anonymous and reported.
 """
 
 from conscience.demo.contactsdb import ContactsDB
@@ -126,7 +127,8 @@ def test_the_rule_on_its_own():
     by_key = {"k1": {1, 2}, "k2": {2, 3}, "k3": {4, 5}, "k4": {6}}
     names = {1: "Ada", 2: "ada", 3: "Ada", 4: "Ada", 5: "Bob", 6: None}
     kinds = dict.fromkeys(names, "person")
-    assert _one_person_cards(by_key, names, kinds) == {1: 1, 2: 1, 3: 1, 4: 4, 5: 5, 6: 6}
+    sources = {c: frozenset({f"db{c}"}) for c in names}
+    assert _one_person_cards(by_key, names, kinds, sources) == {1: 1, 2: 1, 3: 1, 4: 4, 5: 5, 6: 6}
 
 
 def test_two_cards_without_names_are_not_combined(mem, tmp_path):
@@ -137,3 +139,49 @@ def test_two_cards_without_names_are_not_combined(mem, tmp_path):
     report = resolve_all(mem, [a, b])
     assert person_of(mem, "mailto:first@example.com") != person_of(mem, "mailto:second@example.com")
     assert report["combined_contact_cards"] == 0
+
+
+def test_same_named_cards_in_one_account_stay_apart(mem, tmp_path):
+    # A parent and child with the same name, both on the family landline.
+    book = ContactsDB(tmp_path / "icloud.abcddb")
+    for uid, mobile in (("uid-senior", BOB), ("uid-junior", "(613) 555-0199")):
+        pk = book.contact(uid, first="Ada", last="Lovelace")
+        book.phone(pk, ADA)
+        book.phone(pk, mobile)
+    path = book.done()
+    for h in (ADA, BOB, "(613) 555-0199"):
+        add_handle(mem, h)
+    report = resolve_all(mem, [path])
+    assert tuple(named(mem, f"tel:{ADA}")) == (None, None)
+    assert person_of(mem, f"tel:{BOB}") != person_of(mem, "tel:+16135550199")
+    assert report["combined_contact_cards"] == 0 and report["shared_contact_keys"] == 1
+
+
+def test_a_group_reaching_two_cards_in_one_account_is_not_combined(mem, tmp_path):
+    # Two same-named cards in iCloud, each sharing a different number with one
+    # Google card that has both: which of them is the Google card? Nothing is combined.
+    book = ContactsDB(tmp_path / "icloud.abcddb")
+    for uid, handle in (("uid-1", ADA), ("uid-2", BOB)):
+        book.phone(book.contact(uid, first="Ada"), handle)
+    icloud = book.done()
+    book = ContactsDB(tmp_path / "google.abcddb")
+    pk = book.contact("uid-g", first="Ada")
+    book.phone(pk, ADA)
+    book.phone(pk, BOB)
+    google = book.done()
+    for h in (ADA, BOB):
+        add_handle(mem, h)
+    report = resolve_all(mem, [icloud, google])
+    assert report["combined_contact_cards"] == 0
+
+
+def test_the_rule_needs_each_card_in_a_different_account():
+    by_key = {"k1": {1, 2}, "k2": {2, 3}}
+    names = dict.fromkeys((1, 2, 3), "Ada")
+    kinds = dict.fromkeys(names, "person")
+    apart = {1: frozenset({"a"}), 2: frozenset({"b"}), 3: frozenset({"c"})}
+    assert _one_person_cards(by_key, names, kinds, apart) == {1: 1, 2: 1, 3: 1}
+    one_account_twice = {**apart, 3: frozenset({"a"})}           # 1 and 3 both in account a
+    assert _one_person_cards(by_key, names, kinds, one_account_twice) == {1: 1, 2: 2, 3: 3}
+    unknown = {**apart, 3: frozenset()}
+    assert _one_person_cards(by_key, names, kinds, unknown) == {1: 1, 2: 2, 3: 3}
