@@ -104,6 +104,7 @@ const graph = document.getElementById("graph");
 const slider = document.getElementById("week");
 const when = document.getElementById("when");
 const panel = document.getElementById("panel");
+const play = document.getElementById("play");
 let selected = null;
 let drawn = { nodes: [], edges: [] };
 
@@ -239,8 +240,19 @@ function sparkline() {
   });
 }
 
+// No messages yet: say so, and what to run, rather than draw an empty timeline.
+function empty() {
+  panel.replaceChildren(el("h2", {}, "Nothing to show yet"),
+    el("p", { class: "note" }, "There are no messages in memory.db yet. Run `memgraph ingest`, "
+      + "then `memgraph resolve` and `memgraph graph`, and write this page again with `memgraph visual`."));
+  graph.setAttribute("aria-label", "Nothing to show yet: there are no messages");
+  when.textContent = "no weeks yet";
+  slider.disabled = true;
+  play.disabled = true;
+}
+
 let timer = null;
-document.getElementById("play").addEventListener("click", ev => {
+play.addEventListener("click", ev => {
   if (timer) { clearInterval(timer); timer = null; ev.target.textContent = "▶"; return; }
   if (Number(slider.value) >= DATA.weeks - 1) slider.value = 0;
   ev.target.textContent = "❚❚";
@@ -251,19 +263,23 @@ document.getElementById("play").addEventListener("click", ev => {
   }, 90);
 });
 
-slider.max = Math.max(0, DATA.weeks - 1);
-slider.value = Math.max(0, DATA.weeks - 1);
-slider.addEventListener("input", fade);
-window.addEventListener("resize", draw);
-sparkline();
-draw();
+if (DATA.weeks > 0) {
+  slider.max = DATA.weeks - 1;
+  slider.value = DATA.weeks - 1;
+  slider.addEventListener("input", fade);
+  window.addEventListener("resize", draw);
+  sparkline();
+  draw();
 
-// A link can open a view: #week=40&node=5 (add &cites=open to open every citation).
-const asked = new URLSearchParams(location.hash.slice(1));
-if (asked.has("week")) { slider.value = Number(asked.get("week")); fade(); }
-const chosen = DATA.nodes.find(n => String(n.id) === asked.get("node"));
-if (chosen) {
-  select(chosen);
-  if (asked.get("cites") === "open") for (const chip of panel.querySelectorAll("button.cite")) chip.click();
+  // A link can open a view: #week=40&node=5 (add &cites=open to open every citation).
+  const asked = new URLSearchParams(location.hash.slice(1));
+  if (asked.has("week")) { slider.value = Number(asked.get("week")); fade(); }
+  const chosen = DATA.nodes.find(n => String(n.id) === asked.get("node"));
+  if (chosen) {
+    select(chosen);
+    if (asked.get("cites") === "open") for (const chip of panel.querySelectorAll("button.cite")) chip.click();
+  }
+} else {
+  empty();
 }
 document.body.dataset.ready = "1";   // for the headless check: the page ran
