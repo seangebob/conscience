@@ -79,9 +79,13 @@ def _messaged_edges(conn: sqlite3.Connection, nodes: dict[int, int],
     return len(sent)
 
 
-def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
-                      self_node: int | None) -> int:
-    """Two people who both posted in one group chat, weighted by that chat."""
+def group_posts(conn: sqlite3.Connection, nodes: dict[int, int],
+                self_node: int | None) -> dict[int, dict[int, list[tuple[int, int]]]]:
+    """{chat_id: {node: [(message_id, ts), …]}}: who posted in each group chat.
+
+    Co-presence is built from this, and the timeline lights its edges from it,
+    so the two cannot disagree about which posts support a pair.
+    """
     posts: dict[int, dict[int, list[tuple[int, int]]]] = defaultdict(lambda: defaultdict(list))
     for chat_id, person_id, message_id, ts in conn.execute(
         "SELECT m.chat_id, pm.person_id, pm.message_id, pm.ts_unix"
@@ -100,10 +104,15 @@ def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
             " ORDER BY ts_unix, id"
         ):
             posts[chat_id][self_node].append((message_id, ts))
+    return posts
 
+
+def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
+                      self_node: int | None) -> int:
+    """Two people who both posted in one group chat, weighted by that chat."""
     pairs: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
     witnesses: dict[tuple[int, int], list[int]] = {}
-    for by_node in posts.values():
+    for by_node in group_posts(conn, nodes, self_node).values():
         present = sorted(by_node)
         for i, a in enumerate(present):
             for b in present[i + 1:]:
