@@ -2,9 +2,9 @@
 
 import pytest
 
-from memgraph.graph.build import build_graph
-from memgraph.graph.schema import EVIDENCE_SAMPLE
-from memgraph.visual.export import activity, build
+from conscience.graph.build import build_graph
+from conscience.graph.schema import EVIDENCE_SAMPLE
+from conscience.visual.export import activity, build
 from tests.fixtures.memdb import add_chat, add_handle, add_message, memory_db
 from tests.fixtures.story import ADA, BOB, ME, MONDAY, WEEK, places, resolve
 

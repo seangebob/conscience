@@ -7,8 +7,8 @@ from pathlib import Path
 
 import pytest
 
-from memgraph.sources.imessage import STYLE_DIRECT, STYLE_GROUP
-from memgraph.demo.chatdb import APPLE_EPOCH, ChatDB, ns
+from conscience.sources.imessage import STYLE_DIRECT, STYLE_GROUP
+from conscience.demo.chatdb import APPLE_EPOCH, ChatDB, ns
 from tests.fixtures.memdb import add_handle, memory_db
 from tests.fixtures.story import resolve
 
@@ -59,7 +59,7 @@ def named(data):
 
 
 def run(data, *args):
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(data)}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(data)}
     return subprocess.run(["bash", str(SCRIPT), *args], env=env, capture_output=True, text=True)
 
 
@@ -104,8 +104,8 @@ def test_with_no_snapshot_it_says_how_to_take_one(tmp_path):
 
 
 def test_without_the_flag_it_takes_a_snapshot_first(data, tmp_path):
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(data),
-           "MEMGRAPH_MESSAGES_DIR": str(tmp_path / "no-messages-here")}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(data),
+           "CONSCIENCE_MESSAGES_DIR": str(tmp_path / "no-messages-here")}
     r = subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True)
     assert r.returncode != 0 and "cannot read" in r.stderr     # snapshot.sh's own refusal
 
@@ -172,7 +172,7 @@ fi
 exec "{real}" "$@"
 """)
     (bin_ / "sqlite3").chmod(0o700)
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(data), "PATH": f"{bin_}:{os.environ['PATH']}"}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(data), "PATH": f"{bin_}:{os.environ['PATH']}"}
     r = subprocess.run(["bash", str(SCRIPT), "--no-snapshot"], env=env, capture_output=True,
                        text=True)
     assert r.returncode == 0, r.stderr

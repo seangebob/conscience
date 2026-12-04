@@ -101,7 +101,7 @@ def test_needs_a_person(db):
 
 def test_before_resolve_says_what_to_run(tmp_path):
     code, out = run(tmp_path / "missing.db", "--person", "ada")
-    assert code == 1 and "memgraph resolve" in out
+    assert code == 1 and "conscience resolve" in out
 
 
 def test_messages_without_text_are_skipped_even_when_searching(db):

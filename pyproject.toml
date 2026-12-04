@@ -1,5 +1,5 @@
 [project]
-name = "memgraph"
+name = "conscience"
 version = "0.1.0"
 description = "Fully local personal memory graph with citation-grounded narration."
 readme = "README.md"

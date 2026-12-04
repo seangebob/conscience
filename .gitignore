@@ -417,7 +417,7 @@ FodyWeavers.xsd
 *.msm
 *.msp
 
-# --- memory-graph: personal data must never be committed ---
+# --- conscience: personal data must never be committed ---
 data/
 *.db
 *.db-wal

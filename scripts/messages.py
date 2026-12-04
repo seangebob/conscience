@@ -29,9 +29,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from memgraph import netguard  # noqa: E402
-from memgraph.db import MEMORY_DB  # noqa: E402
-from memgraph.signal.display import find_person  # noqa: E402
+from conscience import netguard  # noqa: E402
+from conscience.db import MEMORY_DB  # noqa: E402
+from conscience.signal.display import find_person  # noqa: E402
 
 
 def day(value: str) -> datetime:
@@ -73,7 +73,7 @@ def main(argv=None, db: Path = MEMORY_DB, out=None) -> int:
     has_people = conn and conn.execute(
         "SELECT 1 FROM sqlite_master WHERE name = 'person_messages'").fetchone()
     if not has_people:
-        print("No people in memory.db yet: run `memgraph ingest` and `memgraph resolve` first.",
+        print("No people in memory.db yet: run `conscience ingest` and `conscience resolve` first.",
               file=out)
         return 1
 
@@ -119,5 +119,5 @@ def main(argv=None, db: Path = MEMORY_DB, out=None) -> int:
 
 
 if __name__ == "__main__":
-    netguard.install()  # offline, like every memgraph command
+    netguard.install()  # offline, like every conscience command
     sys.exit(main())

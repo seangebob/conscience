@@ -7,8 +7,8 @@ the demo history, whose truth is known before anything checks them.
     uv run python scripts/planted.py --list              # every planted sentence, and its scene
 
 Made-up people only, so everything it prints can be shown. The judge's answers
-are cached in ~/Library/Caches/memgraph; a re-run asks nothing it has asked.
-See memgraph/demo/planted.py.
+are cached in ~/Library/Caches/conscience; a re-run asks nothing it has asked.
+See conscience/demo/planted.py.
 """
 
 import argparse
@@ -17,12 +17,12 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from memgraph import netguard  # noqa: E402
-from memgraph.demo import planted  # noqa: E402
-from memgraph.ground import trial  # noqa: E402
+from conscience import netguard  # noqa: E402
+from conscience.demo import planted  # noqa: E402
+from conscience.ground import trial  # noqa: E402
 
 # Not personal data: beside the embedding model's cache, not in the data folder.
-DEFAULT_CACHE = Path.home() / "Library" / "Caches" / "memgraph" / "planted-judgements.db"
+DEFAULT_CACHE = Path.home() / "Library" / "Caches" / "conscience" / "planted-judgements.db"
 
 
 def main(argv=None, out=None, embedder=None, model=None) -> int:
@@ -43,13 +43,13 @@ def main(argv=None, out=None, embedder=None, model=None) -> int:
             print(f"  {'TRUE ' if p.shown else 'FALSE'} {p.kind:<13} {p.claim.text}", file=out)
         return 0
     if embedder is None:
-        from memgraph.retrieve.embed import Embedder
+        from conscience.retrieve.embed import Embedder
         embedder = Embedder()
     if args.no_judge:
         print(planted.format_score(planted.score(planted.check(found, embedder))), file=out)
         return 0
     if model is None:
-        from memgraph.narrate import llm
+        from conscience.narrate import llm
         model = llm.Ollama()
     args.cache.parent.mkdir(parents=True, exist_ok=True)
     cache = sqlite3.connect(args.cache)
@@ -65,7 +65,7 @@ def main(argv=None, out=None, embedder=None, model=None) -> int:
 
 if __name__ == "__main__":
     netguard.install()
-    from memgraph.narrate.llm import ModelUnavailable
+    from conscience.narrate.llm import ModelUnavailable
     try:
         sys.exit(main())
     except ModelUnavailable as error:

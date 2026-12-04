@@ -28,13 +28,13 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from memgraph import netguard  # noqa: E402
-from memgraph.db import MEMORY_DB, ensure_local  # noqa: E402
-from memgraph.ground import gold, judge as judges  # noqa: E402
-from memgraph.ground.evidence import claims as load_claims  # noqa: E402
-from memgraph.narrate.parse import PREAMBLE  # noqa: E402
-from memgraph.narrate.prompt import SYSTEM, build  # noqa: E402
-from memgraph.signal.display import _who  # noqa: E402
+from conscience import netguard  # noqa: E402
+from conscience.db import MEMORY_DB, ensure_local  # noqa: E402
+from conscience.ground import gold, judge as judges  # noqa: E402
+from conscience.ground.evidence import claims as load_claims  # noqa: E402
+from conscience.narrate.parse import PREAMBLE  # noqa: E402
+from conscience.narrate.prompt import SYSTEM, build  # noqa: E402
+from conscience.signal.display import _who  # noqa: E402
 
 WHY = {"uncited": "no citation", "unknown_citation": "cited a number it was not shown",
        "malformed": "not one cited statement", "preamble": "a heading"}
@@ -134,11 +134,11 @@ def main(argv=None, db: Path = MEMORY_DB, out=None) -> int:
     args = parser.parse_args(argv)
     out = out or sys.stdout
     if not Path(db).exists():
-        print("No memory.db yet: run the pipeline up to `memgraph narrate` first.", file=out)
+        print("No memory.db yet: run the pipeline up to `conscience narrate` first.", file=out)
         return 1
     conn = sqlite3.connect(f"{Path(db).resolve().as_uri()}?mode=ro", uri=True)
     if not _has(conn, "narrations"):
-        print("Nothing narrated yet: run `uv run python -m memgraph narrate` first.", file=out)
+        print("Nothing narrated yet: run `uv run python -m conscience narrate` first.", file=out)
         return 1
     text, n = render(conn, args.show_verdicts)
     target = args.out or Path(db).parent / "review.md"

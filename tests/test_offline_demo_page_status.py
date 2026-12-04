@@ -35,7 +35,7 @@ def test_offline_demo_does_not_claim_it_opened_a_page_when_it_did_not(
         **os.environ,
         "PATH": f"{tmp_path}:/usr/bin:/bin",
         "OPEN_ATTEMPTS": str(calls),
-        "MEMGRAPH_NO_OPEN": "1" if suppress_open else "",
+        "CONSCIENCE_NO_OPEN": "1" if suppress_open else "",
     }
     result = subprocess.run(
         ["bash", str(ROOT / "scripts/offline_demo.sh")],
@@ -50,7 +50,7 @@ def test_offline_demo_does_not_claim_it_opened_a_page_when_it_did_not(
 
 @pytest.mark.parametrize("suppress_open, opener_status, said", [
     (False, 0, "Opened it in your browser."),
-    (True, 0, "Not opening it (MEMGRAPH_NO_OPEN is set)."),
+    (True, 0, "Not opening it (CONSCIENCE_NO_OPEN is set)."),
     (False, 9, "Could not open it (open exited 9)"),
 ])
 def test_offline_demo_names_the_page_and_says_what_became_of_it(
@@ -73,13 +73,13 @@ def test_offline_demo_names_the_page_and_says_what_became_of_it(
         **os.environ,
         "PATH": f"{tmp_path}:/usr/bin:/bin",
         "OPEN_ATTEMPTS": str(calls),
-        "MEMGRAPH_NO_OPEN": "1" if suppress_open else "",
+        "CONSCIENCE_NO_OPEN": "1" if suppress_open else "",
     }
     result = subprocess.run(
         ["bash", str(ROOT / "scripts/offline_demo.sh")],
         env=env, capture_output=True, text=True, timeout=20,
     )
-    page = str(Path.home() / "Library/Application Support/memgraph-demo/visual/index.html")
+    page = str(Path.home() / "Library/Application Support/conscience-demo/visual/index.html")
     assert result.returncode == 0                 # the run passed; opening is not the run
     assert f"Written: {page}" in result.stdout and said in result.stdout
     opened = calls.read_text().splitlines() if calls.exists() else []

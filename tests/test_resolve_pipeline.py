@@ -4,12 +4,12 @@ import sqlite3
 
 import pytest
 
-import memgraph.db as db_paths
-import memgraph.resolve.suggest as suggest_step
-from memgraph.__main__ import cmd_resolve, main
-from memgraph.db import open_memory
-from memgraph.ingest.pipeline import ingest
-from memgraph.resolve.overrides import OverridesError
+import conscience.db as db_paths
+import conscience.resolve.suggest as suggest_step
+from conscience.__main__ import cmd_resolve, main
+from conscience.db import open_memory
+from conscience.ingest.pipeline import ingest
+from conscience.resolve.overrides import OverridesError
 from tests.test_sources import FakeSource
 
 M2_TABLES = (
@@ -69,7 +69,7 @@ def test_invalid_overrides_preserve_previous_complete_state(tmp_path, monkeypatc
 
 
 def configure_doctor(monkeypatch, data, memory):
-    from memgraph import doctor
+    from conscience import doctor
 
     monkeypatch.setattr(doctor, "MEMORY_DB", memory)
     monkeypatch.setattr(doctor, "CONTACTS_DIR", data / "snapshots/contacts")
@@ -79,7 +79,7 @@ def configure_doctor(monkeypatch, data, memory):
 
 @pytest.mark.parametrize("change", ["edit", "add", "remove", "overrides"])
 def test_contacts_and_override_changes_make_resolution_stale(tmp_path, monkeypatch, change):
-    from memgraph.demo.contactsdb import ContactsDB
+    from conscience.demo.contactsdb import ContactsDB
 
     data, memory = configure(tmp_path, monkeypatch)
     directory = data / "snapshots/contacts"
@@ -153,15 +153,15 @@ def test_people_before_resolve_points_to_resolve(tmp_path, monkeypatch, capsys):
     assert main(["people"]) == 1
 
     captured = capsys.readouterr()
-    assert "python -m memgraph resolve" in captured.err
-    assert "python -m memgraph ingest" not in captured.err
+    assert "python -m conscience resolve" in captured.err
+    assert "python -m conscience ingest" not in captured.err
 
 
 def test_people_with_stale_m2_schema_points_to_resolve(tmp_path, monkeypatch, capsys):
     """A stale M2 schema means ingest has run and resolve is out of date.
     The test sets that state up rather than assuming it — it once passed only
     because the owner's real memory.db supplied the ingested messages."""
-    import memgraph.__main__ as cli
+    import conscience.__main__ as cli
 
     configure(tmp_path, monkeypatch)
 
@@ -171,4 +171,4 @@ def test_people_with_stale_m2_schema_points_to_resolve(tmp_path, monkeypatch, ca
     monkeypatch.setattr(cli, "cmd_people", stale_schema)
     assert main(["people"]) == 1
     captured = capsys.readouterr()
-    assert "python -m memgraph resolve" in captured.err
+    assert "python -m conscience resolve" in captured.err

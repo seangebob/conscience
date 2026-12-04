@@ -7,12 +7,12 @@ from pathlib import Path
 
 import pytest
 
-from memgraph.ground import judge as judges
-from memgraph.ground.checks import ground
-from memgraph.ground.evidence import claims
-from memgraph.narrate.generate import narrate
-from memgraph.narrate.prompt import SYSTEM, build
-from memgraph.retrieve.select import build_selections
+from conscience.ground import judge as judges
+from conscience.ground.checks import ground
+from conscience.ground.evidence import claims
+from conscience.narrate.generate import narrate
+from conscience.narrate.prompt import SYSTEM, build
+from conscience.retrieve.select import build_selections
 from tests.fixtures.fake_embedder import FakeEmbedder
 from tests.fixtures.story import FAKE, story  # noqa: F401  (story is a fixture)
 from tests.test_ground import FakeJudge, label
@@ -99,16 +99,16 @@ def test_a_prompt_that_changed_since_narration_says_so(judged):
 
 
 def test_it_writes_where_it_is_told_and_never_into_a_synced_folder(judged, tmp_path, monkeypatch):
-    import memgraph.db
+    import conscience.db
 
     target = tmp_path / "elsewhere" / "mine.md"
     target.parent.mkdir()
     run(judged, "--out", str(target))
     assert target.exists()
 
-    monkeypatch.setattr(memgraph.db, "synced_location", lambda p: "iCloud Drive")
-    monkeypatch.setattr(review, "ensure_local", memgraph.db.ensure_local)
-    with pytest.raises(memgraph.db.SyncedLocationError):
+    monkeypatch.setattr(conscience.db, "synced_location", lambda p: "iCloud Drive")
+    monkeypatch.setattr(review, "ensure_local", conscience.db.ensure_local)
+    with pytest.raises(conscience.db.SyncedLocationError):
         run(judged, "--out", str(target))
 
 
@@ -122,7 +122,7 @@ def test_it_opens_the_database_read_only(judged):
 def test_before_narration_it_says_what_to_run(story):
     story.commit()
     code, printed, _ = run(story)
-    assert code == 1 and "memgraph narrate" in printed
+    assert code == 1 and "conscience narrate" in printed
 
 
 def test_its_connection_cannot_write(judged, monkeypatch):
@@ -157,7 +157,7 @@ def test_a_label_counts_for_the_sentence_it_was_given_on_only(judged):
     """Two sentences share a key and show different messages; only the second
     is labelled. The file counts that one label once, not for both, and the
     first stays unlabelled."""
-    from memgraph.ground import gold
+    from conscience.ground import gold
     from tests.test_ground import _give_on, _twins
 
     first, second = _twins(judged)
@@ -173,7 +173,7 @@ def test_a_label_counts_for_the_sentence_it_was_given_on_only(judged):
 def test_the_file_waits_on_exactly_what_labelling_asks(judged):
     """What --label still asks and what the file counts as unlabelled agree:
     verdicts show when, and only when, there is nothing left to ask."""
-    from memgraph.ground import gold
+    from conscience.ground import gold
     from tests.test_ground import _twins
 
     first, second = _twins(judged)

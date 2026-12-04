@@ -5,10 +5,10 @@ from datetime import datetime, timezone
 
 import pytest
 
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.people import build_people
-from memgraph.signal.frequency import (
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.people import build_people
+from conscience.signal.frequency import (
     MIN_ACTIVE_WEEKS, MIN_MESSAGES, WEEK, build_series, exclusion, week_origin,
 )
 from tests.fixtures.memdb import add_chat, add_handle, add_lost_sent, add_message, memory_db

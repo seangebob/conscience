@@ -4,11 +4,11 @@ import sqlite3
 
 import pytest
 
-from memgraph.db import open_memory, open_snapshot
-from memgraph.ingest.pipeline import SCHEMA_VERSION, ingest
-from memgraph.sources.base import ChatRecord, MessageRecord, Source, SourceData
-from memgraph.sources.imessage import IMessageSource, STYLE_DIRECT
-from memgraph.demo.chatdb import ChatDB, ns
+from conscience.db import open_memory, open_snapshot
+from conscience.ingest.pipeline import SCHEMA_VERSION, ingest
+from conscience.sources.base import ChatRecord, MessageRecord, Source, SourceData
+from conscience.sources.imessage import IMessageSource, STYLE_DIRECT
+from conscience.demo.chatdb import ChatDB, ns
 
 T0 = 1_700_000_000
 
@@ -154,10 +154,10 @@ def test_handle_table_without_country_column_still_ingests(tmp_path):
 
 def test_reingest_invalidates_all_m2_tables(imessage, tmp_path):
     """A rebuild must not leave any stale M2 object pointing at old handles."""
-    from memgraph.resolve.contacts import load_contacts
-    from memgraph.resolve.handles import resolve_handles
-    from memgraph.resolve.people import build_people
-    from memgraph.resolve.suggest import suggest_merges
+    from conscience.resolve.contacts import load_contacts
+    from conscience.resolve.handles import resolve_handles
+    from conscience.resolve.people import build_people
+    from conscience.resolve.suggest import suggest_merges
 
     mem = open_memory(tmp_path / "memory.db")
     ingest(imessage, mem)

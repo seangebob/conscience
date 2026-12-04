@@ -1,13 +1,13 @@
 # Architecture
 
-How memgraph turns a message history into cited narration, and what keeps each step honest. For where each piece lives in the repo, see [structure.md](structure.md). For what was measured at each step, see [milestone.md](milestone.md).
+How conscience turns a message history into cited narration, and what keeps each step honest. For where each piece lives in the repo, see [structure.md](structure.md). For what was measured at each step, see [milestone.md](milestone.md).
 
 ## Design principles
 
-1. **Nothing leaves the machine, checked from both sides.** Inside, every step runs under a network guard (`memgraph/netguard.py`): a Python connection, datagram or DNS lookup to anything other than loopback raises. Outside, `scripts/netlog.py` watches a run with the operating system's own tools (`nettop`, `lsof`), which also see native libraries that bypass Python. A capture that didn't work counts as inconclusive, never as a clean run. That's how ONNX Runtime's built-in telemetry to Microsoft was found and switched off, and how Ollama's server was found reaching ollama.com unless started with `OLLAMA_NO_CLOUD=1`. The only server is the local model, on 127.0.0.1. The only download is the embedding model's two files, fetched once by a script and checked against pinned hashes. After the first `uv sync`, run with `uv run --offline`, or uv re-checks the spaCy model's URL with GitHub.
+1. **Nothing leaves the machine, checked from both sides.** Inside, every step runs under a network guard (`conscience/netguard.py`): a Python connection, datagram or DNS lookup to anything other than loopback raises. Outside, `scripts/netlog.py` watches a run with the operating system's own tools (`nettop`, `lsof`), which also see native libraries that bypass Python. A capture that didn't work counts as inconclusive, never as a clean run. That's how ONNX Runtime's built-in telemetry to Microsoft was found and switched off, and how Ollama's server was found reaching ollama.com unless started with `OLLAMA_NO_CLOUD=1`. The only server is the local model, on 127.0.0.1. The only download is the embedding model's two files, fetched once by a script and checked against pinned hashes. After the first `uv sync`, run with `uv run --offline`, or uv re-checks the spaCy model's URL with GitHub.
 2. **The live database is never touched.** `scripts/snapshot.sh` copies `chat.db` (with its write-ahead log) and the Contacts databases into a read-only snapshot. Everything reads that copy, opened in SQLite's read-only mode.
 3. **Every claim carries its evidence.** Graph edges, changepoints, picked windows and narrated sentences all store the message ids behind them. A narrated sentence without a citation is refused, and so is one citing a message its prompt never showed.
-4. **Checks are part of the build, not an afterthought.** Every stage has a `verify` module. Invariants fail the run; judgement calls become reviews for the owner. `memgraph verify` runs all of them.
+4. **Checks are part of the build, not an afterthought.** Every stage has a `verify` module. Invariants fail the run; judgement calls become reviews for the owner. `conscience verify` runs all of them.
 5. **Counts by default; text only on request.** Pipeline commands print counts. Anything that prints message text, names or places is a separate, owner-run command (`--person`, `--label`, `--examples`, `spot-check`, `places`, and the scripts).
 6. **Measure, then report, including when it's bad.** A number that wasn't checked against the owner, or against known answers, is reported as provisional or as a count, never as a rate.
 
@@ -25,9 +25,9 @@ graph LR
   H -->|M7 ground| I[checks + rate]
 ```
 
-Everything after the snapshot lives in one SQLite file, `memory.db`, in the data folder (`~/Library/Application Support/memgraph/`, or `MEMGRAPH_DATA_DIR`). That folder sits outside the repo and is refused if it's cloud-synced, because a synced folder would upload the message history.
+Everything after the snapshot lives in one SQLite file, `memory.db`, in the data folder (`~/Library/Application Support/conscience/`, or `CONSCIENCE_DATA_DIR`). That folder sits outside the repo and is refused if it's cloud-synced, because a synced folder would upload the message history.
 
-Each stage reads the tables of the stages before it and writes its own. Re-running a stage rebuilds its tables in one transaction and drops everything downstream (`memgraph/derived.py` lists the teardown order), so stale results can't survive under new inputs. A few tables are kept across rebuilds because they hold work that's expensive or can't be redone: embedding vectors (keyed by the text they embed), the judge's answers (keyed by what was asked), and the owner's labels (keyed by the sentence and the sources' own ids, never by message ids, which every `ingest` hands out afresh).
+Each stage reads the tables of the stages before it and writes its own. Re-running a stage rebuilds its tables in one transaction and drops everything downstream (`conscience/derived.py` lists the teardown order), so stale results can't survive under new inputs. A few tables are kept across rebuilds because they hold work that's expensive or can't be redone: embedding vectors (keyed by the text they embed), the judge's answers (keyed by what was asked), and the owner's labels (keyed by the sentence and the sources' own ids, never by message ids, which every `ingest` hands out afresh).
 
 ## The stages
 
@@ -45,9 +45,9 @@ Each stage reads the tables of the stages before it and writes its own. Re-runni
 
 Three kinds of check, each with a different job:
 
-- **Invariants** (`*/verify.py`, run by each command and by `memgraph verify`): things that must be true of the data, such as every message attributed, every edge's weight matching M2's counts, every citation a message the prompt showed, and every verdict following from its inputs. A failure fails the run.
+- **Invariants** (`*/verify.py`, run by each command and by `conscience verify`): things that must be true of the data, such as every message attributed, every edge's weight matching M2's counts, every citation a message the prompt showed, and every verdict following from its inputs. A failure fails the run.
 - **Owner checks** (owner-run commands): what only the owner can judge, such as whether the top 20 people are each one human, whether shapes match memory, and whether a sentence is shown by its messages. These are recorded in milestone.md as confirmed or not.
-- **Known answers** (`memgraph/demo/`): a made-up three-year history in which each relationship is written to have a known shape, and 53 sentences planted on its scenes, 39 of them false in a named way. These measure what real data can't, for example whether the checker catches a made-up sentence when none of the owner's sentences are made up.
+- **Known answers** (`conscience/demo/`): a made-up three-year history in which each relationship is written to have a known shape, and 53 sentences planted on its scenes, 39 of them false in a named way. These measure what real data can't, for example whether the checker catches a made-up sentence when none of the owner's sentences are made up.
 
 ## Where a model is used
 
@@ -65,7 +65,7 @@ Similarity measures whether a sentence is about the same thing as its sources, n
 
 ## The visual (M8)
 
-`memgraph visual` writes a static page into the data folder: `index.html`, `app.js` and `style.css` from `memgraph/visual/page/`, and `data.js`, the export. It opens from disk with no server, no library and no fetch (its content policy forbids one). `visual/export.py` works out, per week, the activity of every person, place and line (the share of the last 8 weeks with a message), so the scrubber's fades come from Python that tests can hold. The panel's citations are M7's evidence, laid out as the prompt showed them. All message text reaches the page through `textContent`, never as markup. The four files are written only into a real folder, never through a link: if `visual/` or any of the files is a symlink or a hard link (say, into a synced folder), nothing is written and the command says which. The folder opened must be the folder checked (same device and inode), and wherever it really is must not be synced. Not covered: someone who can already rename folders inside the data folder (and so read `memory.db`) could, at the right moment, redirect the page to another local folder.
+`conscience visual` writes a static page into the data folder: `index.html`, `app.js` and `style.css` from `conscience/visual/page/`, and `data.js`, the export. It opens from disk with no server, no library and no fetch (its content policy forbids one). `visual/export.py` works out, per week, the activity of every person, place and line (the share of the last 8 weeks with a message), so the scrubber's fades come from Python that tests can hold. The panel's citations are M7's evidence, laid out as the prompt showed them. All message text reaches the page through `textContent`, never as markup. The four files are written only into a real folder, never through a link: if `visual/` or any of the files is a symlink or a hard link (say, into a synced folder), nothing is written and the command says which. The folder opened must be the folder checked (same device and inode), and wherever it really is must not be synced. Not covered: someone who can already rename folders inside the data folder (and so read `memory.db`) could, at the right moment, redirect the page to another local folder.
 
 ## Not built yet
 

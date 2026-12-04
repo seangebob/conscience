@@ -3,9 +3,9 @@
 import sqlite3
 from contextlib import closing
 
-from memgraph import db, doctor
-from memgraph.__main__ import main
-from memgraph.demo.history import build
+from conscience import db, doctor
+from conscience.__main__ import main
+from conscience.demo.history import build
 
 
 def test_doctor_detects_snapshot_bytes_changed_without_a_manifest_change(tmp_path, monkeypatch):

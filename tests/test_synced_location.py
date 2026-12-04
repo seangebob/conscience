@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from memgraph.db import SYNC_MARKER, SyncedLocationError, open_memory, synced_location
+from conscience.db import SYNC_MARKER, SyncedLocationError, open_memory, synced_location
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "snapshot.sh"
 
@@ -40,9 +40,9 @@ def chat_db(tmp_path):
 
 def run_snapshot(messages, data_dir, tmp_path):
     env = {**os.environ,
-           "MEMGRAPH_MESSAGES_DIR": str(messages),
-           "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none"),
-           "MEMGRAPH_DATA_DIR": str(data_dir)}
+           "CONSCIENCE_MESSAGES_DIR": str(messages),
+           "CONSCIENCE_ADDRESSBOOK_DIR": str(tmp_path / "none"),
+           "CONSCIENCE_DATA_DIR": str(data_dir)}
     return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True)
 
 
@@ -53,7 +53,7 @@ def test_local_dir_is_not_synced(tmp_path):
 
 def test_marked_folder_and_its_descendants_are_synced(synced_dir):
     assert "iCloudDriveFileProvider" in synced_location(synced_dir)
-    assert synced_location(synced_dir / "projects" / "memory-graph" / "data") is not None
+    assert synced_location(synced_dir / "projects" / "conscience" / "data") is not None
 
 
 @pytest.mark.parametrize("part", ["Library/Mobile Documents", "Library/CloudStorage"])
@@ -89,7 +89,7 @@ def test_database_filename_symlink_cannot_bypass_sync_check(tmp_path, synced_dir
 
 
 def test_doctor_checks_the_database_symlink_target(tmp_path, synced_dir, monkeypatch):
-    from memgraph import doctor
+    from conscience import doctor
 
     link = tmp_path / "memory.db"
     link.symlink_to(synced_dir / "actual.db")
@@ -130,7 +130,7 @@ def test_snapshot_accepts_local_folder(tmp_path, chat_db):
 
 
 def test_default_data_dir_is_outside_the_repo():
-    from memgraph.db import DEFAULT_DATA_DIR
+    from conscience.db import DEFAULT_DATA_DIR
     repo = Path(__file__).resolve().parent.parent
     assert repo not in DEFAULT_DATA_DIR.parents
     assert synced_location(DEFAULT_DATA_DIR) is None

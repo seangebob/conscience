@@ -5,7 +5,7 @@ Where everything lives. For how the pieces fit together, see [architecture.md](a
 ## Two places on disk
 
 ```
-~/Library/Application Support/memgraph/    personal data: owner-only, never cloud-synced
+~/Library/Application Support/conscience/    personal data: owner-only, never cloud-synced
 ├── snapshots/
 │   ├── chat.db                            read-only copy of ~/Library/Messages/chat.db
 │   ├── contacts/*.abcddb                  read-only copies of the Contacts databases
@@ -13,20 +13,20 @@ Where everything lives. For how the pieces fit together, see [architecture.md](a
 ├── memory.db                              everything derived (M1–M7)
 ├── overrides.toml                         your corrections to M2 (merges, names, services)
 ├── review.md                              written by scripts/review_run.py; holds message text
-└── visual/                                memgraph visual's page: holds message text
+└── visual/                                conscience visual's page: holds message text
 
-~/Library/Caches/memgraph/                 nothing personal
+~/Library/Caches/conscience/                 nothing personal
 ├── models/                                the embedding model, fetched once
 ├── planted-judgements.db                  the judge's answers about the planted sentences
 └── netlog/                                each scripts/netlog.py run: the run's connections only
 ```
 
-`MEMGRAPH_DATA_DIR` moves the data folder. The demo uses its own, `~/Library/Application Support/memgraph-demo`, marked with a `DEMO` file.
+`CONSCIENCE_DATA_DIR` moves the data folder. The demo uses its own, `~/Library/Application Support/conscience-demo`, marked with a `DEMO` file.
 
 ## The repo
 
 ```
-memgraph/
+conscience/
 ├── __main__.py          the CLI: one subcommand per stage, all under the network guard
 ├── db.py                data paths, read-only snapshot access, the cloud-sync refusal
 ├── derived.py           every derived table, in teardown order
@@ -119,4 +119,4 @@ docs/                    roadmap.md (the plan), milestone.md (status and measure
                          scaling.md (finding 27's benchmark), these docs
 ```
 
-Scripts marked "(text)", the page `memgraph visual` writes, and the CLI's `--person`, `--label`, `--labelled`, `--examples`, `spot-check`, `places`, `people` and `suggestions`, print message text, names or places: run them in your own terminal. Everything else prints counts.
+Scripts marked "(text)", the page `conscience visual` writes, and the CLI's `--person`, `--label`, `--labelled`, `--examples`, `spot-check`, `places`, `people` and `suggestions`, print message text, names or places: run them in your own terminal. Everything else prints counts.

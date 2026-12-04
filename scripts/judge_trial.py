@@ -6,8 +6,8 @@
 
 `--sample N` asks about every sentence you said is not shown plus N you said
 is shown — for the slow `think` variant. Answers are cached, so a re-run only
-asks what it has not. Nothing here changes what `memgraph ground` asks; see
-memgraph/ground/trial.py.
+asks what it has not. Nothing here changes what `conscience ground` asks; see
+conscience/ground/trial.py.
 """
 
 import argparse
@@ -16,10 +16,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from memgraph import netguard  # noqa: E402
-from memgraph.db import MEMORY_DB  # noqa: E402
-from memgraph.ground import trial  # noqa: E402
-from memgraph.narrate import llm  # noqa: E402
+from conscience import netguard  # noqa: E402
+from conscience.db import MEMORY_DB  # noqa: E402
+from conscience.ground import trial  # noqa: E402
+from conscience.narrate import llm  # noqa: E402
 
 
 def main(argv=None, db: Path = MEMORY_DB, model=None, out=None) -> int:
@@ -32,7 +32,7 @@ def main(argv=None, db: Path = MEMORY_DB, model=None, out=None) -> int:
     out = out or sys.stdout
     conn = sqlite3.connect(db)
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'gold_labels'").fetchone():
-        print("No labels yet: run `uv run python -m memgraph ground --label` first.", file=out)
+        print("No labels yet: run `uv run python -m conscience ground --label` first.", file=out)
         return 1
     model = model or llm.Ollama()
     tick = lambda name, i, n: print(f"  {name}: asking about sentence {i} of {n}…",  # noqa: E731

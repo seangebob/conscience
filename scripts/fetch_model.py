@@ -5,9 +5,9 @@
 This is the one step of the retrieval milestone that uses the network, and it
 is a setup step like `uv sync`, not part of the pipeline: it fetches two
 public files from Hugging Face at a fixed revision and sends nothing about you.
-`memgraph` itself never downloads — it runs under the network guard, and
+`conscience` itself never downloads — it runs under the network guard, and
 refuses any model file whose hash is not the one pinned in
-memgraph/retrieve/model.py.
+conscience/retrieve/model.py.
 
 Safe to re-run: files that are already present and verified are left alone.
 """
@@ -17,7 +17,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from memgraph.retrieve.model import FILES, digest, local, model_path, url  # noqa: E402
+from conscience.retrieve.model import FILES, digest, local, model_path, url  # noqa: E402
 
 
 def fetch(name: str, size: int, sha: str) -> str:
@@ -36,7 +36,7 @@ def fetch(name: str, size: int, sha: str) -> str:
         part.unlink()
         raise SystemExit(f"fetch_model: {name} arrived as {got:,} bytes that do not match the"
                          " pinned hash — nothing was installed. Try again; if it persists,"
-                         " the pin in memgraph/retrieve/model.py needs looking at.")
+                         " the pin in conscience/retrieve/model.py needs looking at.")
     part.chmod(0o444)
     if dest.exists():
         dest.chmod(0o644)

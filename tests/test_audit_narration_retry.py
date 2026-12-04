@@ -1,7 +1,7 @@
 """An empty narration should be recoverable with the same model and prompt."""
 
-from memgraph.narrate.generate import ATTEMPTS, narrate
-from memgraph.retrieve.select import build_selections
+from conscience.narrate.generate import ATTEMPTS, narrate
+from conscience.retrieve.select import build_selections
 from tests.fixtures.story import FAKE, story
 from tests.test_narrate import FakeLLM
 

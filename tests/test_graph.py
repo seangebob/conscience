@@ -5,10 +5,10 @@ import sqlite3
 
 import pytest
 
-from memgraph.graph.build import build_graph, sample
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.people import build_people
+from conscience.graph.build import build_graph, sample
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.people import build_people
 from tests.fixtures.memdb import T0, add_chat, add_handle, add_lost_sent, add_message, memory_db
 
 ADA, BOB, CARL = "+16135550123", "+16135550124", "+16135550125"
@@ -228,7 +228,7 @@ def extracted(conn, name, message_ids):
     Written after `resolve`, never before — re-resolving drops extracted places,
     because they quote message ids and are filtered against contact names.
     """
-    from memgraph.graph.ner import SCHEMA as PLACE_SCHEMA
+    from conscience.graph.ner import SCHEMA as PLACE_SCHEMA
 
     if "place_candidates" not in tables(conn):
         for stmt in PLACE_SCHEMA:
@@ -382,18 +382,18 @@ def test_every_derived_table_is_also_torn_down():
     import pkgutil
     import re
 
-    import memgraph
-    from memgraph.derived import DERIVED_OBJECTS
+    import conscience
+    from conscience.derived import DERIVED_OBJECTS
 
     underneath = {"sources", "ingest", "resolve"}   # the layers that do the tearing down
     statements = []
-    for layer in pkgutil.iter_modules(memgraph.__path__):
+    for layer in pkgutil.iter_modules(conscience.__path__):
         if not layer.ispkg or layer.name in underneath:
             continue
-        package = importlib.import_module(f"memgraph.{layer.name}")
+        package = importlib.import_module(f"conscience.{layer.name}")
         for info in pkgutil.iter_modules(package.__path__):
             # "export 2.py" is a sync tool's copy, not a module: no import
-            # statement can name it, so nothing in memgraph runs it.
+            # statement can name it, so nothing in conscience runs it.
             if not info.name.isidentifier():
                 continue
             module = importlib.import_module(f"{package.__name__}.{info.name}")
@@ -405,15 +405,15 @@ def test_every_derived_table_is_also_torn_down():
                for m in [re.match(r"\s*CREATE (TABLE|VIEW)\s+(?:IF NOT EXISTS\s+)?(\w+)", stmt)]
                if m}
     missing = created - {name for _, name in DERIVED_OBJECTS}
-    assert not missing, f"not in memgraph.derived.DERIVED_OBJECTS: {sorted(missing)}"
+    assert not missing, f"not in conscience.derived.DERIVED_OBJECTS: {sorted(missing)}"
 
 
 def test_the_whole_chain_runs_in_order_and_again(tmp_path):
     """Ingest, resolve, graph — then ingest again with a graph already there."""
-    from memgraph.db import open_memory, open_snapshot
-    from memgraph.ingest.pipeline import ingest
-    from memgraph.sources.imessage import STYLE_DIRECT, IMessageSource
-    from memgraph.demo.chatdb import ChatDB, ns
+    from conscience.db import open_memory, open_snapshot
+    from conscience.ingest.pipeline import ingest
+    from conscience.sources.imessage import STYLE_DIRECT, IMessageSource
+    from conscience.demo.chatdb import ChatDB, ns
 
     db = ChatDB(tmp_path / "chat.db")
     db.handle(1, "+16135550123")
@@ -454,7 +454,7 @@ def test_resolving_again_is_not_blocked_by_the_graph(mem):
 def test_rebuilding_the_people_takes_the_extracted_places_too(mem):
     """Places quote message ids and are filtered against your contact names.
     A re-resolve changes the second, a re-ingest changes the first."""
-    from memgraph.graph.ner import SCHEMA as PLACE_SCHEMA
+    from conscience.graph.ner import SCHEMA as PLACE_SCHEMA
 
     add_handle(mem, ADA)
     add_message(mem, sender=ADA, counterpart=ADA)
@@ -469,7 +469,7 @@ def test_rebuilding_the_people_takes_the_extracted_places_too(mem):
 def test_re_ingesting_is_not_blocked_by_the_graph(mem, tmp_path):
     """Message ids are handed out afresh by ingest, so stored evidence would
     point at whatever message inherited the number."""
-    from memgraph.ingest.pipeline import SCHEMA
+    from conscience.ingest.pipeline import SCHEMA
 
     add_handle(mem, ADA)
     add_message(mem, sender=ADA, counterpart=ADA)

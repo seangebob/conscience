@@ -17,11 +17,11 @@ import stat
 
 import pytest
 
-from memgraph import db as memdb
-from memgraph import visual
-from memgraph.demo import history
-from memgraph.narrate.prompt import _clean
-from memgraph.visual import export
+from conscience import db as memdb
+from conscience import visual
+from conscience.demo import history
+from conscience.narrate.prompt import _clean
+from conscience.visual import export
 from tests.fixtures.story import story  # noqa: F401  (a fixture)
 
 
@@ -37,7 +37,7 @@ def demo_db(tmp_path_factory):
     """The demo history through ingest, resolve, graph and shape: no model needed."""
     from _pytest.monkeypatch import MonkeyPatch
 
-    from memgraph import __main__ as cli
+    from conscience import __main__ as cli
     folder = tmp_path_factory.mktemp("visual")
     history.build(folder)
     snap = folder / "snapshots"
@@ -107,7 +107,7 @@ def test_without_narrations_the_page_still_builds(demo_db):
 
 
 def test_every_citation_opens_the_message_it_cites(narrated_story):
-    from memgraph.narrate.generate import narrate
+    from conscience.narrate.generate import narrate
     from tests.test_narrate import FakeLLM
 
     conn = narrated_story
@@ -134,12 +134,12 @@ def test_every_citation_opens_the_message_it_cites(narrated_story):
 @pytest.fixture
 def narrated_story(story):
     """The story fixture, picked and narrated by a scripted model."""
-    from memgraph.narrate.generate import narrate
-    from memgraph.retrieve.select import build_selections
+    from conscience.narrate.generate import narrate
+    from conscience.retrieve.select import build_selections
     from tests.fixtures.fake_embedder import FakeEmbedder
     from tests.test_narrate import FakeLLM
 
-    from memgraph.graph.build import build_graph
+    from conscience.graph.build import build_graph
     build_selections(story, model_id=FakeEmbedder.model_id)
     narrate(story, FakeLLM())
     build_graph(story)
@@ -181,13 +181,13 @@ def test_write_puts_four_owner_only_files_beside_each_other(demo_db, tmp_path):
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     assert all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in folder.iterdir())
     raw = (folder / "data.js").read_text()
-    assert raw.startswith("window.MEMGRAPH = ") and raw.rstrip().endswith(";")
-    data = json.loads(raw[len("window.MEMGRAPH = "):].rstrip().rstrip(";"))
+    assert raw.startswith("window.CONSCIENCE = ") and raw.rstrip().endswith(";")
+    data = json.loads(raw[len("window.CONSCIENCE = "):].rstrip().rstrip(";"))
     assert data["weeks"] == counts["weeks"] == 156 and counts["people"] == 7
 
 
 def test_the_command_prints_counts_and_a_path_never_text(demo_db, monkeypatch, capsys):
-    from memgraph import __main__ as cli
+    from conscience import __main__ as cli
     for name, value in {"DATA_DIR": demo_db, "MEMORY_DB": demo_db / "memory.db"}.items():
         monkeypatch.setattr(memdb, name, value)
     opened, real = [], cli.subprocess.run

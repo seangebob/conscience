@@ -6,12 +6,12 @@ from datetime import datetime, timezone
 import numpy as np
 import pytest
 
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.people import build_people
-from memgraph.signal.changepoints import MIN_QUIET, Segment, classify, segments
-from memgraph.signal.frequency import WEEK, build_series
-from memgraph.signal.shapes import build_shapes
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.people import build_people
+from conscience.signal.changepoints import MIN_QUIET, Segment, classify, segments
+from conscience.signal.frequency import WEEK, build_series
+from conscience.signal.shapes import build_shapes
 from tests.fixtures.memdb import add_handle, add_message, memory_db
 
 ADA, BOB, ME = "+16135550123", "+16135550124", "+16135550199"
@@ -183,23 +183,23 @@ def year(bursts, weeks=153, width=6, per_week=3):
 
 
 def test_the_same_weeks_three_years_running_is_a_season():
-    from memgraph.signal.changepoints import seasonal_by_year
+    from conscience.signal.changepoints import seasonal_by_year
     assert seasonal_by_year(year([10, 62, 114]))
 
 
 def test_two_years_is_not_enough_to_call_a_season():
-    from memgraph.signal.changepoints import seasonal_by_year
+    from conscience.signal.changepoints import seasonal_by_year
     assert seasonal_by_year(year([10, 62])) is None
 
 
 def test_bursts_at_different_times_of_year_are_not_a_season():
-    from memgraph.signal.changepoints import seasonal_by_year
+    from conscience.signal.changepoints import seasonal_by_year
     assert seasonal_by_year(year([10, 80, 130])) is None
 
 
 def test_activity_all_year_round_is_not_a_season_even_if_it_includes_every_summer():
     """Present every year in the same weeks, but present in all the others too."""
-    from memgraph.signal.changepoints import seasonal_by_year
+    from conscience.signal.changepoints import seasonal_by_year
     x = np.ones(153, dtype=int)
     assert seasonal_by_year(x) is None
 
@@ -213,7 +213,7 @@ def test_shapes_are_read_correctly_on_series_shaped_like_the_real_ones():
     relationship seasonal that was not. This keeps it there, on a smaller set
     it has never seen, with room for sampling noise.
     """
-    from memgraph.signal.changepoints import shape_of
+    from conscience.signal.changepoints import shape_of
     from tests.fixtures.series import SHAPES, synthetic
 
     per_shape = 12

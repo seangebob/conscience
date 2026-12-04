@@ -2,13 +2,13 @@
 
 import pytest
 
-from memgraph.graph.ner import (
+from conscience.graph.ner import (
     MIN_MENTIONS, Candidate, contact_names, extract, extract_places, load_model,
     normalize, rejection,
 )
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.people import build_people
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.people import build_people
 from tests.fixtures.memdb import T0, add_handle, add_message, memory_db
 
 ADA = "+16135550123"

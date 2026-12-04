@@ -5,10 +5,10 @@
     uv run python scripts/demo.py --dir PATH      # somewhere other than the default
     uv run python scripts/demo.py --require-model # fail, never skip, without the model
 
-The history (memgraph/demo/history.py) is three years of texts with people who
+The history (conscience/demo/history.py) is three years of texts with people who
 do not exist. It is written as a snapshot in its own data folder — never your
-real one — and each step runs as `python -m memgraph STEP` with
-MEMGRAPH_DATA_DIR pointing there, exactly as on your own data. Everything it
+real one — and each step runs as `python -m conscience STEP` with
+CONSCIENCE_DATA_DIR pointing there, exactly as on your own data. Everything it
 prints is about the made-up people, so it is safe to show anyone.
 
 `narrate` and `ground` need the local model (see the README); without it they
@@ -27,10 +27,10 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from memgraph.db import DEFAULT_DATA_DIR, ensure_local  # noqa: E402
-from memgraph.demo import history  # noqa: E402
+from conscience.db import DEFAULT_DATA_DIR, ensure_local  # noqa: E402
+from conscience.demo import history  # noqa: E402
 
-DEFAULT_DIR = DEFAULT_DATA_DIR.parent / "memgraph-demo"
+DEFAULT_DIR = DEFAULT_DATA_DIR.parent / "conscience-demo"
 STEPS = ["ingest", "resolve", "graph", "shape", "retrieve", "narrate", "ground", "visual", "verify"]
 NEEDS_MODEL = {"narrate", "ground"}
 
@@ -43,7 +43,7 @@ def check_folder(path: Path) -> None:
     """Only ever write into an empty folder or one this script made: never over
     real data, and never into the real data folder, whatever it holds."""
     path = Path(path).expanduser()
-    real = Path(os.environ.get("MEMGRAPH_DATA_DIR", DEFAULT_DATA_DIR)).expanduser()
+    real = Path(os.environ.get("CONSCIENCE_DATA_DIR", DEFAULT_DATA_DIR)).expanduser()
     for other in {DEFAULT_DATA_DIR, real}:
         if path.resolve() == other.resolve():
             raise NotADemoFolder(f"{path} is your real data folder; the demo needs its own")
@@ -52,7 +52,7 @@ def check_folder(path: Path) -> None:
 
 
 def model_ready() -> bool:
-    from memgraph.narrate import llm
+    from conscience.narrate import llm
     try:
         llm.Ollama()
         return True
@@ -81,7 +81,7 @@ def main(argv=None, out=None) -> int:
         ready = model_ready()
         if not ready:
             print("demo: narrate and ground need the pinned local model, and it is not ready"
-                  " (`uv run python -m memgraph doctor` says why): nothing was run",
+                  " (`uv run python -m conscience doctor` says why): nothing was run",
                   file=sys.stderr)
             return 1
     folder.mkdir(parents=True, exist_ok=True)
@@ -92,10 +92,10 @@ def main(argv=None, out=None) -> int:
           f" seconds, {counts['in_blob']:,} with their text only in attributedBody,"
           f" {counts['tapbacks']:,} tapbacks) -> {folder}", file=out, flush=True)
     if args.build_only:
-        print(f"\nRun any step on it with:  MEMGRAPH_DATA_DIR='{folder}' uv run python -m memgraph"
+        print(f"\nRun any step on it with:  CONSCIENCE_DATA_DIR='{folder}' uv run python -m conscience"
               " STEP", file=out)
         return 0
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(folder)}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(folder)}
     for step in args.steps:
         if step in NEEDS_MODEL:
             ready = model_ready() if ready is None else ready
@@ -105,7 +105,7 @@ def main(argv=None, out=None) -> int:
                 continue
         print(f"\n=== {step}", file=out, flush=True)
         live = out is sys.stdout          # a terminal sees each step as it runs
-        command = [sys.executable, "-m", "memgraph", step]
+        command = [sys.executable, "-m", "conscience", step]
         if args.require_model and step == "ground":
             command.append("--require-model")     # narrate always needs it; ground falls back
         done = subprocess.run(command, env=env,

@@ -13,9 +13,9 @@ from collections import defaultdict
 
 import pytest
 
-from memgraph.graph import build
-from memgraph.graph.schema import EVIDENCE_SAMPLE, SCHEMA
-from memgraph.retrieve import select, verify
+from conscience.graph import build
+from conscience.graph.schema import EVIDENCE_SAMPLE, SCHEMA
+from conscience.retrieve import select, verify
 
 SEEDS = range(12)
 

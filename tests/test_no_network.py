@@ -5,8 +5,8 @@ import urllib.request
 
 import pytest
 
-from memgraph import netguard
-from memgraph.netguard import NetworkBlocked
+from conscience import netguard
+from conscience.netguard import NetworkBlocked
 
 
 def test_guard_is_active_in_tests():

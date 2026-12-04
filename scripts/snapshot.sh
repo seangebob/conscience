@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Snapshot iMessage + Contacts databases into <data dir>/snapshots/ (read-only
-# copies). The data dir defaults to ~/Library/Application Support/memgraph and
+# copies). The data dir defaults to ~/Library/Application Support/conscience and
 # must not be inside a cloud-synced folder.
 #
 # Every later stage reads these copies, never the live files. The live DBs run
@@ -11,13 +11,13 @@
 #
 # Requires Full Disk Access for the terminal/IDE running this script.
 # Source paths can be overridden (used by tests):
-#   MEMGRAPH_MESSAGES_DIR, MEMGRAPH_ADDRESSBOOK_DIR, MEMGRAPH_DATA_DIR
+#   CONSCIENCE_MESSAGES_DIR, CONSCIENCE_ADDRESSBOOK_DIR, CONSCIENCE_DATA_DIR
 set -euo pipefail
 umask 077
 
-MESSAGES_DIR="${MEMGRAPH_MESSAGES_DIR:-$HOME/Library/Messages}"
-ADDRESSBOOK_DIR="${MEMGRAPH_ADDRESSBOOK_DIR:-$HOME/Library/Application Support/AddressBook}"
-DATA_DIR="${MEMGRAPH_DATA_DIR:-$HOME/Library/Application Support/memgraph}"
+MESSAGES_DIR="${CONSCIENCE_MESSAGES_DIR:-$HOME/Library/Messages}"
+ADDRESSBOOK_DIR="${CONSCIENCE_ADDRESSBOOK_DIR:-$HOME/Library/Application Support/AddressBook}"
+DATA_DIR="${CONSCIENCE_DATA_DIR:-$HOME/Library/Application Support/conscience}"
 [[ "$DATA_DIR" == /* ]] || DATA_DIR="$PWD/$DATA_DIR"
 DEST="$DATA_DIR/snapshots"
 
@@ -30,7 +30,7 @@ command -v sqlite3 >/dev/null || die "sqlite3 not found"
 
 # Refuse cloud-synced destinations (iCloud Desktop & Documents, Dropbox, Google
 # Drive, OneDrive): a snapshot there would upload the whole message history.
-# Mirrors memgraph.db.synced_location; symlinks are resolved first.
+# Mirrors conscience.db.synced_location; symlinks are resolved first.
 synced_ancestor() {
   local p="$1"
   while [[ ! -e "$p" ]]; do p="$(dirname "$p")"; done
@@ -49,7 +49,7 @@ synced_ancestor() {
 if synced="$(synced_ancestor "$DATA_DIR")"; then
   die "refusing to write personal data into a cloud-synced folder: $synced
   Data dir: $DATA_DIR
-  Set MEMGRAPH_DATA_DIR to a local path, e.g. ~/Library/Application Support/memgraph"
+  Set CONSCIENCE_DATA_DIR to a local path, e.g. ~/Library/Application Support/conscience"
 fi
 
 mkdir -p "$DATA_DIR"

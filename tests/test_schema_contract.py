@@ -9,13 +9,13 @@ import sqlite3
 
 import pytest
 
-from memgraph import doctor
-from memgraph.db import open_memory, open_snapshot
-from memgraph.ingest.pipeline import ingest
-from memgraph.sources.imessage import (
+from conscience import doctor
+from conscience.db import open_memory, open_snapshot
+from conscience.ingest.pipeline import ingest
+from conscience.sources.imessage import (
     REQUIRED_SCHEMA, IMessageSource, STYLE_DIRECT, missing_schema,
 )
-from memgraph.demo.chatdb import ChatDB, ns
+from conscience.demo.chatdb import ChatDB, ns
 
 T0 = 1_700_000_000
 
@@ -100,8 +100,8 @@ def test_optional_columns_are_not_required(chat_db, tmp_path):
 
 import sqlite3 as _sqlite3
 
-from memgraph.ingest.pipeline import SCHEMA as _M1_SCHEMA
-from memgraph.sources.base import CHAT_LINKS, MISS_REASONS, TEXT_SOURCES
+from conscience.ingest.pipeline import SCHEMA as _M1_SCHEMA
+from conscience.sources.base import CHAT_LINKS, MISS_REASONS, TEXT_SOURCES
 
 
 def _m1(tmp_path):
@@ -135,7 +135,7 @@ def test_every_link_and_text_source_the_contract_allows_can_be_stored(tmp_path, 
 
 
 def test_every_edge_type_the_graph_declares_can_be_stored():
-    from memgraph.graph.schema import EDGE_TYPES, SCHEMA as GRAPH_SCHEMA
+    from conscience.graph.schema import EDGE_TYPES, SCHEMA as GRAPH_SCHEMA
 
     conn = _sqlite3.connect(":memory:")
     conn.execute("CREATE TABLE persons (id INTEGER PRIMARY KEY)")

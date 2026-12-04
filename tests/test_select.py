@@ -5,17 +5,17 @@ import json
 import numpy as np
 import pytest
 
-from memgraph.graph.ner import SCHEMA as PLACE_SCHEMA
-from memgraph.retrieve import verify
-from memgraph.retrieve.embed import embed_windows
-from memgraph.retrieve.index import Index, MissingVectors
-from memgraph.retrieve.select import (
+from conscience.graph.ner import SCHEMA as PLACE_SCHEMA
+from conscience.retrieve import verify
+from conscience.retrieve.embed import embed_windows
+from conscience.retrieve.index import Index, MissingVectors
+from conscience.retrieve.select import (
     BUSIEST_WEEKS, K, SUBSTANCE_WORDS, Window, anchors_for, build_selections,
     busiest_stretch, pick, relevance,
 )
-from memgraph.retrieve.windows import SESSION_GAP, build_windows
-from memgraph.signal.frequency import WEEK, build_series
-from memgraph.signal.shapes import build_shapes
+from conscience.retrieve.windows import SESSION_GAP, build_windows
+from conscience.signal.frequency import WEEK, build_series
+from conscience.signal.shapes import build_shapes
 from tests.fixtures.fake_embedder import FakeEmbedder
 from tests.fixtures.memdb import add_chat, add_handle, add_message, memory_db
 from tests.fixtures.story import (  # noqa: F401  (story is a fixture)
@@ -271,7 +271,7 @@ def test_selecting_twice_gives_the_same_picks(story):
 
 def test_selection_refuses_windows_without_vectors(story):
     story.execute("DELETE FROM embedding_cache WHERE rowid IN (SELECT rowid FROM embedding_cache LIMIT 1)")
-    with pytest.raises(MissingVectors, match="memgraph retrieve"):
+    with pytest.raises(MissingVectors, match="conscience retrieve"):
         build_selections(story, model_id=FAKE)
 
 
@@ -294,7 +294,7 @@ def test_rebuilding_shapes_drops_the_selections_instead_of_failing(story):
 
 
 def test_re_extracting_places_drops_the_selections(story):
-    from memgraph.graph.ner import extract_places, load_model
+    from conscience.graph.ner import extract_places, load_model
 
     build_selections(story, model_id=FAKE)
     extract_places(story, nlp=load_model())
@@ -393,13 +393,13 @@ def test_a_missing_vector_is_caught(story):
 # --- the command ------------------------------------------------------------------
 
 def test_retrieve_selects_verifies_and_prints_no_text(story, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    from memgraph.__main__ import main
-    from memgraph.retrieve import embed
+    import conscience.db
+    from conscience.__main__ import main
+    from conscience.retrieve import embed
 
     story.commit()
     monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["retrieve"]) == 0
     out = capsys.readouterr().out
     assert "windows picked" in out and "every window is what it is labelled" in out
@@ -409,9 +409,9 @@ def test_retrieve_selects_verifies_and_prints_no_text(story, tmp_path, monkeypat
 
 
 def test_retrieve_before_shape_points_at_shape(tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    from memgraph.__main__ import main
-    from memgraph.retrieve import embed
+    import conscience.db
+    from conscience.__main__ import main
+    from conscience.retrieve import embed
 
     conn = memory_db(tmp_path / "memory.db")
     add_handle(conn, ADA)
@@ -422,9 +422,9 @@ def test_retrieve_before_shape_points_at_shape(tmp_path, monkeypatch, capsys):
     conn.execute("CREATE TABLE nodes (x)")    # `graph` has run; `shape` has not
     conn.commit()
     monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["retrieve"]) == 1
-    assert "memgraph shape" in capsys.readouterr().err
+    assert "conscience shape" in capsys.readouterr().err
 
 
 def test_index_is_a_matrix_of_unit_vectors(story):
@@ -445,7 +445,7 @@ def test_session_gap_and_week_are_consistent_with_the_fixture():
 def shown(conn, query):
     import io
 
-    from memgraph.retrieve.display import show_person
+    from conscience.retrieve.display import show_person
 
     out = io.StringIO()
     found = show_person(conn, query, out)
@@ -488,30 +488,30 @@ def test_the_view_says_when_no_one_or_too_many_match(story):
 
 
 def test_showing_needs_no_model_and_rebuilds_nothing(story, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    from memgraph.__main__ import main
-    from memgraph.retrieve import model
+    import conscience.db
+    from conscience.__main__ import main
+    from conscience.retrieve import model
 
     build_selections(story, model_id=FAKE)
     story.commit()
     before = story.execute("SELECT count(*) FROM embedding_runs").fetchone()[0]
     monkeypatch.setattr(model, "MODEL_DIR", tmp_path / "no-model")
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["retrieve", "--person", "6135550123"]) == 0
     assert "windows picked" in capsys.readouterr().out
     assert story.execute("SELECT count(*) FROM embedding_runs").fetchone()[0] == before
 
 
 def test_showing_before_selecting_says_what_to_run(story, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     story.execute("DROP TABLE IF EXISTS selections")
     story.execute("CREATE TABLE nodes (x)")       # `graph` has run: retrieve is what is missing
     story.commit()
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["retrieve", "--person", "6135550123"]) == 1
-    assert "memgraph retrieve" in capsys.readouterr().err
+    assert "conscience retrieve" in capsys.readouterr().err
 
 
 # --- the whole chain, twice ----------------------------------------------------------
@@ -521,12 +521,12 @@ def test_the_whole_pipeline_runs_twice_with_retrieval_on_top(tmp_path):
     teardown failure in this project has shown itself on the second run, with
     the layers above already in place; and re-ingesting renumbers every
     message, so the second run must also embed nothing."""
-    from memgraph.db import open_memory, open_snapshot
-    from memgraph.graph.build import build_graph
-    from memgraph.graph.ner import extract_places, load_model
-    from memgraph.ingest.pipeline import ingest
-    from memgraph.sources.imessage import STYLE_DIRECT, STYLE_GROUP, IMessageSource
-    from memgraph.demo.chatdb import ChatDB, ns
+    from conscience.db import open_memory, open_snapshot
+    from conscience.graph.build import build_graph
+    from conscience.graph.ner import extract_places, load_model
+    from conscience.ingest.pipeline import ingest
+    from conscience.sources.imessage import STYLE_DIRECT, STYLE_GROUP, IMessageSource
+    from conscience.demo.chatdb import ChatDB, ns
 
     db = ChatDB(tmp_path / "chat.db")
     db.handle(1, ADA)

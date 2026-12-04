@@ -29,7 +29,7 @@ UV_STUB = dedent("""\
     real_run = subprocess.run
 
     def stand_in(command, **kwargs):
-        if command[1:3] == ["-m", "memgraph"]:
+        if command[1:3] == ["-m", "conscience"]:
             # As the real ground does when the model is gone by then: without
             # --require-model it falls back to similarity alone and exits 0.
             gone = model == "gone at ground" and command[3] == "ground"

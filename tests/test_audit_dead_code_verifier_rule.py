@@ -16,8 +16,8 @@ from pathlib import Path
 
 import pytest
 
-from memgraph.ground import calibrate, checks
-from memgraph.signal import frequency
+from conscience.ground import calibrate, checks
+from conscience.signal import frequency
 from tests.test_ground import report_with
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,8 +72,8 @@ def test_the_bar_is_still_where_calibration_names_it():
 
 
 def test_nothing_unused_is_left():
-    import memgraph.ground as ground
-    import memgraph.narrate as narrate
+    import conscience.ground as ground
+    import conscience.narrate as narrate
     sys.path.insert(0, str(ROOT / "scripts"))
     try:
         import netlog

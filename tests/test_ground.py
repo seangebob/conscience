@@ -5,16 +5,16 @@ import json
 import numpy as np
 import pytest
 
-from memgraph.ground import checks
-from memgraph.ground import verify as verify_ground
-from memgraph.ground.checks import LOW, ground, verdict
-from memgraph.ground import judge as judges
-from memgraph.ground.evidence import claim_key, claims
-from memgraph.narrate import llm
-from memgraph.narrate.llm import Reply
-from memgraph.narrate.generate import narrate
-from memgraph.narrate.prompt import build
-from memgraph.retrieve.select import build_selections
+from conscience.ground import checks
+from conscience.ground import verify as verify_ground
+from conscience.ground.checks import LOW, ground, verdict
+from conscience.ground import judge as judges
+from conscience.ground.evidence import claim_key, claims
+from conscience.narrate import llm
+from conscience.narrate.llm import Reply
+from conscience.narrate.generate import narrate
+from conscience.narrate.prompt import build
+from conscience.retrieve.select import build_selections
 from tests.fixtures.fake_embedder import FakeEmbedder
 from tests.fixtures.story import ADA, BOB, FAKE, story  # noqa: F401  (story is a fixture)
 from tests.test_narrate import FakeLLM, person
@@ -259,7 +259,7 @@ def test_asking_again_takes_the_old_checks_with_the_old_sentences(narrated):
 
 
 def test_rebuilding_people_drops_the_checks(narrated):
-    from memgraph.derived import DERIVED_OBJECTS
+    from conscience.derived import DERIVED_OBJECTS
 
     ground(narrated, FakeEmbedder())
     for kind, name in DERIVED_OBJECTS:
@@ -321,22 +321,22 @@ def test_a_check_no_run_made_fails(narrated):
 
 def test_before_any_check_verify_says_what_to_run(narrated):
     (only,) = verify_ground.run_checks(narrated)
-    assert only.advisory and "memgraph ground" in only.fix
+    assert only.advisory and "conscience ground" in only.fix
 
 
 # --- the command --------------------------------------------------------------------------
 
 def test_ground_prints_counts_and_never_what_was_written(story, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    import memgraph.retrieve.embed as embed
-    from memgraph.__main__ import main
+    import conscience.db
+    import conscience.retrieve.embed as embed
+    from conscience.__main__ import main
 
     build_selections(story, model_id=FAKE)
     narrate(story, FakeLLM(["You and them discussed the secretword plan. [1]"] * 4))
     story.commit()
     monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
     monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")   # never a real model
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["ground"]) == 0
     out = capsys.readouterr()
     assert "sentences checked" in out.out and "every verdict follows" in out.out
@@ -350,16 +350,16 @@ def test_ground_require_model_fails_without_it_and_checks_nothing(story, tmp_pat
                                                                   capsys):
     """The recorded demo asks for this: similarity alone must not pass for a
     model-backed check, so a missing model stops ground before it checks."""
-    import memgraph.db
-    import memgraph.retrieve.embed as embed
-    from memgraph.__main__ import main
+    import conscience.db
+    import conscience.retrieve.embed as embed
+    from conscience.__main__ import main
 
     build_selections(story, model_id=FAKE)
     narrate(story, FakeLLM(["You and them discussed the secretword plan. [1]"] * 4))
     story.commit()
     monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
     monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")   # no model here
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["ground", "--require-model"]) == 1
     out = capsys.readouterr()
     assert "sentences checked" not in out.out and "tier 2 not asked" not in out.err
@@ -369,15 +369,15 @@ def test_ground_require_model_fails_without_it_and_checks_nothing(story, tmp_pat
 
 
 def test_ground_before_narrate_names_the_step(story, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     build_selections(story, model_id=FAKE)
     story.execute("CREATE TABLE nodes (id INTEGER)")    # the story skips M3; everything else ran
     story.commit()
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["ground"]) == 1
-    assert "memgraph narrate" in capsys.readouterr().err
+    assert "conscience narrate" in capsys.readouterr().err
 
 
 def closed_port() -> int:
@@ -501,7 +501,7 @@ def test_answers_survive_a_rebuild_and_go_when_their_sentence_does(narrated):
     """Kept across M1/M2 like the embedding cache — but nothing about a sentence outlives it."""
     import re
 
-    from memgraph.derived import DERIVED_OBJECTS
+    from conscience.derived import DERIVED_OBJECTS
 
     created = {re.match(r"\s*CREATE TABLE IF NOT EXISTS (\w+)", stmt).group(1)
                for stmt in judges.JUDGE_SCHEMA}
@@ -534,16 +534,16 @@ def test_a_fresh_judged_run_passes_every_invariant(narrated):
 
 
 def test_ground_with_the_judge_prints_counts_only(story, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    import memgraph.retrieve.embed as embed
-    from memgraph.__main__ import main
+    import conscience.db
+    import conscience.retrieve.embed as embed
+    from conscience.__main__ import main
 
     build_selections(story, model_id=FAKE)
     narrate(story, FakeLLM(["You and them discussed the secretword plan. [1]"] * 4))
     story.commit()
     monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
     monkeypatch.setattr(llm, "Ollama", lambda: FakeJudge())
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["ground"]) == 0
     out = capsys.readouterr()
     assert "tier 2: supported" in out.out and "fake-judge@test" in out.out
@@ -553,7 +553,7 @@ def test_ground_with_the_judge_prints_counts_only(story, tmp_path, monkeypatch, 
 
 # --- M7.3: the owner's labels ---------------------------------------------------------------
 
-from memgraph.ground import gold  # noqa: E402
+from conscience.ground import gold  # noqa: E402
 
 
 def label(conn, answers, **kw):
@@ -663,7 +663,7 @@ def test_one_sentence_and_its_sources_in_two_narrations_is_asked_once(narrated):
 def test_labels_survive_every_rebuild_and_wait_for_their_sentence(narrated):
     import re
 
-    from memgraph.derived import DERIVED_OBJECTS
+    from conscience.derived import DERIVED_OBJECTS
 
     created = {re.match(r"\s*CREATE TABLE IF NOT EXISTS (\w+)", stmt).group(1)
                for stmt in gold.GOLD_SCHEMA}
@@ -683,7 +683,7 @@ def test_the_report_counts_labels_and_says_how_many_are_needed(narrated):
     label(narrated, ["y", "n", "n", "q"])
     text = checks.format_report(ground(narrated, FakeEmbedder()))
     assert "your labels" in text and "(1 shown by their messages, 2 not)" in text
-    assert "50 needed to calibrate: `memgraph ground --label`" in text
+    assert "50 needed to calibrate: `conscience ground --label`" in text
     review = {f.name: f for f in verify_ground.run_checks(narrated)}[
         "enough of your labels to calibrate the verifier"]
     assert review.advisory and not review.ok and "3 of the 50" in review.detail
@@ -698,12 +698,12 @@ def test_with_nothing_narrated_there_is_nothing_to_label(story):
 def test_label_command_needs_no_model_and_asks_none(narrated, tmp_path, monkeypatch, capsys):
     import builtins
 
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     narrated.commit()
     monkeypatch.setattr(llm, "Ollama", lambda: pytest.fail("labelling must not reach a model"))
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     replies = iter(["y", "q"])
     monkeypatch.setattr(builtins, "input", lambda prompt="": next(replies))
     assert main(["ground", "--label"]) == 0
@@ -740,8 +740,8 @@ def test_each_label_is_saved_the_moment_it_is_given(narrated):
 
 # --- M7.4: calibration and the number -------------------------------------------------------
 
-from memgraph.ground import calibrate  # noqa: E402
-from memgraph.ground.calibrate import Labelled, fit, held_out, wilson  # noqa: E402
+from conscience.ground import calibrate  # noqa: E402
+from conscience.ground.calibrate import Labelled, fit, held_out, wilson  # noqa: E402
 
 
 def keys(n, side):
@@ -918,7 +918,7 @@ def test_labelling_after_the_run_asks_for_another(many):
 def test_examples_show_the_catches_and_the_misses(many):
     import io
 
-    from memgraph.ground.display import show_examples
+    from conscience.ground.display import show_examples
 
     ground(many, FakeEmbedder(), FakeJudge(default="yes"))
     out = io.StringIO()
@@ -935,25 +935,25 @@ def test_examples_show_the_catches_and_the_misses(many):
 def test_examples_before_ground_say_what_to_run(narrated):
     import io
 
-    from memgraph.ground.display import show_examples
+    from conscience.ground.display import show_examples
 
     narrated.execute("CREATE TABLE claim_checks (person_id, chat_kind, position, similarity,"
                      " judge, tier, verdict)")
     out = io.StringIO()
     show_examples(narrated, 3, out)
-    assert "Run `uv run python -m memgraph ground` first" in out.getvalue()
+    assert "Run `uv run python -m conscience ground` first" in out.getvalue()
 
 
 def test_the_calibrated_report_prints_no_text(many, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    import memgraph.retrieve.embed as embed
-    from memgraph.__main__ import main
+    import conscience.db
+    import conscience.retrieve.embed as embed
+    from conscience.__main__ import main
 
     many.commit()
     monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
     judge = judged_right(many)
     monkeypatch.setattr(llm, "Ollama", lambda: judge)
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["ground"]) == 0
     out = capsys.readouterr()
     assert "BY THE VERIFIER" in out.out and "topic number" not in out.out + out.err
@@ -962,7 +962,7 @@ def test_the_calibrated_report_prints_no_text(many, tmp_path, monkeypatch, capsy
 
 
 def test_one_key_in_two_narrations_is_one_label_to_fit(narrated):
-    from memgraph.ground.checks import labelled
+    from conscience.ground.checks import labelled
 
     found = claims(narrated)
     twin = found[0].__class__(found[1].person_id, "group", 9, found[0].text, found[0].key,
@@ -993,7 +993,7 @@ def test_the_ungrounded_count_adds_both_tiers():
 def test_a_fit_that_switches_similarity_off_says_so_not_a_cut_of_minus_one():
     """With no "not shown" label, every cut above -1 only rejects sentences the
     owner accepted, so the fit switches similarity off. "-1.00" is not a cut."""
-    from memgraph.ground.calibrate import NEVER_BELOW
+    from conscience.ground.calibrate import NEVER_BELOW
 
     r = {"claims": 10, "narrations": 2, "quantiles": [0.1, 0.5, 0.9],
          "tier1_unsupported": 0, "tier2_supported": 7, "tier2_unsupported": 3, "undecided": 0,
@@ -1016,7 +1016,7 @@ def test_a_fit_that_switches_similarity_off_says_so_not_a_cut_of_minus_one():
 def test_undecided_sentences_are_not_shown_as_caught(narrated):
     import io
 
-    from memgraph.ground.display import show_examples
+    from conscience.ground.display import show_examples
 
     ground(narrated, Scripted(narrated, {FIRST: 0.45, SECOND: 0.45}), FakeJudge(default="hm"))
     out = io.StringIO()
@@ -1167,7 +1167,7 @@ def test_a_verifier_below_the_bar_on_its_own_merits_gives_no_rate(many):
 def examples(conn, n=3):
     import io
 
-    from memgraph.ground.display import show_examples
+    from conscience.ground.display import show_examples
 
     out = io.StringIO()
     show_examples(conn, n, out)
@@ -1197,7 +1197,7 @@ def test_an_uncalibrated_verifier_shows_flags_not_catches(narrated):
 
 
 def test_passing_means_the_bar_and_beating_doing_nothing(many):
-    from memgraph.ground.checks import verifier_passes
+    from conscience.ground.checks import verifier_passes
 
     ground(many, FakeEmbedder(), judged_right(many))
     assert verifier_passes(many) is True
@@ -1314,13 +1314,13 @@ def test_nothing_to_review_is_said_plainly(narrated):
 def test_review_command_needs_no_model(narrated, tmp_path, monkeypatch, capsys):
     import builtins
 
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     labelled_all(narrated)
     narrated.commit()
     monkeypatch.setattr(llm, "Ollama", lambda: pytest.fail("reviewing must not reach a model"))
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     # The first "n" label, not the first label: --only must reach the review.
     replies = iter(["y", "q"])
     monkeypatch.setattr(builtins, "input", lambda prompt="": next(replies))
@@ -1362,7 +1362,7 @@ def test_the_judge_sees_the_dates_as_the_prompt_laid_them_out(narrated):
 
 
 def test_a_heading_is_given_once_for_consecutive_messages_on_one_day():
-    from memgraph.ground.evidence import Cited, Claim
+    from conscience.ground.evidence import Cited, Claim
 
     c = Claim(1, "direct", 0, "s", "k", (Cited(1, "you", "a", "Sat 3 May 2025"),
                                          Cited(2, "Sam", "b", "Sat 3 May 2025"),
@@ -1372,7 +1372,7 @@ def test_a_heading_is_given_once_for_consecutive_messages_on_one_day():
 
 
 def test_without_its_window_a_message_is_dated_by_its_own_day(narrated):
-    from memgraph.narrate.prompt import heading
+    from conscience.narrate.prompt import heading
 
     narrated.execute("DELETE FROM selections")
     for c in claims(narrated):
@@ -1419,7 +1419,7 @@ def test_a_message_past_midnight_keeps_its_windows_heading(narrated, older):
 
 # --- judge trials -----------------------------------------------------------------------
 
-from memgraph.ground import trial  # noqa: E402
+from conscience.ground import trial  # noqa: E402
 
 
 class ByWording(FakeJudge):
@@ -1430,7 +1430,7 @@ class ByWording(FakeJudge):
 
 
 def test_a_variant_asks_with_its_own_wording_and_options():
-    from memgraph.ground.evidence import Cited, Claim
+    from conscience.ground.evidence import Cited, Claim
 
     c = Claim(1, "direct", 0, "You met.", "k", (Cited(1, "you", "hi", "Sat 3 May 2025"),))
     fair = trial.VARIANTS["fair"]
@@ -1469,7 +1469,7 @@ def test_a_trial_never_prunes_answers_about_unlabelled_sentences(narrated):
 
 
 def test_the_judge_alone_is_scored_on_every_label():
-    from memgraph.ground.evidence import Claim
+    from conscience.ground.evidence import Claim
 
     class Conn:
         pass
@@ -1480,7 +1480,7 @@ def test_the_judge_alone_is_scored_on_every_label():
     answers = {(1, "d", 0): "no", (1, "d", 1): "yes", (1, "d", 6): "unparsed",
                (1, "d", 2): "no", (1, "d", 3): "yes", (1, "d", 4): "unparsed",
                (1, "d", 5): "yes"}
-    import memgraph.ground.gold as g
+    import conscience.ground.gold as g
     old = g.matching
     g.matching = lambda conn, found: {(c.person_id, c.chat_kind, c.position): have[c.key]
                                       for c in found}
@@ -1638,7 +1638,7 @@ def test_a_label_on_a_sentence_not_current_waits_and_is_not_asked(narrated):
     assert n["waiting"] == len(stale) and n["labelled"] == 4 - len(stale) and n["review"] == 0
     added, out = label(narrated, [])
     assert added == 0 and "Every one of the" not in out
-    assert f"{len(stale)} wait until `memgraph narrate` writes them again" in out
+    assert f"{len(stale)} wait until `conscience narrate` writes them again" in out
 
 
 def test_changing_a_label_in_review_records_its_evidence_and_deleting_drops_it(narrated):
@@ -1656,7 +1656,7 @@ def test_changing_a_label_in_review_records_its_evidence_and_deleting_drops_it(n
 def test_sentences_changed_while_checking_keep_the_last_result(narrated):
     """narrate run alongside: the sentences change while the judge is asked.
     Those verdicts are about sentences that are gone, so none are kept."""
-    from memgraph.ground import ClaimsChanged
+    from conscience.ground import ClaimsChanged
 
     ground(narrated, FakeEmbedder(), FakeJudge())
     before = (sorted(map(tuple, narrated.execute("SELECT * FROM claim_checks"))),
@@ -1682,15 +1682,15 @@ def test_unchanged_sentences_are_kept_as_checked(narrated):
 
 
 def test_the_command_says_the_sentences_changed(narrated, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    from memgraph.__main__ import main
-    from memgraph.ground import ClaimsChanged, checks as checks_module
+    import conscience.db
+    from conscience.__main__ import main
+    from conscience.ground import ClaimsChanged, checks as checks_module
 
     def changed(*args, **kw):
         raise ClaimsChanged("the sentences changed while they were being checked")
     monkeypatch.setattr(checks_module, "ground", changed)
     monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     narrated.commit()
     assert main(["ground"]) == 1
     assert "changed while they were being checked" in capsys.readouterr().err
@@ -1711,7 +1711,7 @@ def test_an_older_run_that_gives_way_leaves_a_newer_result_whole(narrated):
     """An older run waits on the judge while the sentences change and a newer
     run checks them and finishes. The older one must not keep its verdicts —
     nor prune the newer run's answers from the cache on its way out."""
-    from memgraph.ground import ClaimsChanged
+    from conscience.ground import ClaimsChanged
 
     class Older(FakeJudge):
         newer_done = False
@@ -1733,7 +1733,7 @@ def test_messages_edited_while_checking_keep_the_last_calibration(many):
     """The cited messages are edited while the judge is asked: what each
     sentence was shown is unchanged, but none is current now, so every label
     waits. A calibration fitted on them must not be kept."""
-    from memgraph.ground import ClaimsChanged
+    from conscience.ground import ClaimsChanged
 
     class Edited(FakeJudge):
         def generate(self, system, user, **kw):
@@ -1809,7 +1809,7 @@ def test_a_label_applies_to_the_claim_showing_its_evidence():
     read that one's similarity, not the other's."""
     import sqlite3
 
-    from memgraph.ground.evidence import Cited, Claim
+    from conscience.ground.evidence import Cited, Claim
 
     conn = sqlite3.connect(":memory:")
     gold.ensure(conn)
@@ -1864,25 +1864,25 @@ def test_an_old_label_older_than_its_narration_comes_up_again(narrated):
 
 def test_the_command_reads_the_sentences_three_times_and_no_citation_alone(
         narrated, tmp_path, monkeypatch):
-    """`memgraph ground` on an older database (no shown lines kept): twice to
+    """`conscience ground` on an older database (no shown lines kept): twice to
     check (before and after asking), once to verify — never per citation."""
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     label(narrated, ["y", "y", "n", "n"])
     _as_before_fingerprints(narrated)
     narrated.commit()
     statements = []
-    real = memgraph.db.open_memory
+    real = conscience.db.open_memory
 
     def traced(*args, **kw):
         conn = real(*args, **kw)
         conn.set_trace_callback(statements.append)
         return conn
-    monkeypatch.setattr(memgraph.db, "open_memory", traced)
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "open_memory", traced)
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")
-    import memgraph.retrieve.embed as embed
+    import conscience.retrieve.embed as embed
     monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
     assert main(["ground"]) in (0, 1)
     loads = sum("FROM claims" in s and "cited_message_ids" in s for s in statements)
@@ -1953,7 +1953,7 @@ def test_labels_changed_after_the_fit_keep_the_last_calibration(many, monkeypatc
     before it keeps the result: that fit is to labels that are gone."""
     import sqlite3
 
-    from memgraph.ground import ClaimsChanged
+    from conscience.ground import ClaimsChanged
 
     path = many.execute("PRAGMA database_list").fetchone()[2]
     real = calibrate.fit
@@ -1982,7 +1982,7 @@ def test_a_label_restored_then_removed_around_the_fit_keeps_the_last_calibration
     look as they did at the start, but the fit used a label that is gone."""
     import sqlite3
 
-    from memgraph.ground import ClaimsChanged
+    from conscience.ground import ClaimsChanged
 
     path = many.execute("PRAGMA database_list").fetchone()[2]
     (key, answer, at) = many.execute("SELECT * FROM gold_labels LIMIT 1").fetchone()
@@ -2076,7 +2076,7 @@ def test_two_runs_filing_the_same_old_label_store_it_once(narrated, monkeypatch)
     """Two `ground` runs read the same label from before fingerprints; the
     other files it first. This one must find it filed, not fail on it, and
     both runs go on to their usual checks (#16)."""
-    from memgraph.db import open_memory
+    from conscience.db import open_memory
 
     label(narrated, ["y", "y", "n", "n"])
     _as_before_fingerprints(narrated)

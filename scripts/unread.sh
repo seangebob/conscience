@@ -6,11 +6,11 @@
 #   ./scripts/unread.sh --no-snapshot   # just the list, from the last snapshot
 #
 # Shows message text: run it in your own terminal. Senders are named from
-# memory.db when it knows them (after `memgraph resolve`), else shown by handle.
+# memory.db when it knows them (after `conscience resolve`), else shown by handle.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-DATA_DIR="${MEMGRAPH_DATA_DIR:-$HOME/Library/Application Support/memgraph}"
+DATA_DIR="${CONSCIENCE_DATA_DIR:-$HOME/Library/Application Support/conscience}"
 CHAT_DB="$DATA_DIR/snapshots/chat.db"
 MEMORY_DB="$DATA_DIR/memory.db"
 
@@ -19,7 +19,7 @@ if [[ "${1:-}" != "--no-snapshot" ]]; then
 fi
 [[ -r "$CHAT_DB" ]] || { echo "unread: no snapshot yet — run ./scripts/snapshot.sh" >&2; exit 1; }
 
-# Names come from memory.db once `memgraph resolve` has filled it; before
+# Names come from memory.db once `conscience resolve` has filled it; before
 # that (no memory.db, or only `ingest` run), the handle stands in.
 names="SELECT NULL AS raw, NULL AS name WHERE 0"
 attach=""

@@ -26,7 +26,7 @@ cd "$(dirname "$0")/.." || exit 1
 
 ANYWAY=0
 [[ "${1:-}" == "--anyway" ]] && ANYWAY=1
-DEMO="$HOME/Library/Application Support/memgraph-demo"
+DEMO="$HOME/Library/Application Support/conscience-demo"
 step() { printf '\n\033[1m== %s\033[0m\n' "$1"; }
 
 step "Is this Mac offline?"
@@ -87,8 +87,8 @@ fi
 step "The page"
 page="$DEMO/visual/index.html"
 echo "Written: $page"
-if [[ -n "${MEMGRAPH_NO_OPEN:-}" ]]; then
-  echo "Not opening it (MEMGRAPH_NO_OPEN is set)."
+if [[ -n "${CONSCIENCE_NO_OPEN:-}" ]]; then
+  echo "Not opening it (CONSCIENCE_NO_OPEN is set)."
 else
   open "$page"
   opener=$?

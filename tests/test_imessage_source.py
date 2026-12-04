@@ -3,8 +3,8 @@ no date, and one pass over chat_message_join instead of two lookups a message.""
 
 import pytest
 
-from memgraph.demo.chatdb import ChatDB, ns
-from memgraph.sources.imessage import (APPLE_EPOCH, SOURCE_QUERY, STYLE_DIRECT, STYLE_GROUP,
+from conscience.demo.chatdb import ChatDB, ns
+from conscience.sources.imessage import (APPLE_EPOCH, SOURCE_QUERY, STYLE_DIRECT, STYLE_GROUP,
                                        IMessageSource)
 
 T = 1_730_000_000
