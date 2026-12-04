@@ -67,6 +67,8 @@ class Prompt:
     user: str
     message_ids: list[int]          # number n in the prompt is message_ids[n - 1]
     version: str = PROMPT_VERSION
+    # Number n as the prompt showed it: (speaker, text, the date heading above it).
+    lines: tuple[tuple[str, str, str], ...] = ()
 
     @property
     def shown(self) -> int:
@@ -113,11 +115,12 @@ def build(conn: sqlite3.Connection, person_id: int, kind: str) -> Prompt | None:
     who = them or "this person"
     lines: list[str] = []
     ids: list[int] = []
-    window = None
+    shown: list[tuple[str, str, str]] = []
+    window = day = None
     for window_id, first_ts, message_id, mine, text, author in rows:
         if window_id != window:
-            window = window_id
-            lines.append(("" if not lines else "\n") + heading(first_ts))
+            window, day = window_id, heading(first_ts)
+            lines.append(("" if not lines else "\n") + day)
         if mine:
             speaker = "you"
         elif kind == "direct" or author == person_id:
@@ -125,7 +128,8 @@ def build(conn: sqlite3.Connection, person_id: int, kind: str) -> Prompt | None:
         else:
             speaker = _name(conn, author) or "someone else"
         ids.append(message_id)
+        shown.append((speaker, _clean(text), day))
         lines.append(f"[{len(ids)}] {speaker}: {_clean(text)}")
     where = "in a direct conversation" if kind == "direct" else "in a group chat you are both in"
     user = USER.format(who=who, where=where, messages="\n".join(lines))
-    return Prompt(person_id, kind, SYSTEM, user, ids)
+    return Prompt(person_id, kind, SYSTEM, user, ids, lines=tuple(shown))

@@ -70,7 +70,7 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```
    `resolve` and `ingest` clear the graph, because it is built from what they produce — re-run `graph` after either. `verify` checks the graph's invariants alongside M2's.
 
-   `event` nodes are deliberately not built: 60% of the dates in these messages are words like "tomorrow" with no calendar anchor, and a date is not an event. The measurement is in `structure + roadmap/milestone.md`.
+   `event` nodes are deliberately not built: 60% of the dates in these messages are words like "tomorrow" with no calendar anchor, and a date is not an event. The measurement is in `docs/milestone.md`.
 7. Read how each relationship changed (M4):
    ```sh
    uv run python -m memgraph shape
@@ -114,13 +114,13 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    ```sh
    uv run python -m memgraph ground
    ```
-   Every sentence gets a similarity to its sources and a verdict: clearly unsupported, clearly supported, or in between — which a second, yes/no question to the same local model decides ("do these messages show this is true?"). Its answers are cached, so a re-run asks nothing; without the model, the middle is reported as undecided rather than guessed.
+   Every sentence gets a similarity to its sources and a verdict: clearly unsupported, clearly supported, or in between — which a second, yes/no question to the same local model decides ("do these messages show this is true?"). Its answers are cached, so a re-run asks nothing; without the model, the middle is reported as undecided rather than guessed (`ground --require-model` fails instead).
 
    No rate means anything until the verifier is checked against you. Label at least 50 sentences yourself (this shows message text, so run it in your own terminal):
    ```sh
    uv run python -m memgraph ground --label
    ```
-   For each sentence it shows the messages it cites and asks one question: *do these messages show it?* Answer from the messages alone, not from what you remember. You never see what the verifier decided, every answer is saved as you give it, and your labels survive every rebuild. To go back over them — keep, change or delete each, again blind to the verifier:
+   For each sentence it shows the messages it cites and asks one question: *do these messages show it?* Answer from the messages alone, not from what you remember. You never see what the verifier decided, every answer is saved as you give it, and your labels survive every rebuild. A label holds for the messages it was given on: if a sentence is narrated again from messages that now read differently (an edit, a renamed contact), `--label` asks it again, and until it is narrated again its label waits. To go back over them — keep, change or delete each, again blind to the verifier:
    ```sh
    uv run python -m memgraph ground --labelled            # every label
    uv run python -m memgraph ground --labelled --only n   # just the ones you said are not shown
@@ -161,12 +161,12 @@ Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinst
    One file with every prompt the narrator was sent, the sentences it kept and the lines it was refused, and every yes/no question put to the judge. It holds message text, so it goes to your private data folder (owner-only, never cloud-synced) and only the path is printed. The judge's answers stay out of it until every sentence is labelled, so they cannot sway your labels.
 14. Run the tests:
    ```sh
-   uv run pytest -m quick    # 94 tests, about 4 seconds: every stage and every privacy guarantee
-   uv run pytest             # all 993, about 45 seconds: what CI runs on every push
+   uv run pytest -m quick    # 106 tests, about 7 seconds: every stage and every privacy guarantee
+   uv run pytest             # all 1,126, about 80 seconds: what CI runs on every push
    ```
    The quick set needs neither model. Running fewer tests changes nothing about how memgraph runs; the full set is what catches a regression.
 
-Progress, measurements and the reasoning behind each decision are in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md). How the stages fit together is in [`architecture.md`](structure%20+%20roadmap/architecture.md), and where each file lives is in [`structure.md`](structure%20+%20roadmap/structure.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is done: on 2026-11-28 the local model narrated all 25 relationships, 130 sentences kept, each citing only messages it was shown. M7 (groundedness) has its number: see [Results](#results-does-the-narrator-make-things-up-m7) below.
+Progress, measurements and the reasoning behind each decision are in [`docs/milestone.md`](docs/milestone.md). How the stages fit together is in [`architecture.md`](docs/architecture.md), and where each file lives is in [`structure.md`](docs/structure.md). M0–M5 are done, every owner check included: all 20 of the owner's top 20 relationship shapes match what they remember, and the windows picked for 3 relationships are ones they'd have picked themselves (re-confirmed 2026-11-06 on refreshed data). M6 (cited narration) is done: on 2026-11-28 the local model narrated all 25 relationships, 130 sentences kept, each citing only messages it was shown. M7 (groundedness) has its number: see [Results](#results-does-the-narrator-make-things-up-m7) below.
 
 Personal data lives in `~/Library/Application Support/memgraph/` (override with `MEMGRAPH_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 
@@ -209,7 +209,7 @@ The yes/no judge on its own rejects 36 of the 129 sentences the owner accepts (2
 
 Similarity measures whether a sentence is about the same thing as its sources, not whether it's true, and every planted falsehood is on topic. As first built, high similarity marked a sentence supported before the judge's answer counted, which threw away most of what the judge caught. Now similarity can only reject a sentence, and the judge decides every sentence that similarity doesn't reject. Planted falsehoods are cleaner than the model's own mistakes, and on the owner's real sentences the judge rejects more true ones (28%). So this shows the judge can catch made-up sentences, not how often it would catch the narrator's.
 
-**Limits.** This is one person's history, labelled by one person, who also built the tool. With no made-up sentences among 129, the owner's labels can't show whether a checker would catch one; the planted sentences can, but only for simpler mistakes than the model's own. The numbers will move if the labels are revised. The full record, including the judge trials, is in [`structure + roadmap/milestone.md`](structure%20+%20roadmap/milestone.md).
+**Limits.** This is one person's history, labelled by one person, who also built the tool. With no made-up sentences among 129, the owner's labels can't show whether a checker would catch one; the planted sentences can, but only for simpler mistakes than the model's own. The numbers will move if the labels are revised. The full record, including the judge trials, is in [`docs/milestone.md`](docs/milestone.md).
 
 ## The engineering problems
 
@@ -225,10 +225,10 @@ Checking a decoder normally means reading messages. Here it didn't. 21,659 rows 
 
 ## Privacy guarantees
 
-- **Checked by the operating system, not just by the code.** [`scripts/netlog.py`](scripts/netlog.py) runs a command (by default the whole demo, model included) while macOS's own `nettop` logs every connection on the machine, and `lsof` samples the sockets each of the run's processes holds. It keeps only the run's rows and the local model server's, and fails if either shows a connection to another machine. It also has to show it can see: it counts the connections to the local model it caught, and `--control` makes one deliberate attempt at an unroutable documentation address that it must flag. On the demo with the model: 26 model connections caught, nothing outside, control caught. CI runs it on every push.
+- **Checked by the operating system, not just by the code.** [`scripts/netlog.py`](scripts/netlog.py) runs a command (by default the whole demo, model included) while macOS's own `nettop` logs every connection on the machine, and `lsof` samples the sockets each of the run's processes holds. It keeps only the run's rows and the local model server's, and fails if either shows a connection to another machine. It also has to show it can see: a capture that didn't work (`nettop` failed to start, stopped by itself, wrote nothing it could read, or took no readable sample listing a process after the command ended) is INCONCLUSIVE, never a pass; it counts the connections to the local model it caught, and `--control` makes one deliberate attempt at an unroutable documentation address that it must flag. On the demo with the model: 26 model connections caught, nothing outside, control caught. `nettop`'s raw output covers every app, so it's owner-only from its first byte and deleted however the run ends, Ctrl-C and SIGTERM included; cancelling a run also stops the command and everything it started, even what it left running after it exited, and two runs can't share an output folder. CI runs it on every push.
 - **What it found.** ONNX Runtime, the library that runs the embedding model, bundles Microsoft's telemetry client in its macOS build. Every run that embedded text (`retrieve`, `ground`) posted usage events to `mobile.events.data.microsoft.com`, about 10 KB each way. Microsoft documents these events as describing the model session, not its inputs, but the traffic is encrypted, so that couldn't be checked here. It went through Apple's networking framework, so the Python guard below never saw it, and `lsof` couldn't either. memgraph now switches that telemetry off before the library starts (2026-11-30), and CI holds the embedder open for 30 seconds under the watch to keep it off. This was found by the check above, not by reading the code.
 - **And what it found in the model server.** With its defaults, Ollama's server opened HTTPS connections to ollama.com while the demo ran, and the Ollama app checks for updates hourly. Neither is memgraph, and neither touches your messages: the server only answers memgraph's requests on 127.0.0.1. But "nothing leaves the machine" has to cover what you run alongside it. With `OLLAMA_NO_CLOUD=1` and no app, the same run shows nothing outside (step 9 says how to start it).
-- **The wifi-off run** is one command: [`scripts/offline_demo.sh`](scripts/offline_demo.sh) shows the Mac is offline (and stops if it isn't), starts a cloud-off model server, runs every step on the demo under the network log, and opens the page.
+- **The wifi-off run** is one command: [`scripts/offline_demo.sh`](scripts/offline_demo.sh) shows the Mac is offline (and stops if it isn't), starts a cloud-off model server, runs every step on the demo under the network log, and opens the page. It needs the pinned model, not just a server that answers: without it the run fails rather than skipping the model's two steps or checking by similarity alone, and opens no page.
 - `memgraph.netguard.install()` makes any Python connection, datagram, or DNS lookup to a non-loopback address raise. Loopback stays open for the local model server. Every test runs under it. It covers Python's own sockets only, which is why the check above exists.
 - `tests/test_dependencies.py` fails if a cloud or telemetry SDK enters `uv.lock` as a package. It couldn't catch one compiled inside another library's binary, as ONNX Runtime's was.
 - The spaCy model is a pinned dependency in `uv.lock`, installed with everything else, and loading it under the network guard is tested. `uv run` re-checks its download URL with GitHub unless run offline (see Setup step 1).

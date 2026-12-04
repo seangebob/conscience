@@ -230,3 +230,40 @@ def test_failed_run_keeps_previous_snapshot(sources, tmp_path):
     # Point at an unreadable source: the run fails, the old snapshot must survive.
     assert run(tmp_path / "gone", book, data).returncode != 0
     assert (data / "snapshots" / "manifest.json").read_text() == before
+
+
+def _tree(root: Path) -> dict:
+    """Every path under root: its permissions, and a file's bytes."""
+    import stat as st
+    return {str(p.relative_to(root)): (st.S_IMODE(p.stat().st_mode),
+                                       p.read_bytes() if p.is_file() else None)
+            for p in sorted([root, *root.rglob("*")])}
+
+
+def _failing_install(tmp_path, how: str) -> dict:
+    """A stand-in mv that fails, or kills the script, when the new snapshot is
+    being moved into place; every other mv is the real one."""
+    import shutil
+    bin_ = tmp_path / "bin"
+    bin_.mkdir()
+    real = shutil.which("mv")
+    act = "exit 1" if how == "fails" else 'kill -TERM "$PPID"; sleep 1; exit 1'
+    (bin_ / "mv").write_text(f"""#!/bin/sh
+case "$1" in */out) {act} ;; esac
+exec "{real}" "$@"
+""")
+    (bin_ / "mv").chmod(0o700)
+    return {"PATH": f"{bin_}:{os.environ['PATH']}"}
+
+
+@pytest.mark.parametrize("how", ["fails", "killed"])
+def test_a_failed_install_puts_back_the_last_snapshot_as_it_was(sources, tmp_path, how):
+    """The new snapshot cannot be moved into place (or the script is stopped
+    just then): the last one is put back, every file and folder with the
+    permissions it had, not left writable."""
+    messages, book, data = sources
+    assert run(messages, book, data).returncode == 0
+    before = _tree(data / "snapshots")
+    assert run(messages, book, data, **_failing_install(tmp_path, how)).returncode != 0
+    assert _tree(data / "snapshots") == before
+    assert not list(data.glob(".snapshot.*"))                # nothing left behind

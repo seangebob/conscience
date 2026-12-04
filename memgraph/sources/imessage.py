@@ -1,6 +1,6 @@
 """iMessage on macOS: read a chat.db snapshot into canonical records.
 
-Everything Apple-specific lives here (see "Real-data profile" in milestone.md):
+Everything Apple-specific lives here (see "Real-data profile" in docs/milestone.md):
 - Tapbacks (associated_message_type != 0) and system items (item_type != 0)
   are not messages; they are counted, not emitted.
 - Dates are seconds since 2001-01-01 in old rows, nanoseconds in new ones.
@@ -10,6 +10,14 @@ Everything Apple-specific lives here (see "Real-data profile" in milestone.md):
   was direct; its chat is inferred from the sender when that is unambiguous.
 - chat_handle_join lists only *current* members. Anyone who posted and later
   left is reported as a former member, so group participation stays complete.
+- One chat_identifier can name several chats (the same group over iMessage and
+  SMS). An unlinked message's room is the one chat with its identifier on the
+  message's own transport. A message on another transport, or with none
+  recorded, is not put in a room it cannot be shown to have been in: its room
+  stays unknown.
+- A message with no date (NULL) is skipped, recorded as `no_timestamp`: read
+  as zero it would sit at 2001-01-01, years before anything real. A date of 0
+  is Apple's epoch itself and read as such.
 """
 
 import sqlite3
@@ -50,14 +58,19 @@ def missing_schema(conn) -> list[str]:
         missing.extend(f"{table}.{c}" for c in columns if c not in present)
     return missing
 
+# Each message's chat links, counted once for the whole table rather than
+# looked up twice per message: without an index on chat_message_join.message_id
+# (a copied or rebuilt chat.db may lack one) the per-message lookups each
+# scanned the join table.
 SOURCE_QUERY = """
 SELECT m.ROWID AS id, m.guid, m.text, m.attributedBody, m.date, m.is_from_me,
        h.id AS sender, m.service, m.cache_has_attachments, m.cache_roomnames,
        m.associated_message_type, m.item_type,
-       (SELECT min(j.chat_id) FROM chat_message_join j WHERE j.message_id = m.ROWID) AS chat_id,
-       (SELECT count(*) FROM chat_message_join j WHERE j.message_id = m.ROWID) AS chat_links
+       j.chat_id AS chat_id, coalesce(j.links, 0) AS chat_links
 FROM message m
 LEFT JOIN handle h ON h.ROWID = m.handle_id
+LEFT JOIN (SELECT message_id, min(chat_id) AS chat_id, count(*) AS links
+           FROM chat_message_join GROUP BY message_id) j ON j.message_id = m.ROWID
 ORDER BY m.ROWID
 """
 
@@ -161,7 +174,7 @@ class IMessageSource:
 
     # --- chats ---------------------------------------------------------------
 
-    def _load_chats(self) -> tuple[dict[int, _Chat], dict[str, int]]:
+    def _load_chats(self) -> tuple[dict[int, _Chat], dict[str, list[int]]]:
         members: dict[int, list[str]] = {}
         for chat_id, handle in self.conn.execute(
             "SELECT DISTINCT j.chat_id, h.id FROM chat_handle_join j"
@@ -171,7 +184,7 @@ class IMessageSource:
 
         self._meta: dict[int, tuple[str, str | None]] = {}
         chats: dict[int, _Chat] = {}
-        by_identifier: dict[str, int] = {}
+        by_identifier: dict[str, list[int]] = {}      # one identifier, perhaps several chats
         for chat_id, guid, identifier, style, name, service in self.conn.execute(
             "SELECT ROWID, guid, chat_identifier, style, display_name, service_name FROM chat"
         ):
@@ -185,7 +198,7 @@ class IMessageSource:
             chats[chat_id] = _Chat(chat_id, kind, service, identifier, mem)
             self._meta[chat_id] = (guid, name or None)
             if identifier:
-                by_identifier[identifier] = chat_id
+                by_identifier.setdefault(identifier, []).append(chat_id)
         return chats, by_identifier
 
     def _chat_meta(self, chats: dict[int, _Chat]):
@@ -207,6 +220,17 @@ class IMessageSource:
             return candidates[0]
         return None
 
+    @staticmethod
+    def _room(roomname: str, service: str | None, chats: dict[int, _Chat],
+              by_identifier: dict[str, list[int]]) -> _Chat | None:
+        """The chat an unlinked group message's room name stands for: the one
+        chat with that identifier on the message's own transport. None when the
+        message has no transport recorded, or no chat or several fit."""
+        if not service:
+            return None
+        fits = [chats[i] for i in by_identifier.get(roomname, []) if chats[i].service == service]
+        return fits[0] if len(fits) == 1 else None
+
     def _messages(self, chats, by_identifier, direct_by_handle, counts, skipped):
         for r in self.conn.execute(SOURCE_QUERY):
             (mid, guid, raw_text, blob, date, is_from_me, sender, service,
@@ -226,6 +250,10 @@ class IMessageSource:
                 skipped.append((source_id, "unknown_sender"))
                 counts["skipped_unknown_sender"] += 1
                 continue
+            if date is None:             # no date: kept out of the timeline, and recorded
+                skipped.append((source_id, "no_timestamp"))
+                counts["skipped_no_timestamp"] += 1
+                continue
 
             misses: list[str] = []
             if chat_links > 1:
@@ -238,8 +266,7 @@ class IMessageSource:
             if chat is not None:
                 link = "linked"
             elif roomname:
-                resolved = by_identifier.get(roomname)
-                chat = chats.get(resolved) if resolved is not None else None
+                chat = self._room(roomname, service, chats, by_identifier)
                 link = "inferred" if chat else "unlinked"
             else:
                 chat = None if is_from_me else self._infer_direct_chat(sender, service, direct_by_handle)
@@ -269,7 +296,7 @@ class IMessageSource:
 
             yield MessageRecord(
                 source_id=source_id,
-                ts_unix=apple_time_to_unix(date or 0),
+                ts_unix=apple_time_to_unix(date),
                 is_from_me=is_from_me,
                 chat_kind=kind,
                 chat_link=link,

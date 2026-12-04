@@ -143,13 +143,18 @@ def judge_all(conn: sqlite3.Connection, found: list[Claim], llm, *, progress=Non
             asked += 1
             row = (answer,)
         answers[(claim.person_id, claim.chat_kind, claim.position)] = row[0]
-    # Nothing about a sentence outlives it: answers about claims gone are removed.
-    stale = []
-    if prune:
-        live = {(c.key, evidence_hash(c)) for c in found}
-        stale = [r for r in conn.execute("SELECT claim_key, evidence_hash FROM judgements")
-                 if tuple(r) not in live]
-        conn.executemany("DELETE FROM judgements WHERE claim_key = ? AND evidence_hash = ?",
-                         stale)
     return {"answers": answers, "asked": asked, "reused": len(found) - asked,
-            "pruned": len(stale)}
+            "pruned": prune_gone(conn, found) if prune else 0}
+
+
+def prune_gone(conn: sqlite3.Connection, found: list[Claim]) -> int:
+    """Nothing about a sentence outlives it: answers about claims gone are
+    removed. `found` must be every current sentence. ground calls this only
+    once it knows the sentences did not change while it asked, inside the
+    transaction that keeps its verdicts: a run that gives way to a newer one
+    must not prune the newer one's answers."""
+    live = {(c.key, evidence_hash(c)) for c in found}
+    stale = [tuple(r) for r in conn.execute("SELECT claim_key, evidence_hash FROM judgements")
+             if tuple(r) not in live]
+    conn.executemany("DELETE FROM judgements WHERE claim_key = ? AND evidence_hash = ?", stale)
+    return len(stale)

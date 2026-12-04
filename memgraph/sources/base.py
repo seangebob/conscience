@@ -18,7 +18,8 @@ from typing import Iterable, Protocol, runtime_checkable
 CHAT_KINDS = ("direct", "group")
 CHAT_LINKS = ("linked", "inferred", "unlinked")
 TEXT_SOURCES = ("text", "attributedBody", "none")
-MISS_REASONS = ("no_text", "decode_failed", "unknown_recipient", "unknown_sender", "multi_chat")
+MISS_REASONS = ("no_text", "decode_failed", "unknown_recipient", "unknown_sender", "multi_chat",
+                "no_timestamp")
 
 
 @dataclass(frozen=True)

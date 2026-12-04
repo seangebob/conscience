@@ -19,7 +19,7 @@ import numpy as np
 from memgraph.graph.verify import report  # noqa: F401  (one printer for M3–M5)
 from memgraph.resolve.verify import Finding, _q
 from memgraph.retrieve import model
-from memgraph.retrieve.embed import from_blob
+from memgraph.retrieve.embed import from_blob, usable  # noqa: F401  (from_blob: other checks)
 from memgraph.retrieve.select import BUSIEST_WEEKS, EARLIEST, LATEST
 from memgraph.retrieve.windows import SESSION_GAP, text_hash, window_text
 from memgraph.signal.frequency import WEEK
@@ -102,16 +102,14 @@ def check_every_window_has_a_vector(conn, model_id: str, dim: int) -> Finding:
     missing = conn.execute(
         "SELECT count(*) FROM windows w WHERE NOT EXISTS (SELECT 1 FROM embedding_cache c"
         " WHERE c.model = ? AND c.text_hash = w.text_hash)", (model_id,)).fetchone()[0]
-    bad = 0
-    for (blob,) in conn.execute(
-            "SELECT c.vector FROM embedding_cache c WHERE c.model = ?"
-            " AND c.text_hash IN (SELECT text_hash FROM windows)", (model_id,)):
-        v = from_blob(blob)
-        bad += v.shape != (dim,) or abs(float(np.linalg.norm(v)) - 1.0) > 1e-3
+    bad = sum(not usable(blob, dim) for (blob,) in conn.execute(
+        "SELECT c.vector FROM embedding_cache c WHERE c.model = ?"
+        " AND c.text_hash IN (SELECT text_hash FROM windows)", (model_id,)))
     ok = not missing and not bad
     return Finding("every window has a vector from the pinned model", ok,
                    f"{model_id}, all unit length" if ok else
-                   f"{missing:,} missing, {bad:,} of the wrong shape or length",
+                   f"{missing:,} missing, {bad:,} of the wrong size, not finite, or not"
+                   " unit length",
                    "Re-run `memgraph retrieve`, which embeds what is missing")
 
 

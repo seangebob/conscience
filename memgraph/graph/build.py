@@ -79,9 +79,13 @@ def _messaged_edges(conn: sqlite3.Connection, nodes: dict[int, int],
     return len(sent)
 
 
-def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
-                      self_node: int | None) -> int:
-    """Two people who both posted in one group chat, weighted by that chat."""
+def group_posts(conn: sqlite3.Connection, nodes: dict[int, int],
+                self_node: int | None) -> dict[int, dict[int, list[tuple[int, int]]]]:
+    """{chat_id: {node: [(message_id, ts), …]}}: who posted in each group chat.
+
+    Co-presence is built from this, and the timeline lights its edges from it,
+    so the two cannot disagree about which posts support a pair.
+    """
     posts: dict[int, dict[int, list[tuple[int, int]]]] = defaultdict(lambda: defaultdict(list))
     for chat_id, person_id, message_id, ts in conn.execute(
         "SELECT m.chat_id, pm.person_id, pm.message_id, pm.ts_unix"
@@ -100,10 +104,15 @@ def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
             " ORDER BY ts_unix, id"
         ):
             posts[chat_id][self_node].append((message_id, ts))
+    return posts
 
+
+def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
+                      self_node: int | None) -> int:
+    """Two people who both posted in one group chat, weighted by that chat."""
     pairs: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
     witnesses: dict[tuple[int, int], list[int]] = {}
-    for by_node in posts.values():
+    for by_node in group_posts(conn, nodes, self_node).values():
         present = sorted(by_node)
         for i, a in enumerate(present):
             for b in present[i + 1:]:
@@ -150,19 +159,17 @@ def _authors(conn: sqlite3.Connection, self_person: int | None) -> dict[int, int
     return authors
 
 
-def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
-                              self_person: int | None) -> tuple[int, int]:
-    """Places people named, and an edge from each person who named one.
+def mentions_by_author(conn: sqlite3.Connection, nodes: dict[int, int],
+                       self_person: int | None) -> dict[tuple[str, int], list[tuple[int, int]]]:
+    """{(place, person node): [(message_id, ts), …]}: each kept place, by who named it.
 
-    A place nobody in the graph can be shown to have mentioned gets no node:
-    an unreachable node is a claim with no evidence behind it, which is the one
-    thing this schema refuses.
+    `mentions` edges are built from this, and the timeline lights them from it.
     """
+    by_pair: dict[tuple[str, int], list[tuple[int, int]]] = defaultdict(list)
     if not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE name = 'place_mentions'").fetchone():
-        return 0, 0
+        return by_pair
     authors = _authors(conn, self_person)
-    by_pair: dict[tuple[str, int], list[tuple[int, int]]] = defaultdict(list)
     for name, message_id, ts in conn.execute(
         "SELECT pm.name, pm.message_id, m.ts_unix FROM place_mentions pm"
         " JOIN place_candidates pc ON pc.name = pm.name AND pc.kept = 1"
@@ -171,7 +178,18 @@ def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
         person = authors.get(message_id)
         if person in nodes:
             by_pair[(name, nodes[person])].append((message_id, ts))
+    return by_pair
 
+
+def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
+                              self_person: int | None) -> tuple[int, int]:
+    """Places people named, and an edge from each person who named one.
+
+    A place nobody in the graph can be shown to have mentioned gets no node:
+    an unreachable node is a claim with no evidence behind it, which is the one
+    thing this schema refuses.
+    """
+    by_pair = mentions_by_author(conn, nodes, self_person)
     place_nodes: dict[str, int] = {}
     for (name, person_node), rows in by_pair.items():
         if name not in place_nodes:

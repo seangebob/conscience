@@ -73,9 +73,10 @@ def test_endpoints_split_in_either_tool_s_spelling(endpoint, proto, expected):
 
 
 @pytest.mark.parametrize("host, interface, local", [
-    ("127.0.0.1", "", True), ("::1", "", True), ("*", "", True), ("fe80::1", "", True),
+    ("127.0.0.1", "", True), ("::1", "", True), ("*", "", True), ("fe80::1", "", False),
     ("10.0.0.2", "lo0", True), ("192.0.2.1", "en0", False), ("20.184.175.13", "", False),
-    ("2607:f8b0::1", "", False),
+    ("2607:f8b0::1", "", False), ("fe80::2%en0", "", False), ("fe80::1", "lo0", True),
+    ("fe80::1%lo0", "", True), ("FE80::1%LO0", "", True),
 ])
 def test_local_means_this_machine(host, interface, local):
     assert netlog.is_local(host, interface) is local
@@ -148,15 +149,53 @@ def test_lsof_lines_are_read_by_pid_and_connection():
 
 
 def test_a_failing_command_s_exit_code_is_returned(tmp_path, monkeypatch):
-    monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", "print('time,,interface')"])
-    monkeypatch.setattr(netlog.time, "sleep", lambda _: None)
+    from tests.test_netlog_capture_health import _healthy
+    monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", _healthy()])
+    monkeypatch.setattr(netlog, "STARTUP", 0.4)
+    monkeypatch.setattr(netlog, "SETTLE", 0.4)
     out = io.StringIO()
     code = netlog.main(["--out", str(tmp_path), "--", sys.executable, "-c", "raise SystemExit(3)"],
                        out=out)
-    assert code == 3 and (tmp_path / "summary.txt").exists()
+    assert code == 3 and "capture                 usable" in out.getvalue() and (tmp_path / "summary.txt").exists()
     assert not (tmp_path / ".nettop.csv").exists()          # other apps' rows are never kept
 
 
 def test_a_control_seen_only_on_this_machine_was_not_caught():
     s = netlog.summarize([sock(400, "127.0.0.1:9", interface="lo0")], watch(), control=400)
     assert s["control"] is False and netlog.failed(s)
+
+
+def test_a_nettop_connection_to_an_ipv6_link_local_peer_is_outside():
+    found = netlog.parse(log(row("Python.100"),
+                             row("tcp6 fe80::1.50000<->fe80::2.443", "en0")))
+    assert len(found) == 1
+    assert netlog.outside(found[0])
+
+
+def test_an_lsof_connection_to_an_ipv6_link_local_peer_is_outside():
+    held = {(100, "Python", "[fe80::1%en0]:50000->[fe80::2%en0]:443")}
+    assert netlog.held_outside(held)
+
+
+def test_link_local_over_loopback_is_still_this_mac():
+    """macOS gives lo0 its own link-local address, fe80::1%lo0: a connection to
+    it never leaves the machine, in either tool's view."""
+    found = netlog.parse(log(row("Python.100"),
+                             row("tcp6 fe80::1%lo0.50000<->fe80::1%lo0.11434", "lo0")))
+    assert len(found) == 1 and not netlog.outside(found[0])
+    assert not netlog.held_outside({(100, "Python", "[fe80::1%lo0]:50000->[fe80::1%lo0]:11434")})
+
+
+@pytest.mark.parametrize("connection, away", [
+    # lsof drops the %lo0 zone: a loopback link-local connection runs from
+    # lo0's own address to itself, spelled bare or with the interface index
+    # embedded (fe80:1::, as this Mac's lsof writes it)
+    ("[fe80::1]:50000->[fe80::1]:11434", False),
+    ("[fe80:1::1]:50050->[fe80:1::1]:50049", False),
+    # a peer on the network has an address of its own, also without a zone
+    ("[fe80::abcd]:50000->[fe80::1]:443", True),
+    ("[fe80:4::abcd]:50000->[fe80:4::1]:443", True),
+    ("[fe80::1]:50000->[fe80::2]:443", True),
+])
+def test_a_scope_less_link_local_connection_is_judged_by_its_own_address(connection, away):
+    assert bool(netlog.held_outside({(100, "Python", connection)})) is away

@@ -68,6 +68,7 @@ memgraph/
 │   ├── embed.py             ONNX on the CPU, cached by text
 │   ├── index.py             every vector in one matrix
 │   ├── select.py            8 picks per relationship
+│   ├── run.py               all three, the last picks kept until new ones are complete
 │   ├── display.py           owner-run view (messages)
 │   └── verify.py
 │
@@ -113,7 +114,7 @@ scripts/
 └── unread.sh            unread messages, without marking them read (text)
 
 tests/                   one file per module or stage; tests/fixtures/ holds the test-only helpers
-structure + roadmap/     roadmap.md (the plan), milestone.md (status and measurements), these docs
+docs/                    roadmap.md (the plan), milestone.md (status and measurements), these docs
 ```
 
 Scripts marked "(text)", the page `memgraph visual` writes, and the CLI's `--person`, `--label`, `--labelled`, `--examples`, `spot-check`, `places`, `people` and `suggestions`, print message text, names or places: run them in your own terminal. Everything else prints counts.

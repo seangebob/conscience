@@ -248,8 +248,8 @@ def fake_steps(monkeypatch, fail=None):
     def run(cmd, **kw):
         if cmd[1:3] != ["-m", "memgraph"]:
             return real(cmd, **kw)
-        ran.append(cmd[-1])
-        return subprocess.CompletedProcess(cmd, 3 if cmd[-1] == fail else 0, "")
+        ran.append(" ".join(cmd[3:]))
+        return subprocess.CompletedProcess(cmd, 3 if cmd[3] == fail else 0, "")
     monkeypatch.setattr(demo_script.subprocess, "run", run)
     return ran
 
@@ -263,6 +263,51 @@ def test_without_the_model_narrate_and_ground_are_skipped_and_said_to_be(tmp_pat
     assert ran == ["ingest", "resolve", "graph", "shape", "retrieve", "visual", "verify"]
     assert "=== narrate: skipped" in out.getvalue() and "=== ground: skipped" in out.getvalue()
     assert f"Open the page:  open '{tmp_path / 'd' / 'visual' / 'index.html'}'" in out.getvalue()
+
+
+def test_require_model_fails_before_anything_runs_without_the_model(tmp_path, monkeypatch,
+                                                                    capsys):
+    """The recorded run must not skip narrate and ground: it fails before
+    building or running anything instead."""
+    import io
+    monkeypatch.setattr(demo_script, "model_ready", lambda: False)
+    ran = fake_steps(monkeypatch)
+    out = io.StringIO()
+    assert demo_script.main(["--require-model", "--dir", str(tmp_path / "d")], out=out) == 1
+    assert ran == [] and not (tmp_path / "d").exists() and "skipped" not in out.getvalue()
+    assert "pinned local model" in capsys.readouterr().err
+
+
+def test_require_model_runs_narrate_and_ground_when_the_model_is_ready(tmp_path, monkeypatch):
+    import io
+    asked = []
+    monkeypatch.setattr(demo_script, "model_ready", lambda: asked.append(1) or True)
+    ran = fake_steps(monkeypatch)
+    assert demo_script.main(["--require-model", "--dir", str(tmp_path / "d")],
+                            out=io.StringIO()) == 0
+    assert asked == [1]
+    # ground is told to fail without the model too: it would otherwise fall back
+    # to similarity alone if the model went away after this check
+    assert ran == [s + " --require-model" if s == "ground" else s for s in demo_script.STEPS]
+
+
+def test_require_model_needs_it_only_for_the_steps_that_use_it(tmp_path, monkeypatch):
+    import io
+    monkeypatch.setattr(demo_script, "model_ready", lambda: False)
+    ran = fake_steps(monkeypatch)
+    assert demo_script.main(["--require-model", "--dir", str(tmp_path / "d"), "--steps",
+                             "ingest"], out=io.StringIO()) == 0
+    assert ran == ["ingest"]
+
+
+def test_build_only_never_asks_for_the_model(tmp_path, monkeypatch):
+    """--build-only runs no step, so --require-model has nothing to require."""
+    import io
+    monkeypatch.setattr(demo_script, "model_ready", lambda: False)
+    ran = fake_steps(monkeypatch)
+    assert demo_script.main(["--require-model", "--build-only", "--dir", str(tmp_path / "d")],
+                            out=io.StringIO()) == 0
+    assert ran == [] and (tmp_path / "d" / history.MARKER).exists()
 
 
 def test_no_open_hint_when_the_visual_was_not_asked_for(tmp_path, monkeypatch):

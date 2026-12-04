@@ -24,26 +24,38 @@ and every other app's connections are discarded unread. The run passes only
 if neither view shows a connection to another machine.
 
 A log that sees nothing proves nothing, so the run also has to show it can
-see. With the model running, every narration and judge question is a short
+see. First, the capture itself: if nettop cannot start, stops by itself, or
+writes fewer than two samples it can read, the result is INCONCLUSIVE (exit 1),
+never PASS, whatever the command did. Then the connections: With the model running, every narration and judge question is a short
 connection to 127.0.0.1:11434, and the report counts how many the log caught.
 `--control` goes further: a separate `nc` sends one connection attempt to
 192.0.2.1, an address reserved for documentation that no network routes, and
 the report must flag it as outside. It is not counted against the run.
 
 No admin rights needed. The kept log holds process names, ports and
-addresses, never message text, in ~/Library/Caches/memgraph/netlog/.
+addresses, never message text, in ~/Library/Caches/memgraph/netlog/. nettop's
+raw output covers every app on the machine, so it is owner-only from its first
+byte and deleted however the run ends: normally, on a failure to start the
+collector or the command, on Ctrl-C, or on SIGTERM or SIGHUP. Then nettop is
+stopped too, and so is the command, with everything it started, if it is still
+going: nothing the run started goes on unwatched. (The command runs in a
+process group of its own for that, so it should not read from the terminal.)
 """
 
 import argparse
 import csv
+import fcntl
 import io
+import os
 import re
+import signal
 import subprocess
 import sys
 import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
+from ipaddress import IPv6Address
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -52,6 +64,11 @@ CONTROL_HOST = "192.0.2.1"      # TEST-NET-1 (RFC 5737): documentation only, nev
 MODEL_PORT = "11434"
 NETTOP = ["nettop", "-L", "0", "-s", "1", "-n", "-x", "-j", "epid"]
 KINDS = {"so": "socket", "ch": "channel"}
+STARTUP = 1.5                   # seconds for nettop's first sample, before the run starts
+SETTLE = 2.5                    # seconds for its last one, after the run ends
+MIN_SAMPLES = 2                 # a usable capture has at least this many readable samples
+NEEDED = {"interface", "state", "bytes_in", "bytes_out"}   # columns parse() reads
+GRACE = 5.0                     # seconds a cancelled command gets between SIGTERM and SIGKILL
 
 _PROCESS = re.compile(r"^(?P<name>.+)\.(?P<pid>\d+)$")
 _SOCKET = re.compile(r"^(?P<proto>(?:tcp|udp|quic)[46])\s+(?P<local>\S+)<->(?P<remote>\S+)$")
@@ -93,10 +110,15 @@ def split_endpoint(endpoint: str, proto: str) -> tuple[str, str]:
 
 
 def is_local(host: str, interface: str = "") -> bool:
-    if interface == "lo0" or host in ("*", "", "localhost", "::1", "::"):
+    """Whether a far end is this Mac: loopback, a listener's or unconnected
+    socket's wildcard, or anything over lo0. An IPv6 link-local address
+    (fe80::) is not, by itself: another machine on the same network has one
+    too. Only on loopback (interface lo0, or lsof's zone, fe80::1%lo0) is it
+    this Mac."""
+    host, _, zone = host.lower().partition("%")
+    if interface == "lo0" or zone == "lo0" or host in ("*", "", "localhost", "::1", "::"):
         return True
-    host = host.lower()
-    return host.startswith(("127.", "::ffff:127.", "fe80:"))
+    return host.startswith(("127.", "::ffff:127."))
 
 
 def outside(s: Socket) -> bool:
@@ -194,15 +216,32 @@ def parse_lsof(lines: list[str]) -> set[tuple[int, str, str]]:
 
 
 def held_outside(held: set[tuple[int, str, str]]) -> list[str]:
-    """lsof's 'local->remote' entries whose remote is another machine."""
+    """lsof's 'local->remote' entries whose remote is another machine.
+
+    lsof does not say which interface a connection uses, and it drops the
+    %lo0 zone from a link-local address (it prints fe80::1, or fe80:1::1 with
+    the interface's index inside), so link-local alone cannot tell lo0 from
+    the network. A link-local connection to its own address can: lo0's only
+    link-local address is fe80::1, so a loopback one runs from it to it, while
+    a peer on the network has an address of its own.
+    """
     away = []
     for pid, name, connection in sorted(held):
         if "->" not in connection:
             continue
-        host, _ = split_endpoint(connection.split("->", 1)[1], "tcp4")
-        if not is_local(host):
+        mine, theirs = (split_endpoint(end, "tcp4")[0] for end in connection.split("->", 1))
+        if not is_local(theirs) and not _to_itself(mine, theirs):
             away.append(f"{name}.{pid} {connection}")
     return away
+
+
+def _to_itself(mine: str, theirs: str) -> bool:
+    """Both ends are the same IPv6 link-local address: this Mac talking to itself."""
+    try:
+        mine, theirs = (IPv6Address(h.partition("%")[0]) for h in (mine, theirs))
+    except ValueError:
+        return False
+    return mine == theirs and theirs.is_link_local
 
 
 def _follow(watch: Watch, done: threading.Event, every: float = 0.05) -> None:
@@ -220,13 +259,57 @@ def _follow(watch: Watch, done: threading.Event, every: float = 0.05) -> None:
         done.wait(every)
 
 
+def capture_problem(raw: bytes | str, stopped: int | None, after: int = 0) -> str | None:
+    """Why this capture cannot vouch for a run, or None if it can.
+
+    `stopped` is nettop's exit status if it had already exited by itself when
+    the run ended (None: it was still running, as it should be). `after` is
+    how many bytes nettop had written when the command ended. A usable capture
+    has at least MIN_SAMPLES samples whose header names the columns parse()
+    reads, and lists at least one process: nettop lists every process holding
+    a connection, and a Mac always has some, so a run that made no connection
+    still passes. One of those samples must start after the command ended and
+    list a process under its own header (so nettop was still sampling, and
+    still writing rows parse() reads, not stalled or broken since its first
+    samples).
+    """
+    if stopped is not None:
+        return f"nettop stopped by itself during the run (exit {stopped})"
+    if isinstance(raw, str):
+        raw = raw.encode()
+    samples = processes = late = 0
+    readable = this_late = False
+    offset = 0
+    for line in raw.splitlines(keepends=True):
+        starts, offset = offset, offset + len(line)
+        row = next(csv.reader([line.decode(errors="replace")]), [])
+        if row and row[0] == "time":
+            readable = NEEDED <= set(row)
+            samples += readable
+            this_late = readable and starts >= after
+        elif readable and len(row) > 1 and _PROCESS.match(row[1].strip()):
+            processes += 1
+            late += this_late
+    if samples < MIN_SAMPLES:
+        return (f"nettop's output held {samples} readable sample(s); at least {MIN_SAMPLES}"
+                " are needed")
+    if not processes:
+        return "nettop's output listed no process at all"
+    if not late:
+        return ("nettop wrote no readable sample after the command ended (a header with a"
+                " process listed under it): it stalled or its output broke, so it did not"
+                " watch the run")
+    return None
+
+
 def kept(sockets: list[Socket], watch: Watch, control: int | None = None) -> list[Socket]:
     """The run's connections: its processes', the model server's, and any made on their behalf."""
     ours = watch.pids | watch.model
     return [s for s in sockets if s.pid in ours or s.epid in ours or (control and s.pid == control)]
 
 
-def summarize(sockets: list[Socket], watch: Watch, control: int | None = None) -> dict:
+def summarize(sockets: list[Socket], watch: Watch, control: int | None = None,
+              capture: str | None = None) -> dict:
     ours = watch.pids | watch.model
     run = [s for s in sockets if s.pid in ours or s.epid in ours]
     away = [s for s in run if outside(s)]
@@ -245,15 +328,19 @@ def summarize(sockets: list[Socket], watch: Watch, control: int | None = None) -
         "model_connections": len({(s.pid, s.local) for s in to_model}),
         "control": None if control is None else bool(caught),
         "watched": len(ours),
+        "capture": capture,             # why the capture is unusable, or None
     }
 
 
 def failed(s: dict) -> bool:
-    return bool(s["outside"] or s["held_outside"]) or s["control"] is False
+    return (bool(s["outside"] or s["held_outside"]) or s["control"] is False
+            or s.get("capture") is not None)
 
 
 def format_summary(s: dict, command: list[str]) -> str:
     lines = [f"command                 {' '.join(command)}",
+             "capture                 " + ("usable" if s.get("capture") is None
+                                           else f"UNUSABLE — {s['capture']}"),
              f"processes watched       {s['watched']:>5}   the run's own, and the model server's",
              "",
              "nettop: every connection, sockets and Apple's user-space channels alike",
@@ -272,6 +359,8 @@ def format_summary(s: dict, command: list[str]) -> str:
     lines.append("")
     if s["outside"] or s["held_outside"]:
         lines.append("FAIL: the run reached another machine.")
+    elif s.get("capture") is not None:
+        lines.append("INCONCLUSIVE: the capture did not work, so it cannot vouch for the run.")
     elif s["control"] is False:
         lines.append("INCONCLUSIVE: the log missed the deliberate outside attempt, so it cannot"
                      " vouch for the run.")
@@ -286,6 +375,84 @@ def format_summary(s: dict, command: list[str]) -> str:
 def _control() -> subprocess.Popen:
     return subprocess.Popen(["nc", "-z", "-w", "2", CONTROL_HOST, "9"],
                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def _stop(process: subprocess.Popen | None) -> None:
+    """Stop and reap a child, if it is still running: politely, then not."""
+    if process is None or process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def _signal_group(group: int, number: int) -> bool:
+    """Send a signal to a process group; False if nothing in it is left to signal.
+
+    macOS answers EPERM, not ESRCH, when the only members left are zombies
+    (dead, not yet reaped), so both mean the same here: killpg succeeds if it
+    can signal any live member."""
+    try:
+        os.killpg(group, number)
+    except (ProcessLookupError, PermissionError):
+        return False
+    return True
+
+
+def _stop_group(process: subprocess.Popen | None) -> None:
+    """Stop a command and everything it started (its process group), and reap
+    it: SIGTERM, then SIGKILL for what is left after GRACE seconds.
+
+    The group is signalled even when the command itself has already exited:
+    children it left behind are still in its group. A group's id is not given
+    to a new process while any member is left, and netlog cancels within
+    seconds of the command ending, so the signal reaches only the run's own
+    processes (an empty group just answers that nothing is left).
+    """
+    if process is None:
+        return
+    group = process.pid
+    if _signal_group(group, signal.SIGTERM):
+        deadline = time.monotonic() + GRACE
+        while time.monotonic() < deadline:
+            process.poll()                            # reap it, so it leaves the group
+            if not _signal_group(group, 0):
+                break                                 # the whole group is gone
+            time.sleep(0.05)
+        else:
+            _signal_group(group, signal.SIGKILL)
+    if process.poll() is None:
+        process.kill()                                # ours, whatever the group said
+    process.wait()
+
+
+def _exit_on_signals() -> dict:
+    """Make SIGTERM and SIGHUP end netlog as an exception would, so its cleanup
+    runs (by default they end it on the spot, leaving nettop running and the
+    raw file behind). Only possible from the main thread."""
+    if threading.current_thread() is not threading.main_thread():
+        return {}
+
+    def leave(number, _frame):
+        raise SystemExit(128 + number)
+
+    return {number: signal.signal(number, leave) for number in (signal.SIGTERM, signal.SIGHUP)}
+
+
+def _restore(previous: dict) -> None:
+    for number, handler in previous.items():
+        signal.signal(number, handler)
+
+
+def _not_run(folder: Path, out, why: str) -> int:
+    text = (f"capture                 UNUSABLE — {why}\n\n"
+            "INCONCLUSIVE: there is no capture to vouch for a run, so the command was not run.")
+    (folder / "summary.txt").write_text(text + "\n")
+    print(text, file=out)
+    return 1
 
 
 def main(argv=None, out=None) -> int:
@@ -303,29 +470,85 @@ def main(argv=None, out=None) -> int:
     if command is None:
         demo = Path.home() / "Library" / "Application Support" / "memgraph-demo"
         command = [sys.executable, str(ROOT / "scripts" / "demo.py"), "--dir", str(demo)]
-
-    raw = folder / ".nettop.csv"                      # every app's connections: deleted below
-    with open(raw, "w") as sink:
-        logger = subprocess.Popen(NETTOP, stdout=sink, stderr=subprocess.DEVNULL)
-        time.sleep(1.5)                               # a first sample before the run starts
-        run = subprocess.Popen(command, stdout=sys.stderr, stderr=sys.stderr)
-        watch, done = Watch(run.pid), threading.Event()
-        follower = threading.Thread(target=_follow, args=(watch, done), daemon=True)
-        follower.start()
-        control = _control() if args.control else None
-        code = run.wait()
-        if control:
-            control.wait()
-        time.sleep(2.5)                               # let the last sample land
-        done.set()
-        follower.join()
-        logger.terminate()
-        logger.wait()
+    lock = _lock(folder)
+    if lock is None:
+        print(f"netlog: another netlog run is using {folder}; give this one its own --out",
+              file=sys.stderr)
+        return 2
     try:
-        sockets = parse(raw.read_text(errors="replace"))
+        return _watch(args, folder, command, out)
     finally:
+        os.close(lock)                                # the system would on exit, too
+
+
+def _lock(folder: Path) -> int | None:
+    """Hold the output folder for this run, or None if another run holds it.
+
+    Two runs sharing a folder would delete each other's raw capture and
+    overwrite each other's results. The lock is the system's (flock): it goes
+    when the run's process does, however it ends."""
+    fd = os.open(folder / ".netlog.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        os.close(fd)
+        return None
+    return fd
+
+
+def _watch(args, folder: Path, command: list[str], out) -> int:
+    raw = folder / ".nettop.csv"                      # every app's connections: deleted below
+    logger = control = run = fd = None
+    finished = False
+    done = threading.Event()
+    signals = _exit_on_signals()
+    try:                                              # cleanup covers the file from its creation
+        raw.unlink(missing_ok=True)
+        fd = os.open(raw, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        with os.fdopen(fd, "w", closefd=False) as sink:   # never owns fd: closed once, below
+            try:
+                logger = subprocess.Popen(NETTOP, stdout=sink, stderr=subprocess.DEVNULL)
+            except OSError as error:
+                return _not_run(folder, out, f"nettop could not start ({error.strerror or error})")
+            time.sleep(STARTUP)                       # a first sample before the run starts
+            if logger.poll() is not None:
+                return _not_run(folder, out, f"nettop stopped before the run began"
+                                             f" (exit {logger.returncode})")
+            try:
+                run = subprocess.Popen(command, stdout=sys.stderr, stderr=sys.stderr,
+                                       process_group=0)   # one group: stopped as one
+            except OSError as error:
+                print(f"netlog: could not run {command[0]}: {error.strerror or error}",
+                      file=sys.stderr)
+                return 127
+            watch = Watch(run.pid)
+            follower = threading.Thread(target=_follow, args=(watch, done), daemon=True)
+            follower.start()
+            control = _control() if args.control else None
+            code = run.wait()
+            if control:
+                control.wait()
+            ended = os.fstat(fd).st_size              # samples from here on saw the whole run
+            time.sleep(SETTLE)                        # let the last sample land
+            stopped = logger.poll()                   # None: still running, as it should be
+            done.set()
+            follower.join()
+            _stop(logger)
+        data = raw.read_bytes()
+        sockets = parse(data.decode(errors="replace"))
+        problem = capture_problem(data, stopped, ended)
+        finished = True
+    finally:
+        done.set()
+        if not finished:                              # cancelled, even after the command ended
+            _stop_group(run)
+        _stop(control)
+        _stop(logger)
+        if fd is not None:
+            os.close(fd)
         if not args.keep_raw:
             raw.unlink(missing_ok=True)
+        _restore(signals)
     control_pid = control.pid if control else None
     mine = kept(sockets, watch, control_pid)
     with open(folder / "connections.csv", "w", newline="") as f:
@@ -339,7 +562,7 @@ def main(argv=None, out=None) -> int:
         writer = csv.writer(f)
         writer.writerow(["pid", "process", "connection"])
         writer.writerows(sorted(watch.held))
-    summary = summarize(mine, watch, control_pid)
+    summary = summarize(mine, watch, control_pid, problem)
     text = format_summary(summary, command)
     (folder / "summary.txt").write_text(text + "\n")
     print(text, file=out)

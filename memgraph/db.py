@@ -64,6 +64,18 @@ def ensure_local(path: Path) -> None:
         )
 
 
+def file_sha256(path: Path) -> str:
+    """The sha256 of a file's bytes as they are now: what a snapshot's manifest
+    and ingest_runs record, checked against the file itself."""
+    import hashlib
+
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
 def open_snapshot(path: Path = CHAT_DB) -> sqlite3.Connection:
     """Open a snapshot read-only. Writes raise sqlite3.OperationalError."""
     path = Path(path)
