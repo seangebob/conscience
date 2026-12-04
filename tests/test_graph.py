@@ -392,6 +392,10 @@ def test_every_derived_table_is_also_torn_down():
             continue
         package = importlib.import_module(f"memgraph.{layer.name}")
         for info in pkgutil.iter_modules(package.__path__):
+            # "export 2.py" is a sync tool's copy, not a module: no import
+            # statement can name it, so nothing in memgraph runs it.
+            if not info.name.isidentifier():
+                continue
             module = importlib.import_module(f"{package.__name__}.{info.name}")
             statements += getattr(module, "SCHEMA", [])
     assert statements, "found no schemas at all — the discovery is broken, not the list"
