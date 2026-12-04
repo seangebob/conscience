@@ -76,5 +76,5 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
         _show(conn, c, f"you said {said}, it said {v} ({_why(s, j, t)}); {side}", out)
     print("\nQuote " + ("the catches you choose" if passes else
                         "from the sentences you labelled not shown")
-          + " in the README, with the misses beside them.", file=out)
+          + " in docs/results.md, with the misses beside them.", file=out)
     return len(caught)

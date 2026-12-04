@@ -60,7 +60,7 @@ if curl -s -m 3 http://127.0.0.1:11434/api/version >/dev/null; then
 else
   OLLAMA=$(command -v ollama || echo /Applications/Ollama.app/Contents/Resources/ollama)
   if [[ ! -x "$OLLAMA" ]]; then
-    echo "Ollama is not installed: see the README, step 9."
+    echo "Ollama is not installed: see docs/setup.md, step 9."
     exit 1
   fi
   OLLAMA_NO_CLOUD=1 OLLAMA_HOST=127.0.0.1:11434 "$OLLAMA" serve >/dev/null 2>&1 &

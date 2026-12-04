@@ -238,7 +238,7 @@ function sentence(s) {
   }
   if (s.flagged) {
     li.append(el("span", { class: "flag",
-      title: "The automatic checker said its messages don't show this. The checker is below its bar (see the README), so treat this as a prompt to look, not a verdict." },
+      title: "The automatic checker said its messages don't show this. The checker is below its bar (see docs/results.md), so treat this as a prompt to look, not a verdict." },
       "checker: not shown"));
   }
   li.append(previews);
