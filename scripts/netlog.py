@@ -95,7 +95,6 @@ class Watch:
     root: int
     pids: set[int] = field(default_factory=set)
     model: set[int] = field(default_factory=set)
-    names: dict[int, str] = field(default_factory=dict)
     held: set[tuple[int, str, str]] = field(default_factory=set)   # (pid, name, "local->remote")
 
 
@@ -250,11 +249,9 @@ def _follow(watch: Watch, done: threading.Event, every: float = 0.05) -> None:
         table = _ps()
         found = descendants(table, watch.root)
         watch.pids |= found.keys()
-        watch.names.update(found)
         for pid, _, command in table:
             if "ollama" in command.lower():
                 watch.model.add(pid)
-                watch.names[pid] = command
         watch.held |= _lsof(found.keys() | watch.model)
         done.wait(every)
 

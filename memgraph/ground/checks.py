@@ -39,9 +39,6 @@ from memgraph.ground.evidence import Claim, claims as load_claims
 # enough of them; nothing reported with it is a measurement.
 LOW = 0.30
 
-VERDICTS = ("supported", "unsupported", "undecided")
-JUDGE_ANSWERS = ("yes", "no", "unparsed")
-
 SCHEMA = [
     f"""CREATE TABLE claim_checks (
         person_id   INTEGER NOT NULL,
