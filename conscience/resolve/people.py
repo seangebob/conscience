@@ -204,6 +204,41 @@ def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
     return groups, applied
 
 
+def _name_key(name: str | None) -> str | None:
+    return (" ".join(name.casefold().split()) or None) if name else None
+
+
+def _one_person_cards(contact_ids_by_key: dict[str, set[int]], names: dict[int, str | None],
+                      kinds: dict[int, str]) -> dict[int, int]:
+    """Cards that are one person's, kept in more than one account.
+
+    Contacts combines a card across databases only by its unique ID, and a
+    person saved in both iCloud and Google has two. Two cards that share a
+    handle are treated as one person only when they carry the same name and
+    kind: a shared number alone could be a family landline or a typo, and
+    nothing is merged on a guess. Returns each card's representative: the
+    lowest id among the cards it is combined with (itself if none).
+    """
+    parent = {c: c for ids in contact_ids_by_key.values() for c in ids}
+
+    def find(c: int) -> int:
+        while parent[c] != c:
+            parent[c] = parent[parent[c]]
+            c = parent[c]
+        return c
+
+    for ids in contact_ids_by_key.values():
+        if len(ids) < 2:
+            continue
+        card_names = {_name_key(names.get(c)) for c in ids}
+        if None in card_names or len(card_names) > 1 or len({kinds.get(c) for c in ids}) > 1:
+            continue                       # a card without a name, or names or kinds that differ
+        roots = sorted({find(c) for c in ids})
+        for r in roots[1:]:
+            parent[r] = roots[0]
+    return {c: find(c) for c in parent}
+
+
 def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *,
                  manage_transaction: bool = True) -> dict:
     """Rebuild persons / person_handles from handle_keys, contacts and overrides."""
@@ -231,6 +266,9 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
             contact_names[row["contact_id"]] = row["name"]
             contact_kinds[row["contact_id"]] = row["contact_kind"]
             key_kinds.setdefault(row["key"], row["kind"])
+    card_of = _one_person_cards(contact_ids_by_key, contact_names, contact_kinds)
+    combined_cards = sum(1 for c, r in card_of.items() if c != r)
+    contact_ids_by_key = {key: {card_of[c] for c in ids} for key, ids in contact_ids_by_key.items()}
     shared_contact_keys = {
         key: contact_ids for key, contact_ids in contact_ids_by_key.items()
         if len(contact_ids) > 1
@@ -305,6 +343,7 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
         conn.execute(RECIPROCITY)
         report = _report(conn, counts)
         report["shared_contact_keys"] = len(shared_contact_keys)
+        report["combined_contact_cards"] = combined_cards
         report["overrides_applied"] = applied
         if manage_transaction:
             conn.execute("COMMIT")
@@ -357,8 +396,10 @@ def format_report(report: dict) -> str:
         f"   (short codes, business senders — excluded from relationships)\n"
         f"unclassified               {report['unknown']:>6,}\n"
         f"people with >1 handle      {report['multi_handle_people']:>6,}\n"
+        f"Contact cards combined     {report.get('combined_contact_cards', 0):>6,}"
+        "   (one person's cards in more than one account: same handle, same name)\n"
         f"shared Contact keys        {report.get('shared_contact_keys', 0):>6,}"
-        "   (left anonymous; one key appears on multiple cards)\n"
+        "   (left anonymous: on cards with different names; name them in overrides.toml)\n"
         f"your own handles           {report['self_handles']:>6,}\n"
         f"messages attributed        {report['messages_resolved']:>6,} of "
         f"{report['messages_attributable']:,}"
