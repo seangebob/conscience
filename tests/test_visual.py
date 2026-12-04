@@ -196,8 +196,10 @@ def test_the_command_prints_counts_and_a_path_never_text(demo_db, monkeypatch, c
     assert cli.main(["visual"]) == 0
     out = capsys.readouterr().out
     assert "wrote" in out and str(demo_db / "visual" / "index.html") in out
+    # The path is pytest's and can hold any digits (pytest-555/): look everywhere else.
+    rest = out.replace(str(demo_db), "")
     for name in ("Maya", "Theo", "Sam", "Priya", "Jonah", "montreal", "555"):
-        assert name not in out
+        assert name not in rest
     assert opened == []
     assert cli.main(["visual", "--open"]) == 0
     assert opened == [["open", str(demo_db / "visual" / "index.html")]]
