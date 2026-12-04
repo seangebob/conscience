@@ -99,7 +99,7 @@ See [Requirements](#requirements) first.
    uv run python scripts/fetch_model.py      # once: the only step that downloads
    uv run python -m conscience retrieve
    ```
-   The fetch installs a small local embedding model (all-MiniLM-L6-v2, 90 MB) at a pinned revision, checked against pinned hashes. It downloads two public files and sends nothing about you. `retrieve` then cuts every conversation into windows of a few messages and embeds each one on your CPU: about 4,300 windows in 6 seconds here. Embeddings are cached by what a window says, so a re-run, even after `ingest` and `resolve`, only embeds windows that new messages landed in.
+   The fetch installs a small local embedding model (all-MiniLM-L6-v2, 90 MB) at a pinned revision, checked against pinned hashes. It downloads two public files and sends nothing about you. `retrieve` then cuts every conversation into windows of a few messages and embeds each one on your CPU, a few thousand windows in seconds. Embeddings are cached by what a window says, so a re-run, even after `ingest` and `resolve`, only embeds windows that new messages landed in.
 
    Then, for every relationship with a shape, it picks 8 windows worth narrating: the first exchanges on record, the busiest stretch, either side of each change `shape` found, the most recent, and places that came up. Each window is labelled with the moment it stands for, and every label is checked. Within each moment it prefers windows that say something over a lone "lol", and passes over near-copies of what it already picked. Counts only.
 
@@ -173,7 +173,7 @@ See [Requirements](#requirements) first.
 14. Run the tests:
    ```sh
    uv run pytest -m quick    # 106 tests, about 7 seconds: every stage and every privacy guarantee
-   uv run pytest             # the full suite, about 80 seconds
+   uv run pytest             # the full suite, about 2 minutes
    ```
    The quick set needs neither model. Running fewer tests changes nothing about how conscience runs; the full set is what catches a regression.
 
