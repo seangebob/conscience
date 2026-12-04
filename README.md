@@ -2,6 +2,17 @@
 
 A tool that builds a graph of the people and places in your messages, tracks how each relationship changed over time, and uses a local LLM to write short summaries, where every sentence points back to the messages behind it. Nothing leaves your machine.
 
+## Requirements
+
+- **A Mac with Apple Silicon (M1 or later), on macOS 14 Sonoma or later.** Intel Macs are not supported: ONNX Runtime, which runs the embedding model, publishes no Intel macOS build, so `uv sync` fails there.
+- **[uv](https://docs.astral.sh/uv/).** It installs Python 3.13 itself if you don't have it. The `sqlite3` command-line tool is also needed, and macOS ships it.
+- **Disk:** about 400 MB for the Python environment and the embedding model, plus your data folder (72 MB for about 19,000 messages on the Mac it was built on).
+- **Memory:** every step except narration is light; the demo peaks at about 270 MB.
+- **For narration** (`narrate` and `ground`, optional): [Ollama](https://ollama.com) and the Qwen3.5 9B model, a 7.6 GB download. Plan on 16 GB of RAM. It was built and measured on a 16 GB Mac, where 25 relationships took about 3.5 minutes; 8 GB has not been tried and is likely too little. Without the model, every other step still runs.
+- **Full Disk Access** for the app you run it from, so it can copy your messages (Setup, step 2). The demo doesn't need it.
+
+It has only been run on one person's real message history so far, so expect rough edges on yours.
+
 ## Try it without your data
 
 ```sh
@@ -13,7 +24,7 @@ This builds three years of made-up texts with six people who don't exist, then r
 
 ## Setup
 
-Requires macOS, [uv](https://docs.astral.sh/uv/), and the `sqlite3` CLI (preinstalled).
+See [Requirements](#requirements) first.
 
 1. Install and check your machine:
    ```sh
