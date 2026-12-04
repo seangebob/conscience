@@ -1,7 +1,7 @@
 """The iMessage reader records attribution and timestamps only when supported."""
 
-from memgraph.demo.chatdb import APPLE_EPOCH, ChatDB, ns
-from memgraph.sources.imessage import IMessageSource, STYLE_DIRECT, STYLE_GROUP
+from conscience.demo.chatdb import APPLE_EPOCH, ChatDB, ns
+from conscience.sources.imessage import IMessageSource, STYLE_DIRECT, STYLE_GROUP
 
 
 def test_an_orphan_room_is_disambiguated_by_transport(tmp_path):

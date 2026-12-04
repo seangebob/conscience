@@ -7,9 +7,9 @@ from pathlib import Path
 
 import pytest
 
-from memgraph.demo import history, planted
-from memgraph.ground.checks import verdict
-from memgraph.narrate.llm import Reply
+from conscience.demo import history, planted
+from conscience.ground.checks import verdict
+from conscience.narrate.llm import Reply
 from tests.fixtures.fake_embedder import FakeEmbedder
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
@@ -134,7 +134,7 @@ def test_the_judge_is_asked_with_its_own_question():
 
 
 def test_each_named_variant_is_asked_its_own_question(tmp_path):
-    from memgraph.ground import trial
+    from conscience.ground import trial
     judge = Truthful()
     assert planted_script.main(["--variants", "fair", "--cache", str(tmp_path / "c.db")],
                                out=io.StringIO(), embedder=FakeEmbedder(), model=judge) == 0

@@ -9,13 +9,13 @@ from pathlib import Path
 
 import pytest
 
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.people import build_people
-from memgraph.signal import verify
-from memgraph.signal.display import markers, show_list, show_person, snippet, sparkline
-from memgraph.signal.frequency import WEEK, build_series
-from memgraph.signal.shapes import build_shapes
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.people import build_people
+from conscience.signal import verify
+from conscience.signal.display import markers, show_list, show_person, snippet, sparkline
+from conscience.signal.frequency import WEEK, build_series
+from conscience.signal.shapes import build_shapes
 from tests.fixtures.memdb import add_handle, add_lost_sent, add_message, memory_db
 
 ADA, BOB, ME = "+16135550123", "+16135550124", "+16135550199"
@@ -247,14 +247,14 @@ def test_a_lost_side_is_said_out_loud_in_the_detail(mem):
 # --- the command line: what it prints by default --------------------------------
 
 def run(env, *args):
-    return subprocess.run([sys.executable, "-m", "memgraph", *args], env=env,
+    return subprocess.run([sys.executable, "-m", "conscience", *args], env=env,
                           capture_output=True, text=True,
                           cwd=Path(__file__).resolve().parent.parent)
 
 
 def test_building_shapes_prints_no_names(faded, tmp_path):
     """The bare command is the one that is safe to run anywhere: counts only."""
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path)}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(tmp_path)}
     result = run(env, "shape")
     assert result.returncode == 0, result.stderr
     assert "Ada" not in result.stdout and "Lovelace" not in result.stdout
@@ -266,11 +266,11 @@ def test_showing_before_building_names_the_step_that_can_run_next(tmp_path):
     that, so the advice is `resolve`. (This test once expected `shape` — the
     old advice, which named the missing table's layer rather than the first
     step not yet run.)"""
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path)}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(tmp_path)}
     conn = memory_db(tmp_path / "memory.db")
     conn.close()
     result = run(env, "shape", "--list")
-    assert result.returncode == 1 and "memgraph resolve" in result.stderr
+    assert result.returncode == 1 and "conscience resolve" in result.stderr
     assert "Traceback" not in result.stderr
 
 
@@ -314,7 +314,7 @@ def test_a_contact_who_never_wrote_is_explained_not_left_blank(faded):
 def test_an_empty_list_is_not_an_error_at_the_command_line(mem, tmp_path):
     talk(mem, ADA, range(3))
     shaped(mem)
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path)}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(tmp_path)}
     result = run(env, "shape", "--list")
     assert result.returncode == 0 and "No relationship has a shape yet" in result.stdout
 
@@ -371,5 +371,5 @@ def test_a_relationship_never_clearly_on_is_not_called_active_throughout():
     """Twelve active weeks in 152 clears the eligibility gate but not the 8%
     "on" threshold: no stretch, no changes — and it must not read as active
     the whole time."""
-    from memgraph.signal.display import _active_stretches
+    from conscience.signal.display import _active_stretches
     assert _active_stretches(None, 1, "direct", [0] * 152, [], "off") == []

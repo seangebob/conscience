@@ -2,11 +2,11 @@
 
 import pytest
 
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.overrides import Overrides, OverridesError, load, parse
-from memgraph.resolve.people import build_people
-from memgraph.demo.contactsdb import ContactsDB
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.overrides import Overrides, OverridesError, load, parse
+from conscience.resolve.people import build_people
+from conscience.demo.contactsdb import ContactsDB
 from tests.fixtures.memdb import add_handle, add_message, memory_db
 
 ADA, BOB, CARL = "+16135550123", "+16135550124", "+16135550125"

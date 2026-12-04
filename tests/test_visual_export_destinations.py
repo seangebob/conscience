@@ -2,10 +2,10 @@
 
 import pytest
 
-from memgraph import db
-from memgraph.__main__ import main
-from memgraph import visual
-from memgraph.visual import export
+from conscience import db
+from conscience.__main__ import main
+from conscience import visual
+from conscience.visual import export
 
 
 @pytest.mark.parametrize("linked_destination", ["visual", "data.js"])

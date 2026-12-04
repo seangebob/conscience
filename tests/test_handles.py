@@ -4,8 +4,8 @@ import sqlite3
 
 import pytest
 
-from memgraph.db import open_memory
-from memgraph.resolve.handles import (
+from conscience.db import open_memory
+from conscience.resolve.handles import (
     BUSINESS, EMAIL, PHONE, SHORT_CODE, UNKNOWN, USERNAME, dominant_region, format_report,
     normalize, resolve_handles,
 )
@@ -163,7 +163,7 @@ def test_failure_leaves_previous_keys_intact(mem, monkeypatch):
     def boom(*args, **kwargs):
         raise RuntimeError("normalizer blew up")
 
-    monkeypatch.setattr("memgraph.resolve.handles.normalize", boom)
+    monkeypatch.setattr("conscience.resolve.handles.normalize", boom)
     with pytest.raises(RuntimeError):
         resolve_handles(mem)
     assert keys(mem) == before, "a failed run must not wipe the previous keys"

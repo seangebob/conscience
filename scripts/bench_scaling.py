@@ -30,11 +30,11 @@ from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from memgraph.graph import build  # noqa: E402
-from memgraph.graph.schema import SCHEMA as GRAPH_SCHEMA  # noqa: E402
-from memgraph.retrieve import select, verify  # noqa: E402
-from memgraph.retrieve.windows import SCHEMA as WINDOW_SCHEMA  # noqa: E402
-from memgraph.signal.frequency import SCHEMA as RELATIONSHIP_SCHEMA  # noqa: E402
+from conscience.graph import build  # noqa: E402
+from conscience.graph.schema import SCHEMA as GRAPH_SCHEMA  # noqa: E402
+from conscience.retrieve import select, verify  # noqa: E402
+from conscience.retrieve.windows import SCHEMA as WINDOW_SCHEMA  # noqa: E402
+from conscience.signal.frequency import SCHEMA as RELATIONSHIP_SCHEMA  # noqa: E402
 from tests.test_audit_batch_scaling import (  # noqa: E402
     OLD_VERIFY_QUERY, old_candidates, old_co_present)
 

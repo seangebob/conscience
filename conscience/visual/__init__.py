@@ -1,0 +1,131 @@
+"""M8: the graph and the timeline, as a page that opens from disk.
+
+`conscience visual` writes four files into the data folder: the page, its
+script and style (copied from page/ here) and data.js, the export. The page
+loads nothing else — no library, no font, no server, not even on loopback —
+so it opens with wifi off and cannot reach anything with it on. It shows
+message text, so it lives with the data: owner-only, never cloud-synced,
+never in the repo.
+"""
+
+import fcntl
+import json
+import os
+import secrets
+import stat
+from pathlib import Path
+
+PAGE = Path(__file__).parent / "page"
+FILES = ("index.html", "app.js", "style.css")
+
+
+class UnsafeDestination(OSError):
+    """The page would be written through a link, out of the data folder."""
+
+
+def write(conn, folder: Path) -> dict:
+    """Export memory.db and write the page into `folder`. Returns counts only.
+
+    The page holds names and message text, so it is written only into a real
+    folder, never through a link: if `folder` or any of the four files is a
+    symlink, or a file with a second name elsewhere (a hard link), nothing is
+    written and UnsafeDestination says which. O_NOFOLLOW guards only the last
+    name, so the folder actually opened must be the one checked (same device
+    and inode: paths can't tell, since on a case-sensitive volume Visual and
+    visual are two folders), and is checked again where the system says it
+    is. Every write then goes through that open folder. Each file is written to a
+    temporary name of its own (so overlapping exports never share one) and
+    moved into place, which replaces a directory entry and never writes into
+    whatever an entry points at.
+
+    Out of scope: a parent swapped for a link to another *local* folder before
+    the checked folder's identity is taken, or visual/ itself moved after it is
+    opened. Either takes someone who can already rename folders in the data
+    folder, and so read memory.db; a swap into a synced folder is still caught.
+    """
+    from conscience.db import ensure_local
+    from conscience.visual import export
+
+    data = export.build(conn)
+    payload = "window.CONSCIENCE = " + json.dumps(data, ensure_ascii=True, separators=(",", ":")) + ";\n"
+    contents = {name: (PAGE / name).read_bytes() for name in FILES}
+    contents["data.js"] = payload.encode()
+
+    folder = Path(folder)
+    if folder.is_symlink():
+        raise UnsafeDestination(f"refusing to write the page through a link: {folder} is a link to"
+                                f" {os.readlink(folder)}. Remove the link and run this again.")
+    expected = folder.resolve()
+    ensure_local(expected)
+    folder.mkdir(parents=True, exist_ok=True)
+    checked = os.stat(expected, follow_symlinks=False)
+    dir_fd = os.open(folder, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        opened = os.fstat(dir_fd)
+        if (opened.st_dev, opened.st_ino) != (checked.st_dev, checked.st_ino):
+            raise UnsafeDestination(f"refusing to write the page: the folder opened is not the folder"
+                                    f" checked ({folder} changed in between). Run this again.")
+        ensure_local(opened_path(dir_fd))
+        os.fchmod(dir_fd, 0o700)
+        for name in contents:
+            _check(folder, name, dir_fd)
+        for name, body in contents.items():
+            _put(name, body, dir_fd)
+    finally:
+        os.close(dir_fd)
+    return export.counts(data)
+
+
+def _check(folder: Path, name: str, dir_fd: int) -> None:
+    try:
+        st = os.stat(name, dir_fd=dir_fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    if stat.S_ISLNK(st.st_mode):
+        raise UnsafeDestination(f"refusing to write the page through a link: {folder / name} is a"
+                                f" link to {os.readlink(name, dir_fd=dir_fd)}. Remove it and run"
+                                " this again.")
+    if not stat.S_ISREG(st.st_mode):
+        raise UnsafeDestination(f"refusing to write the page: {folder / name} is not a file.")
+    if st.st_nlink > 1:
+        raise UnsafeDestination(f"refusing to write the page: {folder / name} has another name"
+                                " elsewhere (a hard link). Remove it and run this again.")
+
+
+def opened_path(fd: int) -> Path:
+    """Where the open folder `fd` really is (macOS F_GETPATH), links and all resolved."""
+    raw = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
+    return Path(os.fsdecode(raw.split(b"\0", 1)[0]))
+
+
+def _put(name: str, body: bytes, dir_fd: int) -> None:
+    """Write `body` to a new owner-only file of this writer's own and move it onto `name`."""
+    temp = f".{name}.{secrets.token_hex(8)}.writing"
+    fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
+    try:
+        try:                                    # the file object never owns fd: closed once, here
+            with os.fdopen(fd, "wb", closefd=False) as out:
+                out.write(body)
+        finally:
+            os.close(fd)
+        os.replace(temp, name, src_dir_fd=dir_fd, dst_dir_fd=dir_fd)
+    except BaseException:
+        try:
+            os.unlink(temp, dir_fd=dir_fd)
+        except FileNotFoundError:
+            pass
+        raise
+
+
+def format_report(counts: dict, folder: Path) -> str:
+    return "\n".join([
+        f"weeks on the timeline     {counts['weeks']:>6,}",
+        f"people                    {counts['people']:>6,}",
+        f"places                    {counts['places']:>6,}",
+        f"edges                     {counts['edges']:>6,}",
+        f"narrations                {counts['narrated']:>6,}   people with one",
+        f"sentences                 {counts['sentences']:>6,}   with {counts['citations']:,} citations, each opening its message",
+        "",
+        f"wrote {folder / 'index.html'}",
+        "It shows message text: open it yourself (add --open), and keep it where it is.",
+    ])

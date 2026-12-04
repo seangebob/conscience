@@ -9,12 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from memgraph.db import open_memory, open_snapshot
-from memgraph.ingest.pipeline import format_report, ingest, spot_check
-from memgraph.sources.imessage import (
+from conscience.db import open_memory, open_snapshot
+from conscience.ingest.pipeline import format_report, ingest, spot_check
+from conscience.sources.imessage import (
     APPLE_EPOCH, STYLE_DIRECT, STYLE_GROUP, IMessageSource, apple_time_to_unix,
 )
-from memgraph.demo.chatdb import ChatDB, ns
+from conscience.demo.chatdb import ChatDB, ns
 
 T0 = 1_700_000_000  # 2023-11-14T22:13:20Z
 ALICE, BOB, CAROL, DAVE = 1, 2, 3, 4
@@ -406,8 +406,8 @@ def test_cli_ingest_end_to_end(build, tmp_path):
     snap = tmp_path / "data" / "snapshots"
     snap.mkdir(parents=True)
     db.done().rename(snap / "chat.db")
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path / "data")}
-    result = subprocess.run([sys.executable, "-m", "memgraph", "ingest"], env=env,
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(tmp_path / "data")}
+    result = subprocess.run([sys.executable, "-m", "conscience", "ingest"], env=env,
                             capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent)
     assert result.returncode == 0, result.stderr
     assert "messages ingested" in result.stdout and "PASS" in result.stdout
@@ -416,9 +416,9 @@ def test_cli_ingest_end_to_end(build, tmp_path):
 
 
 def test_cli_missing_snapshot_has_friendly_error(tmp_path):
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path / "missing")}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(tmp_path / "missing")}
     result = subprocess.run(
-        [sys.executable, "-m", "memgraph", "ingest"], env=env,
+        [sys.executable, "-m", "conscience", "ingest"], env=env,
         capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent,
     )
     assert result.returncode == 1
@@ -427,13 +427,13 @@ def test_cli_missing_snapshot_has_friendly_error(tmp_path):
 
 
 def test_cli_spot_check_before_ingest_has_friendly_error(tmp_path):
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(tmp_path / "empty")}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(tmp_path / "empty")}
     result = subprocess.run(
-        [sys.executable, "-m", "memgraph", "spot-check"], env=env,
+        [sys.executable, "-m", "conscience", "spot-check"], env=env,
         capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent,
     )
     assert result.returncode == 1
-    assert "python -m memgraph ingest" in result.stderr
+    assert "python -m conscience ingest" in result.stderr
     assert "Traceback" not in result.stderr
 
 
@@ -448,7 +448,7 @@ def test_cli_spot_check_before_ingest_has_friendly_error(tmp_path):
     ("no such table: changepoints", "shape"),
 ])
 def test_a_missing_table_names_the_step_that_builds_it(error, step):
-    from memgraph.__main__ import missing_step
+    from conscience.__main__ import missing_step
     assert missing_step(error) == step
 
 
@@ -459,18 +459,18 @@ def test_places_after_resolve_points_at_graph_not_back_at_resolve(build, tmp_pat
     db.chat(10, STYLE_DIRECT, [ALICE])
     db.message(chat=10, date=ns(T0), handle=ALICE, text="hi")
     data = tmp_path / "data"
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(data)}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(data)}
     (data / "snapshots").mkdir(parents=True)
     db.done().rename(data / "snapshots" / "chat.db")
     repo = Path(__file__).resolve().parent.parent
     for command in ("ingest", "resolve"):
-        subprocess.run([sys.executable, "-m", "memgraph", command], env=env,
+        subprocess.run([sys.executable, "-m", "conscience", command], env=env,
                        capture_output=True, text=True, cwd=repo, check=True)
-    result = subprocess.run([sys.executable, "-m", "memgraph", "places"], env=env,
+    result = subprocess.run([sys.executable, "-m", "conscience", "places"], env=env,
                             capture_output=True, text=True, cwd=repo)
     assert result.returncode == 1
-    assert "memgraph graph" in result.stderr
-    assert "memgraph resolve" not in result.stderr.split("—")[0]
+    assert "conscience graph" in result.stderr
+    assert "conscience resolve" not in result.stderr.split("—")[0]
     assert "Traceback" not in result.stderr
 
 
@@ -495,15 +495,15 @@ def test_advice_names_the_first_step_not_yet_run(build, tmp_path, done, command,
     data = tmp_path / "data"
     (data / "snapshots").mkdir(parents=True)
     db.done().rename(data / "snapshots" / "chat.db")
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(data)}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(data)}
     repo = Path(__file__).resolve().parent.parent
     for step in done:
-        subprocess.run([sys.executable, "-m", "memgraph", step], env=env,
+        subprocess.run([sys.executable, "-m", "conscience", step], env=env,
                        capture_output=True, text=True, cwd=repo, check=True)
-    result = subprocess.run([sys.executable, "-m", "memgraph", *command], env=env,
+    result = subprocess.run([sys.executable, "-m", "conscience", *command], env=env,
                             capture_output=True, text=True, cwd=repo)
     assert result.returncode == 1 and "Traceback" not in result.stderr
-    assert f"memgraph {expected}`" in result.stderr, result.stderr
+    assert f"conscience {expected}`" in result.stderr, result.stderr
 
 
 @pytest.mark.parametrize("attachment_only", [False, True], ids=["empty", "attachment-only"])
@@ -517,9 +517,9 @@ def test_cli_ingest_without_textable_messages_is_success(tmp_path, attachment_on
         db.chat(10, STYLE_DIRECT, [ALICE])
         db.message(chat=10, date=ns(T0), handle=ALICE, attachment=True)
     db.done()
-    env = {**os.environ, "MEMGRAPH_DATA_DIR": str(data)}
+    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(data)}
     result = subprocess.run(
-        [sys.executable, "-m", "memgraph", "ingest"], env=env,
+        [sys.executable, "-m", "conscience", "ingest"], env=env,
         capture_output=True, text=True, cwd=Path(__file__).resolve().parent.parent,
     )
     assert result.returncode == 0, result.stderr

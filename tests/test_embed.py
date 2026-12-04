@@ -2,7 +2,7 @@
 
 Tests marked with the `pinned_model` fixture need the real model files, fetched
 by scripts/fetch_model.py. Locally they are skipped when it has not been run;
-CI sets MEMGRAPH_REQUIRE_MODEL, so there a missing model fails instead of
+CI sets CONSCIENCE_REQUIRE_MODEL, so there a missing model fails instead of
 quietly skipping the only check that the vectors are right.
 """
 
@@ -14,9 +14,9 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from memgraph import netguard
-from memgraph.retrieve import model
-from memgraph.retrieve.wordpiece import normalize, pre_tokenize
+from conscience import netguard
+from conscience.retrieve import model
+from conscience.retrieve.wordpiece import normalize, pre_tokenize
 
 REFERENCE = json.loads((Path(__file__).parent / "fixtures" / "minilm_reference.json")
                        .read_text(encoding="utf-8"))
@@ -28,7 +28,7 @@ def pinned_model() -> Path:
     found = model.problems()
     if found:
         message = f"embedding model not fetched ({'; '.join(found)}): run {model.FETCH}"
-        if os.environ.get("MEMGRAPH_REQUIRE_MODEL"):
+        if os.environ.get("CONSCIENCE_REQUIRE_MODEL"):
             pytest.fail(message)
         pytest.skip(message)
     return model.model_path()
@@ -81,7 +81,7 @@ def test_a_truncated_file_is_refused_before_hashing(tmp_path, monkeypatch):
 
 
 def test_embedder_refuses_an_unverified_model(tmp_path, monkeypatch):
-    from memgraph.retrieve.embed import Embedder
+    from conscience.retrieve.embed import Embedder
 
     monkeypatch.setattr(model, "MODEL_DIR", tmp_path)
     with pytest.raises(model.ModelMissing):
@@ -89,7 +89,7 @@ def test_embedder_refuses_an_unverified_model(tmp_path, monkeypatch):
 
 
 def test_doctor_warns_without_failing_when_the_model_is_missing(tmp_path, monkeypatch):
-    from memgraph import doctor
+    from conscience import doctor
 
     monkeypatch.setattr(model, "MODEL_DIR", tmp_path)
     check = doctor.check_embedding_model()
@@ -98,7 +98,7 @@ def test_doctor_warns_without_failing_when_the_model_is_missing(tmp_path, monkey
 
 
 def test_doctor_passes_a_verified_model(tmp_path, monkeypatch):
-    from memgraph import doctor
+    from conscience import doctor
 
     _fake_files(tmp_path, monkeypatch, {"onnx/model.onnx": b"weights", "vocab.txt": b"a\n"})
     model.local("onnx/model.onnx").write_bytes(b"weights")
@@ -183,7 +183,7 @@ def test_pre_tokenize_keeps_non_ascii_symbols_inside_a_word():
 # -- against the reference ------------------------------------------------------
 
 def test_tokenizer_matches_the_reference_token_for_token(pinned_model):
-    from memgraph.retrieve.wordpiece import WordPiece
+    from conscience.retrieve.wordpiece import WordPiece
 
     wp = WordPiece(pinned_model / "vocab.txt")
     mismatched = [case["text"][:40] for case in REFERENCE["cases"]
@@ -200,7 +200,7 @@ def test_reference_covers_truncation_and_unknown_words():
 
 
 def test_embeddings_match_sentence_transformers(pinned_model):
-    from memgraph.retrieve.embed import Embedder
+    from conscience.retrieve.embed import Embedder
 
     assert netguard.is_installed()    # loaded and run with the network blocked
     embedder = Embedder(pinned_model)
@@ -216,7 +216,7 @@ def test_embeddings_match_sentence_transformers(pinned_model):
 
 def test_batching_does_not_change_a_vector(pinned_model):
     """Padding a short text to the length of a long one must not move it."""
-    from memgraph.retrieve.embed import Embedder
+    from conscience.retrieve.embed import Embedder
 
     embedder = Embedder(pinned_model)
     texts = ["ok", "we should get dinner next week, how is thursday for you?"]
@@ -232,7 +232,7 @@ def test_onnxruntime_is_loaded_with_its_telemetry_off(monkeypatch):
     networking framework, past the network guard: both switches must be set."""
     import onnxruntime as ort
 
-    from memgraph.retrieve import embed
+    from conscience.retrieve import embed
     calls = []
     monkeypatch.setattr(ort, "disable_telemetry_events", lambda: calls.append("off"))
     monkeypatch.delenv("ORT_DISABLE_TELEMETRY", raising=False)
@@ -241,7 +241,7 @@ def test_onnxruntime_is_loaded_with_its_telemetry_off(monkeypatch):
 
 
 def test_the_embedder_loads_onnxruntime_only_through_the_switch(monkeypatch, pinned_model):
-    from memgraph.retrieve import embed
+    from conscience.retrieve import embed
     real, calls = embed.onnxruntime, []
     monkeypatch.setattr(embed, "onnxruntime", lambda: calls.append(1) or real())
     embed.Embedder(pinned_model)
@@ -250,6 +250,6 @@ def test_the_embedder_loads_onnxruntime_only_through_the_switch(monkeypatch, pin
 
 def test_nothing_else_imports_onnxruntime():
     root = Path(__file__).resolve().parents[1]
-    found = [str(p.relative_to(root)) for p in (root / "memgraph").rglob("*.py")
+    found = [str(p.relative_to(root)) for p in (root / "conscience").rglob("*.py")
              if "import onnxruntime" in p.read_text()]
-    assert found == ["memgraph/retrieve/embed.py"]
+    assert found == ["conscience/retrieve/embed.py"]

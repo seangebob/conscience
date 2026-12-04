@@ -4,14 +4,14 @@ their vectors. Built by the real pipeline, not written as rows by hand."""
 
 import pytest
 
-from memgraph.graph.ner import SCHEMA as PLACE_SCHEMA
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.people import build_people
-from memgraph.retrieve.embed import embed_windows
-from memgraph.retrieve.windows import build_windows
-from memgraph.signal.frequency import WEEK, build_series
-from memgraph.signal.shapes import build_shapes
+from conscience.graph.ner import SCHEMA as PLACE_SCHEMA
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.people import build_people
+from conscience.retrieve.embed import embed_windows
+from conscience.retrieve.windows import build_windows
+from conscience.signal.frequency import WEEK, build_series
+from conscience.signal.shapes import build_shapes
 from tests.fixtures.fake_embedder import FakeEmbedder
 from tests.fixtures.memdb import add_chat, add_handle, add_message, memory_db
 

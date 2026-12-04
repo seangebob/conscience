@@ -1,9 +1,9 @@
 """Grounding handoff regressions for changed evidence and missing judges."""
 
-from memgraph.ground import checks, gold
-from memgraph.ground.evidence import claims
-from memgraph.narrate.generate import narrate
-from memgraph.retrieve.select import build_selections
+from conscience.ground import checks, gold
+from conscience.ground.evidence import claims
+from conscience.narrate.generate import narrate
+from conscience.retrieve.select import build_selections
 from scripts import review_run
 from tests.fixtures.fake_embedder import FakeEmbedder
 from tests.fixtures.story import FAKE, story

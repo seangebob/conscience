@@ -4,15 +4,15 @@ import json
 
 import pytest
 
-from memgraph.db import open_memory, open_snapshot
-from memgraph.ingest.pipeline import ingest
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.overrides import Overrides
-from memgraph.resolve.people import build_people
-from memgraph.resolve.suggest import DAY, Profile, _profiles, report, score_pair, suggest_merges
-from memgraph.sources.imessage import IMessageSource, STYLE_DIRECT, STYLE_GROUP
-from memgraph.demo.chatdb import ChatDB, ns
+from conscience.db import open_memory, open_snapshot
+from conscience.ingest.pipeline import ingest
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.overrides import Overrides
+from conscience.resolve.people import build_people
+from conscience.resolve.suggest import DAY, Profile, _profiles, report, score_pair, suggest_merges
+from conscience.sources.imessage import IMessageSource, STYLE_DIRECT, STYLE_GROUP
+from conscience.demo.chatdb import ChatDB, ns
 
 YEAR = 365 * 86_400
 T2023 = 1_700_000_000                 # Nov 2023
@@ -145,7 +145,7 @@ def test_quiet_handles_are_left_alone(world):
 
 def test_named_contacts_are_not_candidates(world, tmp_path):
     """An email Contacts already resolved needs no suggestion."""
-    from memgraph.demo.contactsdb import ContactsDB
+    from conscience.demo.contactsdb import ContactsDB
 
     old = world.group([EMAIL, FRIEND_A, FRIEND_B])
     new = world.group([PHONE, FRIEND_A, FRIEND_B])

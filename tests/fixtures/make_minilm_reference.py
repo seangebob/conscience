@@ -1,7 +1,7 @@
 """Regenerate minilm_reference.json: what the real model says, for our code to match.
 
 Not part of the test suite, and not runnable in the project's environment on
-purpose — it needs sentence-transformers and PyTorch, which memgraph does not
+purpose — it needs sentence-transformers and PyTorch, which conscience does not
 depend on. Run it in a throwaway environment, with network, from the repo root:
 
     uv venv /tmp/ref && VIRTUAL_ENV=/tmp/ref uv pip install sentence-transformers
@@ -20,7 +20,7 @@ import torch
 from sentence_transformers import SentenceTransformer
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from memgraph.retrieve.model import REPO, REVISION  # noqa: E402
+from conscience.retrieve.model import REPO, REVISION  # noqa: E402
 
 CASES = [
     "hey are you free this weekend?",

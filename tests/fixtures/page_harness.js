@@ -113,7 +113,7 @@ const page = {
 };
 
 const context = vm.createContext({
-  window: Object.assign(page.window, { MEMGRAPH: JSON.parse(fs.readFileSync(dataPath, "utf8")) }),
+  window: Object.assign(page.window, { CONSCIENCE: JSON.parse(fs.readFileSync(dataPath, "utf8")) }),
   document, location: { hash: process.env.PAGE_HASH || "" },
   setTimeout: (fn, ms) => later(fn, ms || 0), clearTimeout: cancel,
   setInterval: (fn, ms) => later(fn, ms, ms), clearInterval: cancel,

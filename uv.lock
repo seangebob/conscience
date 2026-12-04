@@ -251,6 +251,39 @@ wheels = [
 ]
 
 [[package]]
+name = "conscience"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "en-core-web-sm" },
+    { name = "numpy" },
+    { name = "onnxruntime" },
+    { name = "phonenumbers" },
+    { name = "pytypedstream" },
+    { name = "ruptures" },
+    { name = "spacy" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "pytest" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "en-core-web-sm", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
+    { name = "numpy", specifier = ">=2.5.3" },
+    { name = "onnxruntime", specifier = ">=1.30.0" },
+    { name = "phonenumbers", specifier = ">=9.0.39" },
+    { name = "pytypedstream", specifier = ">=0.1.0" },
+    { name = "ruptures", specifier = ">=1.1.10" },
+    { name = "spacy", specifier = ">=3.8.16" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "pytest", specifier = ">=8" }]
+
+[[package]]
 name = "cymem"
 version = "2.0.13"
 source = { registry = "https://pypi.org/simple" }
@@ -464,39 +497,6 @@ sdist = { url = "https://files.pythonhosted.org/packages/d6/54/cfe61301667036ec9
 wheels = [
     { url = "https://files.pythonhosted.org/packages/b3/38/89ba8ad64ae25be8de66a6d463314cf1eb366222074cfda9ee839c56a4b4/mdurl-0.1.2-py3-none-any.whl", hash = "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8", size = 9979, upload-time = "2022-08-14T12:40:09.779Z" },
 ]
-
-[[package]]
-name = "memgraph"
-version = "0.1.0"
-source = { editable = "." }
-dependencies = [
-    { name = "en-core-web-sm" },
-    { name = "numpy" },
-    { name = "onnxruntime" },
-    { name = "phonenumbers" },
-    { name = "pytypedstream" },
-    { name = "ruptures" },
-    { name = "spacy" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "pytest" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "en-core-web-sm", url = "https://github.com/explosion/spacy-models/releases/download/en_core_web_sm-3.8.0/en_core_web_sm-3.8.0-py3-none-any.whl" },
-    { name = "numpy", specifier = ">=2.5.3" },
-    { name = "onnxruntime", specifier = ">=1.30.0" },
-    { name = "phonenumbers", specifier = ">=9.0.39" },
-    { name = "pytypedstream", specifier = ">=0.1.0" },
-    { name = "ruptures", specifier = ">=1.1.10" },
-    { name = "spacy", specifier = ">=3.8.16" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "pytest", specifier = ">=8" }]
 
 [[package]]
 name = "murmurhash"

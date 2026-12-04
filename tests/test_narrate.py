@@ -2,9 +2,9 @@
 
 import pytest
 
-from memgraph.narrate.parse import MALFORMED, PREAMBLE, UNCITED, UNKNOWN, Sentence, parse
-from memgraph.narrate.prompt import MAX_CHARS, PROMPT_VERSION, VERSIONS, build, wording_hash
-from memgraph.retrieve.select import build_selections
+from conscience.narrate.parse import MALFORMED, PREAMBLE, UNCITED, UNKNOWN, Sentence, parse
+from conscience.narrate.prompt import MAX_CHARS, PROMPT_VERSION, VERSIONS, build, wording_hash
+from conscience.retrieve.select import build_selections
 from tests.fixtures.story import ADA, BOB, FAKE, story  # noqa: F401  (story is a fixture)
 
 
@@ -182,10 +182,10 @@ import socketserver  # noqa: E402
 import threading  # noqa: E402
 from http.server import BaseHTTPRequestHandler, HTTPServer  # noqa: E402
 
-from memgraph.narrate import generate, llm  # noqa: E402
-from memgraph.narrate import verify as verify_narrate  # noqa: E402
-from memgraph.narrate.generate import ATTEMPTS, SEED, narrate  # noqa: E402
-from memgraph.narrate.llm import Reply  # noqa: E402
+from conscience.narrate import generate, llm  # noqa: E402
+from conscience.narrate import verify as verify_narrate  # noqa: E402
+from conscience.narrate.generate import ATTEMPTS, SEED, narrate  # noqa: E402
+from conscience.narrate.llm import Reply  # noqa: E402
 
 CLEAN = "You and them talked about dinner plans downtown. [1, 2]\nYou made plans for the weekend. [3]"
 
@@ -401,9 +401,9 @@ def tables(conn):
 
 
 def test_rebuilding_m4_or_m5_keeps_narrations_and_m1_or_m2_removes_them(selected):
-    from memgraph.ingest.pipeline import SCHEMA as M1_SCHEMA
-    from memgraph.signal.frequency import build_series
-    from memgraph.signal.shapes import build_shapes
+    from conscience.ingest.pipeline import SCHEMA as M1_SCHEMA
+    from conscience.signal.frequency import build_series
+    from conscience.signal.shapes import build_shapes
     from tests.fixtures.story import resolve
 
     narrate(selected, FakeLLM())
@@ -586,7 +586,7 @@ def test_a_narration_older_than_the_picks_is_flagged_not_failed(selected):
 def test_narrate_without_the_model_says_how_to_set_it_up(tmp_path, monkeypatch, capsys):
     import socket
 
-    from memgraph.__main__ import main
+    from conscience.__main__ import main
 
     with socket.socket() as s:
         s.bind(("127.0.0.1", 0))
@@ -597,13 +597,13 @@ def test_narrate_without_the_model_says_how_to_set_it_up(tmp_path, monkeypatch, 
 
 
 def test_narrate_prints_counts_and_never_what_was_written(selected, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     selected.commit()
     secret = "You and them discussed the secretword plan. [1]"
     monkeypatch.setattr(llm, "Ollama", lambda: FakeLLM([secret] * 4))
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["narrate"]) == 0
     out = capsys.readouterr()
     assert "sentences kept" in out.out and "every sentence kept carries a citation" in out.out
@@ -617,7 +617,7 @@ def test_narrate_prints_counts_and_never_what_was_written(selected, tmp_path, mo
 def shown_for(conn, query):
     import io
 
-    from memgraph.narrate.display import show_person
+    from conscience.narrate.display import show_person
 
     out = io.StringIO()
     return show_person(conn, query, out), out.getvalue()
@@ -654,8 +654,8 @@ def test_a_person_never_narrated_says_why(selected):
 def test_narrate_person_needs_no_model(selected, tmp_path, monkeypatch, capsys):
     import socket
 
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     narrate(selected, FakeLLM())
     selected.commit()
@@ -663,20 +663,20 @@ def test_narrate_person_needs_no_model(selected, tmp_path, monkeypatch, capsys):
         s.bind(("127.0.0.1", 0))
         port = s.getsockname()[1]
     monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{port}")     # no server there
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["narrate", "--person", "6135550123"]) == 0
     assert "sentence(s) kept" in capsys.readouterr().out
 
 
 def test_narrate_person_before_narrating_says_what_to_run(selected, tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     selected.execute("CREATE TABLE nodes (x)")      # `graph` has run
     selected.commit()
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["narrate", "--person", "6135550123"]) == 1
-    assert "memgraph narrate" in capsys.readouterr().err
+    assert "conscience narrate" in capsys.readouterr().err
 
 
 def test_a_judge_trial_can_turn_thinking_on_and_give_it_room(server):
@@ -728,7 +728,7 @@ def test_a_slower_empty_retry_keeps_what_a_faster_run_saved(selected):
     """Two runs retry the same empty narration. The faster one saves its
     sentences while the slower one is still asking; the slower one, empty
     again, must not overwrite them."""
-    from memgraph.db import open_memory
+    from conscience.db import open_memory
 
     narrate(selected, FakeLLM([CLEAN] + [""] * ATTEMPTS))
     empty = tuple(selected.execute("SELECT DISTINCT person_id, chat_kind FROM selections"
@@ -756,7 +756,7 @@ def test_a_retry_whose_prompt_changed_meanwhile_keeps_the_newer_narration(select
     """A retry of an empty narration waits on the model; meanwhile a message in
     its prompt is edited and another run narrates the new prompt. The retry,
     empty again and asked about the old prompt, must keep the newer one (#17)."""
-    from memgraph.db import open_memory
+    from conscience.db import open_memory
 
     narrate(selected, FakeLLM([CLEAN] + [""] * ATTEMPTS))
     empty = tuple(selected.execute("SELECT DISTINCT person_id, chat_kind FROM selections"

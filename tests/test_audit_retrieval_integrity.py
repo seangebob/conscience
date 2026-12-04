@@ -4,10 +4,10 @@ import sqlite3
 
 import numpy as np
 
-from memgraph import db
-from memgraph.__main__ import main
-from memgraph.retrieve import embed, verify
-from memgraph.retrieve.select import build_selections
+from conscience import db
+from conscience.__main__ import main
+from conscience.retrieve import embed, verify
+from conscience.retrieve.select import build_selections
 from tests.fixtures.fake_embedder import FakeEmbedder
 from tests.fixtures.story import FAKE, story
 

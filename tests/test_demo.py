@@ -14,9 +14,9 @@ import sys
 
 import pytest
 
-from memgraph import db as memdb
-from memgraph.demo import history
-from memgraph.retrieve import model
+from conscience import db as memdb
+from conscience.demo import history
+from conscience.retrieve import model
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parents[1] / "scripts"))
 import demo as demo_script  # noqa: E402
@@ -84,7 +84,7 @@ def test_the_manifest_matches_the_snapshot(built):
 # -- the script never writes over real data ----------------------------------
 
 def test_the_script_refuses_the_real_data_folder(monkeypatch, tmp_path):
-    monkeypatch.setenv("MEMGRAPH_DATA_DIR", str(tmp_path / "real"))
+    monkeypatch.setenv("CONSCIENCE_DATA_DIR", str(tmp_path / "real"))
     for folder in (memdb.DEFAULT_DATA_DIR, tmp_path / "real"):
         with pytest.raises(demo_script.NotADemoFolder, match="real data folder"):
             demo_script.check_folder(folder)
@@ -128,8 +128,8 @@ class StandInModel:
 
     def generate(self, system, user, *, seed, **_):
         import re
-        from memgraph.ground import judge
-        from memgraph.narrate.llm import Reply
+        from conscience.ground import judge
+        from conscience.narrate.llm import Reply
         if system == judge.SYSTEM:
             return Reply("yes", "stop", 50, 1, 0.0)
         shown = re.findall(r"^\s*\[(\d+)\]", user, flags=re.M)[:2]
@@ -145,7 +145,7 @@ def offline_watch(monkeypatch):
     """Every attempt this process makes to reach another machine: the ones the
     guard stopped (each raises NetworkBlocked, even if the caller swallowed
     it), and any that got past it to a real socket call."""
-    from memgraph.netguard import NetworkBlocked
+    from conscience.netguard import NetworkBlocked
     seen, active = [], [True]
     real_init = NetworkBlocked.__init__
 
@@ -185,11 +185,11 @@ def test_the_watch_sees_an_attempt_even_when_it_is_swallowed(offline_watch):
 def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offline_watch):
     if model.problems():
         message = f"embedding model not fetched: run {model.FETCH}"
-        if os.environ.get("MEMGRAPH_REQUIRE_MODEL"):
+        if os.environ.get("CONSCIENCE_REQUIRE_MODEL"):
             pytest.fail(message)
         pytest.skip(message)
-    from memgraph import __main__ as cli
-    from memgraph.narrate import llm
+    from conscience import __main__ as cli
+    from conscience.narrate import llm
     counts = history.build(tmp_path)
     snap = tmp_path / "snapshots"
     for name, value in {"DATA_DIR": tmp_path, "SNAPSHOT_DIR": snap, "CHAT_DB": snap / "chat.db",
@@ -232,7 +232,7 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
     # M8: the page, with every narrated sentence in it
     page = tmp_path / "visual"
     assert sorted(p.name for p in page.iterdir()) == ["app.js", "data.js", "index.html", "style.css"]
-    data = __import__("json").loads((page / "data.js").read_text()[len("window.MEMGRAPH = "):].rstrip()[:-1])
+    data = __import__("json").loads((page / "data.js").read_text()[len("window.CONSCIENCE = "):].rstrip()[:-1])
     told = sum(len(s) for n in data["nodes"] for s in n["narration"].values())
     assert told == q("SELECT count(*) FROM claims")[0][0] > 0
     # and nothing tried to leave the machine
@@ -240,13 +240,13 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
 
 
 def fake_steps(monkeypatch, fail=None):
-    """Stand in for each `python -m memgraph STEP`, recording the steps; every
+    """Stand in for each `python -m conscience STEP`, recording the steps; every
     other subprocess (the cloud-sync check's xattr) runs for real."""
     import subprocess
     real, ran = subprocess.run, []
 
     def run(cmd, **kw):
-        if cmd[1:3] != ["-m", "memgraph"]:
+        if cmd[1:3] != ["-m", "conscience"]:
             return real(cmd, **kw)
         ran.append(" ".join(cmd[3:]))
         return subprocess.CompletedProcess(cmd, 3 if cmd[3] == fail else 0, "")

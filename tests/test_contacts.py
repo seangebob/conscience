@@ -4,9 +4,9 @@ import sqlite3
 
 import pytest
 
-from memgraph.db import open_memory
-from memgraph.resolve.contacts import contact_db_paths, format_report, load_contacts, read_db
-from memgraph.demo.contactsdb import CONTACT_ENT, GROUP_ENT, ContactsDB
+from conscience.db import open_memory
+from conscience.resolve.contacts import contact_db_paths, format_report, load_contacts, read_db
+from conscience.demo.contactsdb import CONTACT_ENT, GROUP_ENT, ContactsDB
 
 E164 = "+16135550123"
 

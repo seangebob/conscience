@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from memgraph.db import open_snapshot
+from conscience.db import open_snapshot
 
 SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "snapshot.sh"
 
@@ -52,9 +52,9 @@ def sources(tmp_path):
 def run(messages, book, data, **extra):
     env = {
         **os.environ,
-        "MEMGRAPH_MESSAGES_DIR": str(messages),
-        "MEMGRAPH_ADDRESSBOOK_DIR": str(book),
-        "MEMGRAPH_DATA_DIR": str(data),
+        "CONSCIENCE_MESSAGES_DIR": str(messages),
+        "CONSCIENCE_ADDRESSBOOK_DIR": str(book),
+        "CONSCIENCE_DATA_DIR": str(data),
         **extra,
     }
     return subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True, text=True)

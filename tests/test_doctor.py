@@ -20,7 +20,7 @@ def doctor(tmp_path, monkeypatch):
     Paths are patched on the module rather than reloading it: a reload
     re-creates exception classes and breaks identity checks in other tests.
     """
-    import memgraph.doctor as mod
+    import conscience.doctor as mod
 
     messages = tmp_path / "Messages"
     book = tmp_path / "AddressBook"
@@ -28,9 +28,9 @@ def doctor(tmp_path, monkeypatch):
     messages.mkdir()
     book.mkdir()
     # Env vars for snapshot.sh, which the tests run as a subprocess.
-    monkeypatch.setenv("MEMGRAPH_MESSAGES_DIR", str(messages))
-    monkeypatch.setenv("MEMGRAPH_ADDRESSBOOK_DIR", str(book))
-    monkeypatch.setenv("MEMGRAPH_DATA_DIR", str(data))
+    monkeypatch.setenv("CONSCIENCE_MESSAGES_DIR", str(messages))
+    monkeypatch.setenv("CONSCIENCE_ADDRESSBOOK_DIR", str(book))
+    monkeypatch.setenv("CONSCIENCE_DATA_DIR", str(data))
     monkeypatch.setattr(mod, "MESSAGES_DIR", messages)
     monkeypatch.setattr(mod, "ADDRESSBOOK_DIR", book)
     monkeypatch.setattr(mod, "DATA_DIR", data)
@@ -53,7 +53,7 @@ def make_db(path: Path, table: str = "message"):
 
 
 def test_messages_check_fails_when_unreadable(doctor, tmp_path):
-    db = make_db(Path(os.environ["MEMGRAPH_MESSAGES_DIR"]) / "chat.db")
+    db = make_db(Path(os.environ["CONSCIENCE_MESSAGES_DIR"]) / "chat.db")
     assert doctor.check_messages_access("App").ok
     db.chmod(0)
     try:
@@ -66,7 +66,7 @@ def test_messages_check_fails_when_unreadable(doctor, tmp_path):
 
 def test_contacts_check_requires_readability_not_existence(doctor):
     """Regression: an unreadable Contacts db used to pass because the path existed."""
-    book = Path(os.environ["MEMGRAPH_ADDRESSBOOK_DIR"])
+    book = Path(os.environ["CONSCIENCE_ADDRESSBOOK_DIR"])
     assert not doctor.check_contacts_access().ok  # none present yet
 
     db = make_db(book / "AddressBook-v22.abcddb", "ZABCDRECORD")
@@ -81,7 +81,7 @@ def test_contacts_check_requires_readability_not_existence(doctor):
 
 
 def test_contacts_check_finds_per_account_databases(doctor):
-    book = Path(os.environ["MEMGRAPH_ADDRESSBOOK_DIR"])
+    book = Path(os.environ["CONSCIENCE_ADDRESSBOOK_DIR"])
     make_db(book / "Sources" / "UUID-1" / "AddressBook-v22.abcddb", "ZABCDRECORD")
     make_db(book / "Sources" / "UUID-2" / "AddressBook-v22.abcddb", "ZABCDRECORD")
     check = doctor.check_contacts_access()
@@ -89,12 +89,12 @@ def test_contacts_check_finds_per_account_databases(doctor):
 
 
 def test_snapshot_checks_before_and_after_running_snapshot(doctor, tmp_path):
-    messages = Path(os.environ["MEMGRAPH_MESSAGES_DIR"])
+    messages = Path(os.environ["CONSCIENCE_MESSAGES_DIR"])
     make_db(messages / "chat.db")
     assert not doctor.check_snapshot().ok
     assert not doctor.check_snapshot_readonly().ok
 
-    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    env = {**os.environ, "CONSCIENCE_ADDRESSBOOK_DIR": str(tmp_path / "none")}
     assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
 
     assert doctor.check_snapshot().ok
@@ -103,7 +103,7 @@ def test_snapshot_checks_before_and_after_running_snapshot(doctor, tmp_path):
 
 
 def test_snapshot_flagged_stale_when_live_data_is_newer(doctor):
-    messages = Path(os.environ["MEMGRAPH_MESSAGES_DIR"])
+    messages = Path(os.environ["CONSCIENCE_MESSAGES_DIR"])
     make_db(messages / "chat.db")
     manifest = doctor.SNAPSHOT_DIR / "manifest.json"
     manifest.parent.mkdir(parents=True)
@@ -128,7 +128,7 @@ def test_netguard_check_passes_under_the_guard(doctor):
 
 
 def test_netguard_check_fails_when_not_installed(doctor):
-    from memgraph import netguard
+    from conscience import netguard
     netguard.uninstall()
     try:
         assert not doctor.check_netguard().ok
@@ -151,8 +151,8 @@ def test_advisory_failure_does_not_fail_the_report(doctor, capsys):
 
 
 def test_stale_snapshot_check_is_advisory(doctor, tmp_path):
-    live = make_db(Path(os.environ["MEMGRAPH_MESSAGES_DIR"]) / "chat.db")
-    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    live = make_db(Path(os.environ["CONSCIENCE_MESSAGES_DIR"]) / "chat.db")
+    env = {**os.environ, "CONSCIENCE_ADDRESSBOOK_DIR": str(tmp_path / "none")}
     assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
     os.utime(live, (live.stat().st_atime + 120, live.stat().st_mtime + 120))
     stale = doctor.check_snapshot_fresh()
@@ -171,7 +171,7 @@ def test_report_exit_status_and_output(doctor, capsys):
 
 def test_main_runs_doctor_under_the_guard():
     result = subprocess.run(
-        [sys.executable, "-m", "memgraph", "doctor"],
+        [sys.executable, "-m", "conscience", "doctor"],
         capture_output=True, text=True,
         cwd=Path(__file__).resolve().parent.parent,
     )
@@ -181,25 +181,25 @@ def test_main_runs_doctor_under_the_guard():
 
 def test_fresh_snapshot_is_not_reported_stale_immediately(doctor, tmp_path):
     """Regression: second-truncated timestamps made a new snapshot look stale."""
-    make_db(Path(os.environ["MEMGRAPH_MESSAGES_DIR"]) / "chat.db")
-    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    make_db(Path(os.environ["CONSCIENCE_MESSAGES_DIR"]) / "chat.db")
+    env = {**os.environ, "CONSCIENCE_ADDRESSBOOK_DIR": str(tmp_path / "none")}
     assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
     check = doctor.check_snapshot_fresh()
     assert check.ok, check.detail
 
 
 def test_new_messages_make_snapshot_stale(doctor, tmp_path):
-    live = make_db(Path(os.environ["MEMGRAPH_MESSAGES_DIR"]) / "chat.db")
-    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    live = make_db(Path(os.environ["CONSCIENCE_MESSAGES_DIR"]) / "chat.db")
+    env = {**os.environ, "CONSCIENCE_ADDRESSBOOK_DIR": str(tmp_path / "none")}
     assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
     os.utime(live, (live.stat().st_atime + 120, live.stat().st_mtime + 120))
     assert not doctor.check_snapshot_fresh().ok
 
 
 def test_schema_check_detects_missing_tables(doctor, tmp_path):
-    messages = Path(os.environ["MEMGRAPH_MESSAGES_DIR"])
+    messages = Path(os.environ["CONSCIENCE_MESSAGES_DIR"])
     make_db(messages / "chat.db")  # has a `message` table, but not M1's columns
-    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    env = {**os.environ, "CONSCIENCE_ADDRESSBOOK_DIR": str(tmp_path / "none")}
     assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
     check = doctor.check_snapshot_schema()
     assert not check.ok
@@ -208,12 +208,12 @@ def test_schema_check_detects_missing_tables(doctor, tmp_path):
 
 def test_schema_check_passes_on_a_realistic_chat_db(doctor, tmp_path):
     """Uses the shared builder, so this cannot drift from what the reader needs."""
-    from memgraph.demo.chatdb import ChatDB
+    from conscience.demo.chatdb import ChatDB
 
-    messages = Path(os.environ["MEMGRAPH_MESSAGES_DIR"])
+    messages = Path(os.environ["CONSCIENCE_MESSAGES_DIR"])
     (messages / "chat.db").unlink(missing_ok=True)
     ChatDB(messages / "chat.db").done()
-    env = {**os.environ, "MEMGRAPH_ADDRESSBOOK_DIR": str(tmp_path / "none")}
+    env = {**os.environ, "CONSCIENCE_ADDRESSBOOK_DIR": str(tmp_path / "none")}
     assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
     assert doctor.check_snapshot_schema().ok
 

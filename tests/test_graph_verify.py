@@ -4,11 +4,11 @@ import json
 
 import pytest
 
-from memgraph.graph import verify
-from memgraph.graph.build import build_graph
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.people import build_people
+from conscience.graph import verify
+from conscience.graph.build import build_graph
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.people import build_people
 from tests.fixtures.memdb import T0, add_chat, add_handle, add_lost_sent, add_message, memory_db
 
 ADA, BOB, ME = "+16135550123", "+16135550124", "+16135550199"

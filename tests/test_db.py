@@ -4,7 +4,7 @@ import stat
 
 import pytest
 
-from memgraph.db import open_memory, open_snapshot
+from conscience.db import open_memory, open_snapshot
 
 
 @pytest.fixture
@@ -92,9 +92,9 @@ def test_sqlite_sidecar_symlinks_are_refused_without_writing_their_target(tmp_pa
 
 
 def test_overrides_template_is_created_private_and_existing_corrections_survive(tmp_path, monkeypatch, capsys):
-    import memgraph.db as db
-    from memgraph.__main__ import cmd_suggestions
-    from memgraph.resolve.suggest import suggest_merges
+    import conscience.db as db
+    from conscience.__main__ import cmd_suggestions
+    from conscience.resolve.suggest import suggest_merges
     from tests.fixtures.memdb import memory_db
     from tests.fixtures.story import resolve
 
@@ -120,11 +120,11 @@ def test_overrides_template_is_created_private_and_existing_corrections_survive(
 
 
 def test_the_test_suite_cannot_see_the_real_data_directory():
-    """conftest points MEMGRAPH_DATA_DIR at a throwaway directory before
-    memgraph.db is imported. If that ever stops happening, a test's result can
+    """conftest points CONSCIENCE_DATA_DIR at a throwaway directory before
+    conscience.db is imported. If that ever stops happening, a test's result can
     silently depend on — or reach into — the owner's real messages."""
-    import memgraph.db as db
+    import conscience.db as db
 
     assert db.DATA_DIR != db.DEFAULT_DATA_DIR
     assert db.DEFAULT_DATA_DIR not in db.MEMORY_DB.parents
-    assert "memgraph-tests-" in str(db.DATA_DIR)
+    assert "conscience-tests-" in str(db.DATA_DIR)

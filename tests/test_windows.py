@@ -3,14 +3,14 @@
 import numpy as np
 import pytest
 
-from memgraph.retrieve import embed as embed_mod
-from memgraph.retrieve.embed import embed_windows, from_blob
-from memgraph.retrieve.windows import (
+from conscience.retrieve import embed as embed_mod
+from conscience.retrieve.embed import embed_windows, from_blob
+from conscience.retrieve.windows import (
     MIN_WINDOW, SESSION_GAP, WINDOW, build_windows, split, text_hash, texts,
 )
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.people import build_people
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.people import build_people
 from tests.fixtures.fake_embedder import FakeEmbedder
 from tests.fixtures.memdb import T0, add_chat, add_handle, add_message, memory_db
 
@@ -128,7 +128,7 @@ def test_direct_and_group_are_never_one_window(mem):
 
 
 def test_unlinked_group_messages_are_counted_without_blocking_other_conversations(mem):
-    from memgraph.retrieve.verify import check_every_message_is_in_one_window
+    from conscience.retrieve.verify import check_every_message_is_in_one_window
 
     valid = talk(mem, ADA, 3)
     for raw in (ADA, BOB):
@@ -237,7 +237,7 @@ def test_the_cache_does_not_care_what_the_messages_are_numbered(mem):
 
 
 def test_rebuilding_m1_or_m2_keeps_the_cache_and_drops_the_windows(mem):
-    from memgraph.ingest.pipeline import SCHEMA as M1_SCHEMA
+    from conscience.ingest.pipeline import SCHEMA as M1_SCHEMA
 
     talk(mem, ADA, 5)
     windowed(mem)
@@ -260,9 +260,9 @@ def test_the_cache_is_left_out_of_every_teardown_on_purpose():
     """The one derived store that must survive M1 and M2 — and only that one."""
     import re
 
-    from memgraph.derived import DERIVED_OBJECTS
-    from memgraph.retrieve import PERSISTENT
-    from memgraph.retrieve.embed import CACHE_SCHEMA
+    from conscience.derived import DERIVED_OBJECTS
+    from conscience.retrieve import PERSISTENT
+    from conscience.retrieve.embed import CACHE_SCHEMA
 
     created = {re.match(r"\s*CREATE TABLE IF NOT EXISTS (\w+)", stmt).group(1)
                for stmt in CACHE_SCHEMA}
@@ -344,8 +344,8 @@ def test_another_models_vector_for_the_same_text_is_a_miss(mem):
 # --- the command -------------------------------------------------------------------
 
 def test_retrieve_without_a_model_says_how_to_get_one(tmp_path, monkeypatch, capsys):
-    from memgraph.__main__ import main
-    from memgraph.retrieve import model
+    from conscience.__main__ import main
+    from conscience.retrieve import model
 
     monkeypatch.setattr(model, "MODEL_DIR", tmp_path / "no-model")
     assert main(["retrieve"]) == 1
@@ -353,10 +353,10 @@ def test_retrieve_without_a_model_says_how_to_get_one(tmp_path, monkeypatch, cap
 
 
 def test_retrieve_before_ingest_points_at_ingest(tmp_path, monkeypatch, capsys):
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     monkeypatch.setattr(embed_mod, "Embedder", FakeEmbedder)
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     assert main(["retrieve"]) == 1
-    assert "memgraph ingest" in capsys.readouterr().err
+    assert "conscience ingest" in capsys.readouterr().err

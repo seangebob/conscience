@@ -2,13 +2,13 @@
 
     uv run python scripts/netlog.py                      # the demo, every step, model included
     uv run python scripts/netlog.py --control            # ...plus a deliberate outside attempt
-    uv run python scripts/netlog.py -- uv run python -m memgraph narrate   # any command
+    uv run python scripts/netlog.py -- uv run python -m conscience narrate   # any command
 
 The network guard stops Python's own sockets from reaching another machine,
 and CI proves that from inside the process. It cannot see a native library
 that goes through Apple's networking framework, and one did: ONNX Runtime
 posted usage telemetry to Microsoft from every run that embedded text, until
-memgraph switched it off (2026-11-30). So this checks from outside, with two
+conscience switched it off (2026-11-30). So this checks from outside, with two
 of the operating system's own views, while the command runs:
 
   nettop  every connection on the machine, with the process that owns it,
@@ -33,7 +33,7 @@ connection to 127.0.0.1:11434, and the report counts how many the log caught.
 the report must flag it as outside. It is not counted against the run.
 
 No admin rights needed. The kept log holds process names, ports and
-addresses, never message text, in ~/Library/Caches/memgraph/netlog/. nettop's
+addresses, never message text, in ~/Library/Caches/conscience/netlog/. nettop's
 raw output covers every app on the machine, so it is owner-only from its first
 byte and deleted however the run ends: normally, on a failure to start the
 collector or the command, on Ctrl-C, or on SIGTERM or SIGHUP. Then nettop is
@@ -59,7 +59,7 @@ from ipaddress import IPv6Address
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = Path.home() / "Library" / "Caches" / "memgraph" / "netlog"
+OUT = Path.home() / "Library" / "Caches" / "conscience" / "netlog"
 CONTROL_HOST = "192.0.2.1"      # TEST-NET-1 (RFC 5737): documentation only, never routed
 MODEL_PORT = "11434"
 NETTOP = ["nettop", "-L", "0", "-s", "1", "-n", "-x", "-j", "epid"]
@@ -465,7 +465,7 @@ def main(argv=None, out=None) -> int:
     folder = args.out or OUT / datetime.now().strftime("%Y-%m-%dT%H-%M-%S")
     folder.mkdir(parents=True, exist_ok=True)
     if command is None:
-        demo = Path.home() / "Library" / "Application Support" / "memgraph-demo"
+        demo = Path.home() / "Library" / "Application Support" / "conscience-demo"
         command = [sys.executable, str(ROOT / "scripts" / "demo.py"), "--dir", str(demo)]
     lock = _lock(folder)
     if lock is None:

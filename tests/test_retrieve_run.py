@@ -5,8 +5,8 @@ or trusted."""
 import numpy as np
 import pytest
 
-from memgraph.retrieve import embed, select, verify
-from memgraph.retrieve.run import MessagesChanged, retrieve
+from conscience.retrieve import embed, select, verify
+from conscience.retrieve.run import MessagesChanged, retrieve
 from tests.fixtures.fake_embedder import FakeEmbedder
 from tests.fixtures.story import FAKE, story  # noqa: F401  (story is a fixture)
 
@@ -126,8 +126,8 @@ def test_messages_changed_while_embedding_keep_the_last_picks(picked, monkeypatc
 def test_picks_that_fail_the_checks_are_not_kept(picked, monkeypatch, tmp_path, capsys):
     """The new picks are checked before they replace the last ones: picks that
     fail an invariant are rolled back, and the command says so and exits 1."""
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     before = tables(picked)
     _changed_messages(picked)
@@ -140,7 +140,7 @@ def test_picks_that_fail_the_checks_are_not_kept(picked, monkeypatch, tmp_path, 
         return report
     monkeypatch.setattr(select, "build_selections", false_anchor)
     picked.commit()
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
     assert main(["retrieve"]) == 1
     assert "the last windows and picks are kept" in capsys.readouterr().err.lower()
@@ -151,8 +151,8 @@ def test_vectors_pruned_by_another_run_are_a_retry_not_a_crash(picked, monkeypat
                                                                capsys):
     """Another run (a newer pin) prunes this run's vectors between embedding and
     picking: the command says to run again, and the last picks stand."""
-    import memgraph.db
-    from memgraph.__main__ import main
+    import conscience.db
+    from conscience.__main__ import main
 
     before = tables(picked)
     _changed_messages(picked)
@@ -164,8 +164,8 @@ def test_vectors_pruned_by_another_run_are_a_retry_not_a_crash(picked, monkeypat
         return made
     monkeypatch.setattr(embed, "embed_texts", then_pruned)
     picked.commit()
-    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
     monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
     assert main(["retrieve"]) == 1
-    assert "run `memgraph retrieve` again" in capsys.readouterr().err
+    assert "run `conscience retrieve` again" in capsys.readouterr().err
     assert tables(picked) == before

@@ -2,11 +2,11 @@
 
 import pytest
 
-from memgraph.resolve.contacts import load_contacts
-from memgraph.resolve.handles import resolve_handles
-from memgraph.resolve.overrides import Overrides, OverridesError
-from memgraph.resolve.people import build_people, format_report
-from memgraph.demo.contactsdb import ContactsDB
+from conscience.resolve.contacts import load_contacts
+from conscience.resolve.handles import resolve_handles
+from conscience.resolve.overrides import Overrides, OverridesError
+from conscience.resolve.people import build_people, format_report
+from conscience.demo.contactsdb import ContactsDB
 from tests.fixtures.memdb import (
     T0, add_chat, add_handle, add_lost_sent, add_message, memory_db,
 )
@@ -271,7 +271,7 @@ def test_failure_leaves_previous_people_intact(mem, monkeypatch):
     add_handle(mem, ADA)
     resolve_all(mem)
     before = people(mem)
-    monkeypatch.setattr("memgraph.resolve.people._kind_for",
+    monkeypatch.setattr("conscience.resolve.people._kind_for",
                         lambda *a, **k: (_ for _ in ()).throw(RuntimeError("boom")))
     with pytest.raises(RuntimeError):
         build_people(mem)

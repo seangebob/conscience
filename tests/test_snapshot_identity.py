@@ -6,9 +6,9 @@ from contextlib import closing
 
 import pytest
 
-from memgraph import db, doctor
-from memgraph.__main__ import main
-from memgraph.demo.history import build
+from conscience import db, doctor
+from conscience.__main__ import main
+from conscience.demo.history import build
 
 
 @pytest.fixture
@@ -63,7 +63,7 @@ def test_a_snapshot_replaced_while_being_read_is_recorded_as_no_snapshot(snapsho
                                                                          capsys):
     """Replaced mid-read: the hash taken before no longer describes what was
     read, so the run is recorded as of no snapshot, and doctor says so."""
-    import memgraph.ingest.pipeline as pipeline
+    import conscience.ingest.pipeline as pipeline
 
     chat, memory = snapshot
     real = pipeline.ingest

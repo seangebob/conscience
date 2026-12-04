@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 
-from memgraph import visual
-from memgraph.visual import export
+from conscience import visual
+from conscience.visual import export
 from tests.fixtures.memdb import memory_db
 
 NODE = shutil.which("node")
@@ -74,7 +74,7 @@ def test_an_empty_history_opens_to_a_page_that_says_so(tmp_path):
     assert seen["ready"] == "1"
     for bad in ("Invalid", "undefined", "NaN"):
         assert bad not in seen["when"] and bad not in seen["panel"]
-    assert "no messages" in seen["panel"].lower() and "memgraph ingest" in seen["panel"]
+    assert "no messages" in seen["panel"].lower() and "conscience ingest" in seen["panel"]
     assert seen["sliderOff"] and seen["playOff"]
     assert seen["spark"] is None                     # no zero-width viewBox
 
@@ -84,7 +84,7 @@ def test_an_empty_history_opens_to_a_page_that_says_so(tmp_path):
 @pytest.mark.parametrize("n", [2, 3, 6])
 def test_at_180px_a_small_graph_lands_inside_the_frame(tmp_path, n):
     seen = run(tmp_path, star(n), """
-        const data = page.context.window.MEMGRAPH;
+        const data = page.context.window.CONSCIENCE;
         page.resize(180, 600); page.advance(5000);
         return { laid: page.context.layout(data.nodes, data.edges, 180, 600),
                  drawn: page.placed(), errors: page.errors };
@@ -97,7 +97,7 @@ def test_at_180px_a_small_graph_lands_inside_the_frame(tmp_path, n):
 def test_a_wide_window_lays_out_as_before(tmp_path):
     """The margins only give way when the window is too narrow for them."""
     seen = run(tmp_path, star(6), """
-        const data = page.context.window.MEMGRAPH;
+        const data = page.context.window.CONSCIENCE;
         return page.context.layout(data.nodes, data.edges, 900, 600);
     """)
     assert all(50 <= p["x"] <= 750 and 40 <= p["y"] <= 560 for p in seen)

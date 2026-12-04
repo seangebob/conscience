@@ -1,7 +1,7 @@
 import pytest
 
-from memgraph.sources.attributed_body import HEADER, clean, decode, decode_by_markers
-from memgraph.demo.blobs import make_blob
+from conscience.sources.attributed_body import HEADER, clean, decode, decode_by_markers
+from conscience.demo.blobs import make_blob
 
 TEXTS = [
     "hi",

@@ -8,8 +8,8 @@ comes from the pipeline itself.
 
 import sqlite3
 
-from memgraph.db import open_memory
-from memgraph.ingest.pipeline import SCHEMA, unix_to_iso
+from conscience.db import open_memory
+from conscience.ingest.pipeline import SCHEMA, unix_to_iso
 
 SOURCE = "imessage_mac"
 T0 = 1_700_000_000   # 2023-11-14T22:13:20Z
