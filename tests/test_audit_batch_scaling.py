@@ -244,3 +244,22 @@ def test_a_pair_is_never_given_its_own_copy_of_the_room(monkeypatch):
         assert new == [tuple(e) for e in old]
     assert peaks["old", 40] > 3 * peaks["old", 10]          # what the test would catch
     assert peaks["new", 40] < 1.5 * peaks["new", 10]
+
+
+def test_the_benchmark_runs_and_reports_both_paths():
+    """scripts/bench_scaling.py, at sizes that take seconds: each row checks old == new."""
+    import io
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    try:
+        import bench_scaling
+    finally:
+        sys.path.pop(0)
+    out = io.StringIO()
+    assert bench_scaling.main(["--small"], out=out) == 0
+    report = out.getvalue()
+    for heading in ("## Retrieval: window count", "## Retrieval: relationship count",
+                    "## Graph: posters in one room", "## Graph: posts in one room"):
+        assert heading in report
+    assert "skipped" not in report
