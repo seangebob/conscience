@@ -98,6 +98,7 @@ conscience/
     ├── chatdb.py            writes chat.db files with the real schema
     ├── contactsdb.py        writes Contacts databases
     ├── blobs.py             writes attributedBody blobs in the real byte layout
+    ├── variety.py           made-up histories of many shapes and sizes, from settings
     ├── history.py           three years of texts with six made-up people
     └── planted.py           true and false sentences planted on its scenes
 
@@ -105,6 +106,8 @@ scripts/
 ├── snapshot.sh          copy chat.db and Contacts, read-only, with a manifest
 ├── fetch_model.py       the one download: the embedding model, hash-checked
 ├── demo.py              build the demo history and run every step on it
+├── variety.py           run every step on each of variety.py's made-up histories
+├── field_report.py      run the steps on your snapshot; a counts-only report to share
 ├── planted.py           score the checker on the planted sentences
 ├── netlog.py            the operating system's log of a run's connections: must show none outside
 ├── offline_demo.sh      the wifi-off run, ready to screen-record: offline check, demo, page
