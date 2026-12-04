@@ -33,9 +33,9 @@ import hashlib
 import math
 from dataclasses import dataclass
 
-from memgraph.ground.checks import verdict
+from memgraph.ground import checks
+from memgraph.ground.checks import BAR, verdict  # noqa: F401  (BAR: still calibrate.BAR)
 
-BAR = 0.85                      # the milestone's: agreement with the owner, held out
 NEVER_BELOW = -1.0             # a cut that switches similarity off: the judge decides all
 
 
@@ -64,7 +64,7 @@ class Fit:
     @property
     def meets_bar(self) -> bool:
         """The milestone's 85% — and better than doing nothing, which can score higher."""
-        return self.agreement >= BAR and self.agreement > self.baseline
+        return checks.meets_bar(self.agreement, self.baseline)
 
 
 def held_out(key: str) -> bool:

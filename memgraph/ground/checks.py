@@ -39,6 +39,16 @@ from memgraph.ground.evidence import Claim, claims as load_claims
 # enough of them; nothing reported with it is a measurement.
 LOW = 0.30
 
+BAR = 0.85                      # the milestone's: agreement with the owner, held out
+
+
+def meets_bar(agreement: float, baseline: float) -> bool:
+    """Whether a verifier passes: its held-out agreement with the owner reaches
+    the milestone's 85%, and beats calling everything supported (`baseline`),
+    which can score higher. The one statement of the rule: calibration, the
+    report and the examples all ask here."""
+    return agreement >= BAR and agreement > baseline
+
 SCHEMA = [
     f"""CREATE TABLE claim_checks (
         person_id   INTEGER NOT NULL,
@@ -101,13 +111,11 @@ def similarities(found: list[Claim], embedder) -> list[float]:
 
 def verifier_passes(conn: sqlite3.Connection) -> bool | None:
     """Whether the last run's verifier met the bar: True, False, or None if not calibrated."""
-    from memgraph.ground.calibrate import BAR   # here, not above: it imports this module
-
     row = conn.execute("SELECT calibrated, agreement, baseline FROM ground_runs"
                        " ORDER BY rowid DESC LIMIT 1").fetchone()
     if not row or not row[0]:
         return None
-    return row[1] >= BAR and row[1] > row[2]
+    return meets_bar(row[1], row[2])
 
 
 def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict):
@@ -298,9 +306,9 @@ def format_report(r: dict) -> str:
     f = r["fit"]
     unsupported = r["tier1_unsupported"] + r["tier2_unsupported"]
     m6 = r["m6"]
-    from memgraph.ground.calibrate import BAR as bar, wilson
-    beats = f["agreement"] > f["baseline"]
-    meets = f["agreement"] >= bar and beats
+    from memgraph.ground.calibrate import wilson   # here, not above: it imports this module
+    beats = f["agreement"] > f["baseline"]          # for the wording; the verdict is meets_bar's
+    meets = meets_bar(f["agreement"], f["baseline"])
     c_lo, c_hi = wilson(f["caught"], f["not_shown"])
     lines += [
         "",
@@ -326,8 +334,8 @@ def format_report(r: dict) -> str:
          + ("" if f["judge_alone"] is None else f"   judge alone {pct(f['judge_alone'])}"))
         if f["not_shown"] and f["shown"] else
         "  balanced accuracy untested: the held-out half has only one kind of label",
-        ("meets" if meets else "BELOW") + f" the {pct(bar)} bar"
-        + ("" if beats or f["agreement"] < bar else ": above it only by calling things supported"),
+        ("meets" if meets else "BELOW") + f" the {pct(BAR)} bar"
+        + ("" if beats or f["agreement"] < BAR else ": above it only by calling things supported"),
         "",
         # A verifier below the bar has not shown it can tell the two kinds apart,
         # so its count is not a rate of anything: say so rather than print it as one.
