@@ -207,26 +207,33 @@ def _load(conn: sqlite3.Connection):
     return windows, members, authored, places
 
 
-def candidates(person_id: int, kind: str, windows, members, authored) -> list[Window]:
-    """The relationship's windows, oldest first: a direct relationship's own,
-    or the group windows its person wrote in."""
-    out = []
-    mine = authored.get(person_id, set())
+def candidate_index(windows, members, authored) -> dict[tuple[int, str], list[Window]]:
+    """Every relationship's candidate windows, oldest first, in one pass over
+    the windows: a direct relationship's own, or the group windows its person
+    wrote in, with how many of the window's messages are theirs."""
+    author_of: dict[int, list[int]] = {}           # group message -> who wrote it
+    for person_id, ids in authored.items():
+        for m in ids:
+            author_of.setdefault(m, []).append(person_id)
+    out: dict[tuple[int, str], list[Window]] = {}
     for wid, (_, w_kind, w_person, _, first_ts, words, from_me, n, _) in windows.items():
-        if w_kind != kind:
-            continue
         ids = members.get(wid, [])
-        if kind == "direct":
-            if w_person != person_id:
-                continue
-            theirs = n - from_me
-        else:
-            theirs = sum(m in mine for m in ids)
-            if not theirs:
-                continue
-        out.append(Window(wid, first_ts, words, from_me, theirs, ids))
-    out.sort(key=lambda w: (w.first_ts, w.id))
+        if w_kind == "direct":
+            out.setdefault((w_person, "direct"), []).append(
+                Window(wid, first_ts, words, from_me, n - from_me, ids))
+        elif w_kind == "group":
+            theirs = Counter(p for m in ids for p in author_of.get(m, ()))
+            for person_id, count in theirs.items():
+                out.setdefault((person_id, "group"), []).append(
+                    Window(wid, first_ts, words, from_me, count, ids))
+    for cands in out.values():
+        cands.sort(key=lambda w: (w.first_ts, w.id))
     return out
+
+
+def candidates(person_id: int, kind: str, windows, members, authored) -> list[Window]:
+    """One relationship's candidates (see candidate_index, which a build uses)."""
+    return candidate_index(windows, members, authored).get((person_id, kind), [])
 
 
 def build_selections(conn: sqlite3.Connection, *, model_id: str = model.MODEL_ID,
@@ -234,6 +241,7 @@ def build_selections(conn: sqlite3.Connection, *, model_id: str = model.MODEL_ID
     """Pick K windows for every eligible relationship. Requires M3, M4 and M5.2."""
     index = Index.load(conn, model_id)
     windows, members, authored, places = _load(conn)
+    by_relationship = candidate_index(windows, members, authored)
     counts: Counter = Counter()
     anchor_counts: Counter = Counter()
     spread = {"picked": [], "by_substance": []}
@@ -248,7 +256,7 @@ def build_selections(conn: sqlite3.Connection, *, model_id: str = model.MODEL_ID
             "SELECT person_id, chat_kind FROM relationships WHERE eligible = 1"
             " ORDER BY person_id, chat_kind").fetchall()
         for person_id, kind in relationships:
-            cands = candidates(person_id, kind, windows, members, authored)
+            cands = by_relationship.get((person_id, kind), [])
             if not cands:
                 counts["no_windows"] += 1
                 continue

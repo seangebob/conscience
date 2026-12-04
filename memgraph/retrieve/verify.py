@@ -116,24 +116,34 @@ def check_every_window_has_a_vector(conn, model_id: str, dim: int) -> Finding:
 # --- the selections --------------------------------------------------------------
 
 def _candidates(conn) -> dict[tuple[int, str], list[tuple]]:
-    """Each eligible relationship's windows, oldest first: (id, first_ts, last_ts)."""
+    """Each eligible relationship's windows, oldest first: (id, first_ts, last_ts).
+
+    Read from the messages in one pass — who wrote into each group window,
+    gathered once rather than asked of every window for every relationship —
+    and built here rather than taken from the selector, so a selector bug
+    cannot vouch for itself. run_checks builds it once for all three checks.
+    """
     out: dict[tuple[int, str], list[tuple]] = defaultdict(list)
     for pid, kind, wid, first_ts, last_ts in conn.execute("""
         SELECT r.person_id, r.chat_kind, w.id, w.first_ts, w.last_ts
         FROM relationships r JOIN windows w
-          ON w.chat_kind = r.chat_kind AND (
-             (r.chat_kind = 'direct' AND w.person_id = r.person_id) OR
-             (r.chat_kind = 'group' AND EXISTS (
-                SELECT 1 FROM window_messages wm JOIN person_messages pm
-                  ON pm.message_id = wm.message_id AND pm.chat_kind = 'group'
-                WHERE wm.window_id = w.id AND pm.person_id = r.person_id)))
-        WHERE r.eligible = 1 ORDER BY r.person_id, r.chat_kind, w.first_ts, w.id"""):
+          ON w.chat_kind = 'direct' AND w.person_id = r.person_id
+        WHERE r.eligible = 1 AND r.chat_kind = 'direct'
+        UNION ALL
+        SELECT r.person_id, r.chat_kind, w.id, w.first_ts, w.last_ts
+        FROM (SELECT DISTINCT wm.window_id, pm.person_id
+              FROM window_messages wm JOIN person_messages pm
+                ON pm.message_id = wm.message_id AND pm.chat_kind = 'group') wrote
+        JOIN relationships r
+          ON r.person_id = wrote.person_id AND r.chat_kind = 'group' AND r.eligible = 1
+        JOIN windows w ON w.id = wrote.window_id AND w.chat_kind = 'group'
+        ORDER BY 1, 2, 4, 3"""):
         out[(pid, kind)].append((wid, first_ts, last_ts))
     return out
 
 
-def check_every_relationship_has_a_selection(conn) -> Finding:
-    cands = _candidates(conn)
+def check_every_relationship_has_a_selection(conn, cands=None) -> Finding:
+    cands = _candidates(conn) if cands is None else cands
     selected = {(p, k) for p, k in conn.execute(
         "SELECT DISTINCT person_id, chat_kind FROM selections")}
     unselected = sum(1 for key, ws in cands.items() if ws and key not in selected)
@@ -146,8 +156,8 @@ def check_every_relationship_has_a_selection(conn) -> Finding:
                    "Re-run `memgraph retrieve`")
 
 
-def check_selected_windows_belong(conn) -> Finding:
-    cands = _candidates(conn)
+def check_selected_windows_belong(conn, cands=None) -> Finding:
+    cands = _candidates(conn) if cands is None else cands
     owned = {key: {w for w, _, _ in ws} for key, ws in cands.items()}
     foreign = sum(wid not in owned.get((p, k), set()) for p, k, wid in conn.execute(
         "SELECT person_id, chat_kind, window_id FROM selections"))
@@ -171,11 +181,11 @@ def _busiest(weeks: list[tuple[int, int]]) -> tuple[int, int] | None:
     return weeks[start][0], weeks[start][0] + span * WEEK
 
 
-def check_every_label_is_true(conn) -> Finding:
+def check_every_label_is_true(conn, cands=None) -> Finding:
     """Each moment a window is said to stand for, checked against the source:
     the earliest are the earliest, a window before a change starts before it,
     a place window holds a place, and so on."""
-    cands = _candidates(conn)
+    cands = _candidates(conn) if cands is None else cands
     places = {m for (m,) in conn.execute(
         "SELECT pm.message_id FROM place_mentions pm JOIN place_candidates pc"
         " ON pc.name = pm.name WHERE pc.kept = 1")}
@@ -257,4 +267,6 @@ def run_checks(conn: sqlite3.Connection, *, model_id: str = model.MODEL_ID,
         findings.append(Finding("windows selected", False, "not selected yet",
                                 "Run `uv run python -m memgraph retrieve`", advisory=True))
         return findings
-    return findings + [check(conn) for check in SELECTION_INVARIANTS + REVIEWS]
+    cands = _candidates(conn)                     # once, for every selection check
+    return (findings + [check(conn, cands) for check in SELECTION_INVARIANTS]
+            + [check(conn) for check in REVIEWS])
