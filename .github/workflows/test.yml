@@ -1,9 +1,25 @@
 name: test
 
-on: [push, pull_request]
+# CI runs on a macOS runner, which costs a multiple of Linux minutes, so it
+# runs only where it earns them: pushes to main, pull requests once they are
+# out of draft, and by hand (Actions tab, or `gh workflow run test.yml`).
+# A push to a PR branch is tested by its pull_request run, not a second push
+# run. `[skip ci]` in a commit message skips a run as well.
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
+
+# A newer push to the same branch or PR cancels the run it supersedes.
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # snapshot.sh uses BSD stat/date and targets macOS data layouts.
     runs-on: macos-latest
     steps:

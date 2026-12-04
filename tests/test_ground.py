@@ -66,15 +66,79 @@ def test_each_cited_message_is_rendered_exactly_as_the_prompt_showed_it(narrated
     narrated.execute("UPDATE messages SET text = ? WHERE id = (SELECT message_id FROM"
                      " narration_messages WHERE number = 1 LIMIT 1)",
                      ("dinner plans\n" + "word " * 120,))
+    narrate(narrated, FakeLLM())                    # the prompts changed: narrated again
     found = claims(narrated)
     assert any("Ada Lovelace" in c.evidence for c in found) == named
     assert any(x.text.endswith("…") for c in found for x in c.cited)
-    assert len(found) == 4
+    assert len(found) == 4 and all(c.current for c in found)
     for c in found:
         prompt = build(narrated, c.person_id, c.chat_kind).user
         for cited in c.cited:
             assert f"[{cited.number}] {cited.speaker}: {cited.text}" in prompt.splitlines()
         assert c.evidence == "\n".join(f"{x.speaker}: {x.text}" for x in c.cited)
+
+
+@pytest.mark.parametrize("change", ["text", "name"])
+def test_a_source_changed_after_narration_leaves_what_was_shown(narrated, change):
+    """The evidence is what the narrator saw, kept when it was asked: an edit or
+    a rename afterwards does not rewrite it, and the claim is no longer current
+    until it is narrated again."""
+    before = {c.key: c.shown() for c in claims(narrated)}
+    if change == "text":
+        narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
+                         " (SELECT message_id FROM narration_messages WHERE number = 1 LIMIT 1)")
+    else:
+        narrated.execute("UPDATE persons SET name = 'Ada Lovelace' WHERE id = ?",
+                         (person(narrated, ADA),))
+    found = claims(narrated)
+    assert {c.key: c.shown() for c in found} == before
+    assert not all(c.current for c in found)
+    narrate(narrated, FakeLLM())
+    assert all(c.current for c in claims(narrated))
+
+
+def test_a_rebuilt_window_does_not_redate_what_was_shown(narrated):
+    """M5 can re-cut its windows, and with them the heading over a message:
+    the date the prompt showed stays the one it showed."""
+    before = {c.key: c.shown() for c in claims(narrated)}
+    narrated.execute("UPDATE windows SET first_ts = first_ts - 40 * 86400")
+    assert {c.key: c.shown() for c in claims(narrated)} == before
+
+
+def test_a_narration_from_before_the_lines_were_kept_is_rebuilt_then_filled_in(narrated):
+    """An older database has no shown lines: its claims read as they always
+    did, and the next narrate that finds the prompt unchanged fills them in
+    without asking the model again."""
+    before = {c.key: c.shown() for c in claims(narrated)}
+    narrated.execute("UPDATE narration_messages SET speaker = NULL, text = NULL, day = NULL")
+    assert {c.key: c.shown() for c in claims(narrated)} == before
+    llm = FakeLLM()
+    narrate(narrated, llm)
+    assert llm.calls == []
+    assert narrated.execute("SELECT count(*) FROM narration_messages WHERE text IS NULL"
+                            ).fetchone()[0] == 0
+    assert {c.key: c.shown() for c in claims(narrated)} == before
+
+
+def test_an_older_table_gains_the_shown_columns(story):
+    """narration_messages made before the columns existed gets them, empty."""
+    story.execute("""CREATE TABLE narration_messages (person_id INTEGER NOT NULL,
+        chat_kind TEXT NOT NULL, number INTEGER NOT NULL, message_id INTEGER NOT NULL,
+        PRIMARY KEY (person_id, chat_kind, number))""")
+    build_selections(story, model_id=FAKE)
+    narrate(story, FakeLLM())
+    columns = {r[1] for r in story.execute("PRAGMA table_info(narration_messages)")}
+    assert {"speaker", "text", "day"} <= columns
+    assert len(claims(story)) == 4
+
+
+def test_claims_are_read_in_a_few_queries_not_per_citation(narrated):
+    statements = []
+    narrated.set_trace_callback(statements.append)
+    found = claims(narrated)
+    narrated.set_trace_callback(None)
+    assert sum(len(c.cited) for c in found) > 4
+    assert len(statements) <= 4
 
 
 def test_the_numbers_cited_are_the_ones_the_sentence_wrote(narrated):
@@ -282,6 +346,28 @@ def test_ground_prints_counts_and_never_what_was_written(story, tmp_path, monkey
     assert "Groundedness (M7):" in capsys.readouterr().out
 
 
+def test_ground_require_model_fails_without_it_and_checks_nothing(story, tmp_path, monkeypatch,
+                                                                  capsys):
+    """The recorded demo asks for this: similarity alone must not pass for a
+    model-backed check, so a missing model stops ground before it checks."""
+    import memgraph.db
+    import memgraph.retrieve.embed as embed
+    from memgraph.__main__ import main
+
+    build_selections(story, model_id=FAKE)
+    narrate(story, FakeLLM(["You and them discussed the secretword plan. [1]"] * 4))
+    story.commit()
+    monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
+    monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")   # no model here
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    assert main(["ground", "--require-model"]) == 1
+    out = capsys.readouterr()
+    assert "sentences checked" not in out.out and "tier 2 not asked" not in out.err
+    assert "brew install ollama" in out.err
+    assert story.execute("SELECT name FROM sqlite_master WHERE name = 'claim_checks'"
+                         ).fetchone() is None
+
+
 def test_ground_before_narrate_names_the_step(story, tmp_path, monkeypatch, capsys):
     import memgraph.db
     from memgraph.__main__ import main
@@ -402,6 +488,10 @@ def test_a_changed_source_is_asked_about_again_and_only_there(narrated):
     ground(narrated, FakeEmbedder(), FakeJudge())
     narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
                      " (SELECT message_id FROM narration_messages WHERE number = 3 LIMIT 1)")
+    unchanged = FakeJudge()             # until it is narrated again, it was shown the old text
+    ground(narrated, FakeEmbedder(), unchanged)
+    assert unchanged.asked == []
+    narrate(narrated, FakeLLM())
     again = FakeJudge()
     ground(narrated, FakeEmbedder(), again)
     assert [u.split("Statement: ")[1].splitlines()[0] for _, u, _ in again.asked] == [SECOND]
@@ -481,6 +571,11 @@ def label(conn, answers, **kw):
 
     added = gold.session(conn, read=read, out=out, **kw)
     return added, out.getvalue()
+
+
+def forget_labels(conn):
+    conn.execute("DELETE FROM gold_labels")
+    conn.execute("DELETE FROM gold_answers")
 
 
 def stored(conn):
@@ -578,7 +673,8 @@ def test_labels_survive_every_rebuild_and_wait_for_their_sentence(narrated):
     label(narrated, ["y", "y", "n", "n"])
     narrate(narrated, type("Newer", (FakeLLM,), {"model_id": "fake-llm@newer"})(
         ["You and them made dinner plans. [1]"] * 8))
-    assert gold.counts(narrated) == {"labelled": 0, "supported": 0, "unsupported": 0, "waiting": 4}
+    assert gold.counts(narrated) == {"labelled": 0, "supported": 0, "unsupported": 0,
+                                   "review": 0, "waiting": 4}
     narrate(narrated, FakeLLM())                    # the same words from the same messages
     assert gold.counts(narrated)["labelled"] == 4
 
@@ -815,7 +911,7 @@ def test_labelling_after_the_run_asks_for_another(many):
     review = lambda: {f.name: f for f in verify_ground.run_checks(many)}[  # noqa: E731
         "the cut is the one your labels give now"]
     assert review().ok
-    many.execute("UPDATE gold_labels SET label = 'supported'")
+    many.execute("UPDATE gold_answers SET label = 'supported'")
     assert not review().ok and review().advisory
 
 
@@ -871,7 +967,8 @@ def test_one_key_in_two_narrations_is_one_label_to_fit(narrated):
     found = claims(narrated)
     twin = found[0].__class__(found[1].person_id, "group", 9, found[0].text, found[0].key,
                               found[0].cited)
-    rows = labelled([found[0], twin], [0.4, 0.4], {}, {found[0].key: "supported"})
+    both = {(c.person_id, c.chat_kind, c.position): "supported" for c in (found[0], twin)}
+    rows = labelled([found[0], twin], [0.4, 0.4], {}, both)
     assert len(rows) == 1
 
 
@@ -1301,9 +1398,13 @@ def test_labelling_and_reviewing_show_the_dates_too(narrated):
     assert first.shown("    ") in out
 
 
-def test_a_message_past_midnight_keeps_its_windows_heading(narrated):
+@pytest.mark.parametrize("older", [False, True])
+def test_a_message_past_midnight_keeps_its_windows_heading(narrated, older):
     """The prompt dates a window by its first message; one sent after midnight in
-    that window is still shown under the earlier day, so the judge must see it there."""
+    that window is still shown under the earlier day, so the judge must see it there
+    — on an older database too, where the heading is rebuilt from the windows."""
+    if older:
+        narrated.execute("UPDATE narration_messages SET speaker = NULL, text = NULL, day = NULL")
     c = claims(narrated)[0]
     last = c.cited[-1]
     before = last.day
@@ -1380,12 +1481,13 @@ def test_the_judge_alone_is_scored_on_every_label():
                (1, "d", 2): "no", (1, "d", 3): "yes", (1, "d", 4): "unparsed",
                (1, "d", 5): "yes"}
     import memgraph.ground.gold as g
-    old = g.labels
-    g.labels = lambda conn: have
+    old = g.matching
+    g.matching = lambda conn, found: {(c.person_id, c.chat_kind, c.position): have[c.key]
+                                      for c in found}
     try:
         r = trial.score(Conn(), found, answers)
     finally:
-        g.labels = old
+        g.matching = old
     # An unparsed answer is neither a catch nor a false alarm: only a plain no is.
     assert r["caught"] == (1, 3) and r["false_alarms"] == (1, 4) and r["unparsed"] == 2
     # Agreement with your no: 1 of 3; with your yes: 2 of 4 (the unparsed one disagrees).
@@ -1425,11 +1527,11 @@ def test_the_results_table_reads_counts_only(narrated):
 def test_trial_balanced_accuracy_is_untested_with_one_kind_of_label(narrated):
     for answers in (["y", "y", "y", "y"], ["n", "n", "n", "n"]):
         gold.ensure(narrated)
-        narrated.execute("DELETE FROM gold_labels")
+        forget_labels(narrated)
         label(narrated, answers)
         line = trial.format_results(trial.run(narrated, ByWording(), ["fair"])).splitlines()[1]
         assert line.split()[1] == "untested" and "%" not in line
-    narrated.execute("DELETE FROM gold_labels")
+    forget_labels(narrated)
     label(narrated, ["y", "n", "y", "n"])
     line = trial.format_results(trial.run(narrated, ByWording(), ["fair"])).splitlines()[1]
     assert line.split()[1] == "50%"
@@ -1464,3 +1566,533 @@ def test_the_answer_cache_key_does_not_depend_on_the_wording(narrated, monkeypat
     before = [judges.evidence_hash(c) for c in claims(narrated)]
     monkeypatch.setattr(judges, "CURRENT", judges.Question("judge-x", "other rules", "{messages} / {statement}"))
     assert [judges.evidence_hash(c) for c in claims(narrated)] == before
+
+
+# --- a label answers for the evidence it was given on -------------------------------------
+
+def _edit_and_narrate_again(conn):
+    """Edit the message behind number 1 and narrate again: the same sentences,
+    citing the same messages, now showing other text."""
+    before = {c.key: c.shown() for c in claims(conn)}
+    conn.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
+                 " (SELECT message_id FROM narration_messages WHERE number = 1 LIMIT 1)")
+    narrate(conn, FakeLLM())
+    after = {c.key: c.shown() for c in claims(conn)}
+    assert after.keys() == before.keys()
+    return {k for k in after if after[k] != before[k]}
+
+
+def test_a_label_on_changed_evidence_comes_up_again(narrated):
+    label(narrated, ["y", "y", "n", "n"])
+    assert gold.counts(narrated)["labelled"] == 4
+    changed = _edit_and_narrate_again(narrated)
+    assert changed
+    n = gold.counts(narrated)
+    assert n["review"] == len(changed) and n["labelled"] == 4 - len(changed)
+    assert set(gold.sort(narrated)["review"]) == changed
+    added, out = label(narrated, ["n"] * len(changed))
+    assert added == len(changed) and "with its messages shown differently" in out
+    n = gold.counts(narrated)
+    assert (n["labelled"], n["review"], n["waiting"]) == (4, 0, 0)
+    assert {k: v for k, v in gold.labels(narrated).items() if k in changed} == {
+        k: "unsupported" for k in changed}
+
+
+def test_undoing_a_label_given_again_puts_the_old_one_back(narrated):
+    label(narrated, ["y", "y", "y", "y"])
+    narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id IN"
+                     " (SELECT message_id FROM narration_messages WHERE number = 1)")
+    narrate(narrated, FakeLLM())
+    again = gold.sort(narrated)["review"]
+    assert len(again) >= 2              # so the first one asked is one to label again
+
+    def tables():
+        return (sorted(map(tuple, narrated.execute("SELECT * FROM gold_labels"))),
+                sorted(map(tuple, narrated.execute("SELECT * FROM gold_answers"))))
+    before = tables()
+    added, out = label(narrated, ["n", "u", "q"])
+    assert "(last label undone)" in out and tables() == before
+    assert gold.sort(narrated)["review"] == again
+
+
+def test_a_label_from_before_fingerprints_is_tied_on_first_sight(narrated):
+    """Labels given before gold_answers existed have no fingerprint: they are
+    taken as given on what their sentence shows when first seen current, and
+    from then on behave like any other."""
+    label(narrated, ["y", "y", "n", "n"])
+    narrated.execute("DELETE FROM gold_answers")
+    assert gold.counts(narrated)["labelled"] == 4          # counted, not yet tied
+    ground(narrated, FakeEmbedder())
+    assert narrated.execute("SELECT count(*) FROM gold_answers").fetchone()[0] == 4
+    changed = _edit_and_narrate_again(narrated)
+    assert gold.counts(narrated)["review"] == len(changed) > 0
+
+
+def test_a_label_on_a_sentence_not_current_waits_and_is_not_asked(narrated):
+    label(narrated, ["y", "y", "n", "n"])
+    narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
+                     " (SELECT message_id FROM narration_messages WHERE number = 1 LIMIT 1)")
+    stale = {c.key for c in claims(narrated) if not c.current}
+    assert stale
+    n = gold.counts(narrated)
+    assert n["waiting"] == len(stale) and n["labelled"] == 4 - len(stale) and n["review"] == 0
+    added, out = label(narrated, [])
+    assert added == 0 and "Every one of the" not in out
+    assert f"{len(stale)} wait until `memgraph narrate` writes them again" in out
+
+
+def test_changing_a_label_in_review_records_its_evidence_and_deleting_drops_it(narrated):
+    label(narrated, ["y", "y", "y", "y"])
+    narrated.execute("DELETE FROM gold_answers")
+    review(narrated, ["n", "d", "q"])
+    on = dict(narrated.execute("SELECT claim_key, evidence_hash FROM gold_answers"))
+    given = dict(narrated.execute("SELECT claim_key, label FROM gold_labels"))
+    assert len(given) == 3 and set(on) == set(given)      # tied on review; the deleted one gone
+    assert sorted(given.values()) == ["supported", "supported", "unsupported"]
+
+
+# --- verdicts are kept only for the sentences they were about ---------------------------
+
+def test_sentences_changed_while_checking_keep_the_last_result(narrated):
+    """narrate run alongside: the sentences change while the judge is asked.
+    Those verdicts are about sentences that are gone, so none are kept."""
+    from memgraph.ground import ClaimsChanged
+
+    ground(narrated, FakeEmbedder(), FakeJudge())
+    before = (sorted(map(tuple, narrated.execute("SELECT * FROM claim_checks"))),
+              narrated.execute("SELECT count(*) FROM ground_runs").fetchone()[0])
+
+    class Alongside(FakeJudge):
+        def generate(self, system, user, **kw):
+            narrated.execute("UPDATE claims SET text = 'You and them said something else.'"
+                             " WHERE position = 0")
+            return super().generate(system, user, **kw)
+
+    narrated.execute("DELETE FROM judgements")             # so the judge is asked again
+    with pytest.raises(ClaimsChanged):
+        ground(narrated, FakeEmbedder(), Alongside())
+    after = (sorted(map(tuple, narrated.execute("SELECT * FROM claim_checks"))),
+             narrated.execute("SELECT count(*) FROM ground_runs").fetchone()[0])
+    assert after == before
+
+
+def test_unchanged_sentences_are_kept_as_checked(narrated):
+    r = ground(narrated, FakeEmbedder(), FakeJudge())
+    assert r["claims"] == len(claims(narrated)) > 0
+
+
+def test_the_command_says_the_sentences_changed(narrated, tmp_path, monkeypatch, capsys):
+    import memgraph.db
+    from memgraph.__main__ import main
+    from memgraph.ground import ClaimsChanged, checks as checks_module
+
+    def changed(*args, **kw):
+        raise ClaimsChanged("the sentences changed while they were being checked")
+    monkeypatch.setattr(checks_module, "ground", changed)
+    monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    narrated.commit()
+    assert main(["ground"]) == 1
+    assert "changed while they were being checked" in capsys.readouterr().err
+
+
+def test_one_check_reads_the_sentences_twice_and_no_citation_alone(narrated):
+    """Once to check them, once to see they did not change before the verdicts
+    are kept: never once per citation, nor again for the report."""
+    statements = []
+    narrated.set_trace_callback(statements.append)
+    ground(narrated, FakeEmbedder(), FakeJudge())
+    narrated.set_trace_callback(None)
+    assert sum("FROM claims" in s and "cited_message_ids" in s for s in statements) == 2
+    assert not any("nm.message_id = " in s for s in statements)
+
+
+def test_an_older_run_that_gives_way_leaves_a_newer_result_whole(narrated):
+    """An older run waits on the judge while the sentences change and a newer
+    run checks them and finishes. The older one must not keep its verdicts —
+    nor prune the newer run's answers from the cache on its way out."""
+    from memgraph.ground import ClaimsChanged
+
+    class Older(FakeJudge):
+        newer_done = False
+
+        def generate(self, system, user, **kw):
+            if not Older.newer_done:
+                Older.newer_done = True
+                narrated.execute("UPDATE claims SET text = 'You and them said something else.'"
+                                 " WHERE position = 0")
+                ground(narrated, FakeEmbedder(), FakeJudge())       # the newer run
+            return super().generate(system, user, **kw)
+
+    with pytest.raises(ClaimsChanged):
+        ground(narrated, FakeEmbedder(), Older())
+    assert failed(narrated) == set()                      # the newer result stands, whole
+
+
+def test_messages_edited_while_checking_keep_the_last_calibration(many):
+    """The cited messages are edited while the judge is asked: what each
+    sentence was shown is unchanged, but none is current now, so every label
+    waits. A calibration fitted on them must not be kept."""
+    from memgraph.ground import ClaimsChanged
+
+    class Edited(FakeJudge):
+        def generate(self, system, user, **kw):
+            many.execute("UPDATE messages SET text = 'edited after the fact' WHERE id IN"
+                         " (SELECT message_id FROM narration_messages)")
+            return super().generate(system, user, **kw)
+
+    runs = many.execute("SELECT count(*) FROM ground_runs").fetchone()[0] \
+        if many.execute("SELECT 1 FROM sqlite_master WHERE name = 'ground_runs'").fetchone() else 0
+    with pytest.raises(ClaimsChanged):
+        ground(many, FakeEmbedder(), Edited())
+    assert gold.counts(many)["labelled"] == 0
+    now = many.execute("SELECT count(*) FROM ground_runs").fetchone()[0] \
+        if many.execute("SELECT 1 FROM sqlite_master WHERE name = 'ground_runs'").fetchone() else 0
+    assert now == runs
+
+
+def test_a_label_whose_fingerprint_cannot_be_written_is_not_kept(narrated):
+    import sqlite3
+
+    gold.ensure(narrated)
+    narrated.execute("CREATE TRIGGER no_evidence BEFORE INSERT ON gold_labels"
+                     " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    with pytest.raises(sqlite3.Error):
+        label(narrated, ["y"])
+    narrated.execute("DROP TRIGGER no_evidence")
+    assert narrated.execute("SELECT count(*) FROM gold_answers").fetchone()[0] == 0
+    assert gold.counts(narrated)["labelled"] == 0
+
+
+def test_a_label_whose_fingerprint_cannot_be_deleted_stays_whole(narrated):
+    import sqlite3
+
+    label(narrated, ["y", "y", "y", "y"])
+    narrated.execute("CREATE TRIGGER keep_evidence BEFORE DELETE ON gold_labels"
+                     " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+    with pytest.raises(sqlite3.Error):
+        review(narrated, ["d"])
+    narrated.execute("DROP TRIGGER keep_evidence")
+    assert narrated.execute("SELECT count(*) FROM gold_labels").fetchone()[0] == 4
+    assert gold.counts(narrated)["labelled"] == 4
+
+
+def test_an_undo_that_cannot_finish_leaves_the_label_it_undid(narrated):
+    import io
+    import sqlite3
+
+    label(narrated, ["y", "y", "y", "y"])
+    narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id IN"
+                     " (SELECT message_id FROM narration_messages WHERE number = 1)")
+    narrate(narrated, FakeLLM())
+    steps = ["n", "u"]
+
+    def read(prompt):
+        step = steps.pop(0)
+        if step == "u":
+            narrated.execute("CREATE TRIGGER no_evidence BEFORE INSERT ON gold_labels"
+                             " BEGIN SELECT RAISE(ABORT, 'disk full'); END")
+        return step
+
+    with pytest.raises(sqlite3.Error):
+        gold.session(narrated, read=read, out=io.StringIO())
+    narrated.execute("DROP TRIGGER no_evidence")
+    given = dict(narrated.execute("SELECT claim_key, label FROM gold_labels"))
+    on = {k for (k,) in narrated.execute("SELECT claim_key FROM gold_answers")}
+    assert set(given) == on                         # never a label without its fingerprint
+    assert "unsupported" in given.values()          # the "n" stands: the undo did not happen
+
+
+def test_a_label_applies_to_the_claim_showing_its_evidence():
+    """Two sentences share a key (the same words, citing the same messages)
+    but show different evidence. The owner labelled one; calibration must
+    read that one's similarity, not the other's."""
+    import sqlite3
+
+    from memgraph.ground.evidence import Cited, Claim
+
+    conn = sqlite3.connect(":memory:")
+    gold.ensure(conn)
+    labelled_one = Claim(1, "group", 0, "S", "k", (Cited(1, "Ada", "dinner", "Sat 3 May 2025"),))
+    other = Claim(2, "group", 0, "S", "k", (Cited(1, "someone else", "dinner", "Sat 3 May 2025"),))
+    conn.execute("INSERT INTO gold_labels VALUES ('k', 'supported', 't')")
+    conn.execute("INSERT INTO gold_answers VALUES ('k', ?, 'supported', 't')",
+                 (judges.evidence_hash(labelled_one),))
+    found = [other, labelled_one]
+    assert gold.matching(conn, found) == {(1, "group", 0): "supported"}
+    rows = checks.labelled(found, [0.1, 0.9], {}, gold.matching(conn, found))
+    assert [(r.key, r.similarity) for r in rows] == [("k", 0.9)]
+
+
+def _as_before_fingerprints(conn):
+    """A database from before this change: no shown lines kept, no fingerprints."""
+    conn.execute("UPDATE narration_messages SET speaker = NULL, text = NULL, day = NULL")
+    conn.execute("DELETE FROM gold_answers")
+
+
+def test_an_old_label_on_since_edited_messages_comes_up_again(narrated):
+    """Labelled, then a cited message edited, all before fingerprints: what
+    the label was given on cannot be shown, so it is asked again rather than
+    tied to the edited text."""
+    label(narrated, ["y", "y", "n", "n"])
+    _as_before_fingerprints(narrated)
+    narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id IN"
+                     " (SELECT message_id FROM narration_messages WHERE number = 1)")
+    ground(narrated, FakeEmbedder())
+    n = gold.counts(narrated)
+    assert n["review"] > 0 and n["labelled"] == 4 - n["review"]
+    tied = {k for (k,) in narrated.execute("SELECT claim_key FROM gold_answers")}
+    assert not tied & set(gold.sort(narrated)["review"])
+
+
+def test_an_old_label_on_unchanged_messages_is_kept(narrated):
+    label(narrated, ["y", "y", "n", "n"])
+    _as_before_fingerprints(narrated)
+    ground(narrated, FakeEmbedder())
+    assert gold.counts(narrated)["labelled"] == 4
+    assert narrated.execute("SELECT count(*) FROM gold_answers").fetchone()[0] == 4
+
+
+def test_an_old_label_older_than_its_narration_comes_up_again(narrated):
+    """Narrated again after the label (a new model, say): the label was given
+    on an earlier narration, which nothing kept, so it cannot be vouched for."""
+    label(narrated, ["y", "y", "n", "n"])
+    _as_before_fingerprints(narrated)
+    narrated.execute("UPDATE gold_labels SET labelled_at = '2000-01-01T00:00:00Z'")
+    assert gold.counts(narrated)["review"] == 4
+
+
+def test_the_command_reads_the_sentences_three_times_and_no_citation_alone(
+        narrated, tmp_path, monkeypatch):
+    """`memgraph ground` on an older database (no shown lines kept): twice to
+    check (before and after asking), once to verify — never per citation."""
+    import memgraph.db
+    from memgraph.__main__ import main
+
+    label(narrated, ["y", "y", "n", "n"])
+    _as_before_fingerprints(narrated)
+    narrated.commit()
+    statements = []
+    real = memgraph.db.open_memory
+
+    def traced(*args, **kw):
+        conn = real(*args, **kw)
+        conn.set_trace_callback(statements.append)
+        return conn
+    monkeypatch.setattr(memgraph.db, "open_memory", traced)
+    monkeypatch.setattr(memgraph.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(llm, "HOST", f"http://127.0.0.1:{closed_port()}")
+    import memgraph.retrieve.embed as embed
+    monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
+    assert main(["ground"]) in (0, 1)
+    loads = sum("FROM claims" in s and "cited_message_ids" in s for s in statements)
+    lookups = sum("wm.message_id = " in s or "nm.message_id = " in s for s in statements)
+    assert (loads, lookups) == (3, 0)
+
+
+# --- one key, two evidences --------------------------------------------------------------
+
+def _twins(conn, differ=True):
+    """A second narration from the same picks, for another person's group chat:
+    the scripted model writes the same sentences citing the same messages, so
+    each shares its key with the first, but a group chat names the speakers
+    differently. Returns (first, second) for one such key. With everyone
+    named (differ=False), both show the same evidence."""
+    if not differ:
+        conn.execute("UPDATE persons SET name = 'Person ' || id")
+    from collections import defaultdict
+
+    (pid,) = conn.execute("SELECT person_id FROM narrations WHERE chat_kind = 'group'"
+                          " LIMIT 1").fetchone()
+    (other,) = conn.execute(
+        "SELECT person_id FROM relationships WHERE chat_kind = 'group' AND person_id NOT IN"
+        " (SELECT person_id FROM selections WHERE chat_kind = 'group') LIMIT 1").fetchone()
+    conn.execute("INSERT INTO selections (person_id, chat_kind, rank, window_id, picked_for,"
+                 " anchors, relevance, max_similarity) SELECT ?, 'group', rank, window_id,"
+                 " picked_for, anchors, relevance, max_similarity FROM selections"
+                 " WHERE person_id = ? AND chat_kind = 'group'", (other, pid))
+    narrate(conn, FakeLLM())
+    by = defaultdict(list)
+    for c in claims(conn):
+        by[c.key].append(c)
+    pairs = [v for v in by.values() if len(v) == 2
+             and (judges.evidence_hash(v[0]) != judges.evidence_hash(v[1])) == differ]
+    assert pairs, "the fixture should give one key two showings, or one shown twice"
+    return tuple(pairs[0])
+
+
+def _give_on(conn, claim, answer):
+    gold.ensure(conn)
+    conn.execute("INSERT OR REPLACE INTO gold_labels VALUES (?, ?, '2999-01-01T00:00:00Z')",
+                 (claim.key, answer))
+    conn.execute("INSERT OR REPLACE INTO gold_answers VALUES (?, ?, ?, '2999-01-01T00:00:00Z')",
+                 (claim.key, judges.evidence_hash(claim), answer))
+
+
+def test_an_old_label_two_evidences_could_answer_for_comes_up_again(narrated):
+    first, second = _twins(narrated)
+    _give_on(narrated, first, "supported")
+    narrated.execute("DELETE FROM gold_answers")           # from before fingerprints
+    assert first.key in gold.sort(narrated)["review"]
+    gold.record(narrated, claims(narrated))
+    assert narrated.execute("SELECT count(*) FROM gold_answers WHERE claim_key = ?",
+                            (first.key,)).fetchone()[0] == 0
+
+
+def test_reviewing_a_label_shows_and_keeps_the_sentence_it_was_given_on(narrated):
+    first, second = _twins(narrated)
+    _give_on(narrated, second, "supported")
+    done, out = review(narrated, ["n"] + ["k"] * 20)
+    assert second.shown("    ") in out and first.shown("    ") not in out
+    assert narrated.execute("SELECT evidence_hash FROM gold_answers WHERE claim_key = ?",
+                            (second.key,)).fetchone()[0] == judges.evidence_hash(second)
+
+
+def test_labels_changed_after_the_fit_keep_the_last_calibration(many, monkeypatch):
+    """Another connection deletes the labels after ground fitted to them and
+    before it keeps the result: that fit is to labels that are gone."""
+    import sqlite3
+
+    from memgraph.ground import ClaimsChanged
+
+    path = many.execute("PRAGMA database_list").fetchone()[2]
+    real = calibrate.fit
+
+    def fit_then_unlabel(rows, *a, **kw):
+        fitted = real(rows, *a, **kw)
+        other = sqlite3.connect(path)
+        other.execute("DELETE FROM gold_labels")
+        other.execute("DELETE FROM gold_answers")
+        other.commit()
+        other.close()
+        return fitted
+    many.commit()
+    monkeypatch.setattr(calibrate, "fit", fit_then_unlabel)
+    before = many.execute("SELECT count(*) FROM sqlite_master WHERE name = 'ground_runs'"
+                          ).fetchone()[0]
+    with pytest.raises(ClaimsChanged):
+        ground(many, FakeEmbedder(), FakeJudge())
+    assert many.execute("SELECT count(*) FROM sqlite_master WHERE name = 'ground_runs'"
+                        ).fetchone()[0] == before
+
+
+def test_a_label_restored_then_removed_around_the_fit_keeps_the_last_calibration(many, monkeypatch):
+    """One label is gone when ground starts, comes back just before the fit
+    reads the labels, and is gone again before the result is kept: the tables
+    look as they did at the start, but the fit used a label that is gone."""
+    import sqlite3
+
+    from memgraph.ground import ClaimsChanged
+
+    path = many.execute("PRAGMA database_list").fetchone()[2]
+    (key, answer, at) = many.execute("SELECT * FROM gold_labels LIMIT 1").fetchone()
+    (hash_,) = many.execute("SELECT evidence_hash FROM gold_answers WHERE claim_key = ?",
+                            (key,)).fetchone()
+
+    def other(*statements):
+        conn = sqlite3.connect(path)
+        for sql, args in statements:
+            conn.execute(sql, args)
+        conn.commit()
+        conn.close()
+
+    def gone():
+        other(("DELETE FROM gold_labels WHERE claim_key = ?", (key,)),
+              ("DELETE FROM gold_answers WHERE claim_key = ?", (key,)))
+
+    def back():
+        other(("INSERT INTO gold_labels VALUES (?, ?, ?)", (key, answer, at)),
+              ("INSERT INTO gold_answers VALUES (?, ?, ?, ?)", (key, hash_, answer, at)))
+    gone()
+    many.commit()
+    real_matching, real_fit, calls = gold.matching, calibrate.fit, []
+
+    def matching(conn, found=None):
+        if not calls:
+            calls.append(1)
+            back()                                       # just before the fit reads them
+        return real_matching(conn, found)
+
+    def fit(rows, *a, **kw):
+        fitted = real_fit(rows, *a, **kw)
+        gone()                                           # and gone before the result is kept
+        return fitted
+    monkeypatch.setattr(gold, "matching", matching)
+    monkeypatch.setattr(calibrate, "fit", fit)
+    with pytest.raises(ClaimsChanged):
+        ground(many, FakeEmbedder(), FakeJudge())
+
+
+def test_both_showings_of_one_sentence_are_asked_and_kept_apart(narrated):
+    """The same words citing the same messages, shown two ways: labelling one
+    does not label the other. --label asks the second rather than saying all
+    is labelled, and each keeps its own answer."""
+    first, second = _twins(narrated)
+    label(narrated, ["y"] * len(gold.pending(narrated)))      # every sentence as it stands
+    narrated.execute("DELETE FROM gold_answers WHERE claim_key = ? AND evidence_hash = ?",
+                     (second.key, judges.evidence_hash(second)))
+    assert [(c.key, judges.evidence_hash(c)) for c in gold.pending(narrated)] == [
+        (second.key, judges.evidence_hash(second))]
+    added, out = label(narrated, ["n"])
+    assert added == 1 and "Every one of the" not in out
+    assert "with its messages shown differently" in out
+    mine = gold.matching(narrated)
+    at = lambda c: (c.person_id, c.chat_kind, c.position)  # noqa: E731
+    assert (mine[at(first)], mine[at(second)]) == ("supported", "unsupported")
+    assert gold.pending(narrated) == []
+    _, out = label(narrated, [])
+    assert "Every one of the" in out
+
+
+def test_both_showings_count_in_calibration_and_trials(narrated):
+    """Each showing is its own answer: calibration and the judge trials keep
+    both (the owner's only "not shown", here), and both fall on the same side
+    of the calibration split, which goes by the words and sources."""
+    first, second = _twins(narrated)
+    label(narrated, ["y"] * len(gold.pending(narrated)))
+    _give_on(narrated, second, "unsupported")
+    found = claims(narrated)
+    rows = checks.labelled(found, [0.5] * len(found), {}, gold.matching(narrated, found))
+    units = {(c.key, judges.evidence_hash(c)) for c in found}
+    assert len(rows) == len(units)
+    assert sorted(r.label for r in rows if r.key == first.key) == ["supported", "unsupported"]
+    sample = trial.sample(narrated)
+    assert {(c.key, judges.evidence_hash(c)) for c in sample} == units
+    assert "unsupported" in {gold.matching(narrated)[(c.person_id, c.chat_kind, c.position)]
+                             for c in sample}
+
+
+def test_one_answer_for_a_sentence_shown_alike_twice_counts_both(narrated):
+    """Two sentences show the same evidence: one answer labels both, and the
+    session says so in its count."""
+    _twins(narrated, differ=False)
+    found = claims(narrated)
+    added, out = label(narrated, ["y"] * len(gold.pending(narrated)))
+    assert added < len(found)                               # fewer answers than sentences
+    assert f"{len(found)} of {len(found)} sentences labelled in all" in out
+
+
+def test_two_runs_filing_the_same_old_label_store_it_once(narrated, monkeypatch):
+    """Two `ground` runs read the same label from before fingerprints; the
+    other files it first. This one must find it filed, not fail on it, and
+    both runs go on to their usual checks (#16)."""
+    from memgraph.db import open_memory
+
+    label(narrated, ["y", "y", "n", "n"])
+    _as_before_fingerprints(narrated)
+    narrated.commit()
+    path = narrated.execute("PRAGMA database_list").fetchone()[2]
+    real, done = gold._vouched, []
+
+    def then_the_other_run(conn, found, old):
+        vouched = real(conn, found, old)
+        if not done:                               # between reading and filing
+            done.append(1)
+            other = open_memory(path)
+            ground(other, FakeEmbedder())          # the other run, start to finish
+            other.close()
+        return vouched
+    monkeypatch.setattr(gold, "_vouched", then_the_other_run)
+    ground(narrated, FakeEmbedder())               # must not fail on the label filed meanwhile
+    assert narrated.execute("SELECT count(*) FROM gold_answers").fetchone()[0] == 4
+    assert gold.counts(narrated)["labelled"] == 4

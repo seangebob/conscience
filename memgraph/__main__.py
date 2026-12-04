@@ -18,6 +18,7 @@ Usage:
   uv run python -m memgraph ground --label         # label sentences yourself: shows message text
   uv run python -m memgraph ground --labelled      # go back over your labels [--only y|n]: shows text
   uv run python -m memgraph ground --examples      # what it caught, and its misses: shows text
+  uv run python -m memgraph ground --require-model # fail, rather than check by similarity alone
   uv run python -m memgraph suggestions            # merge candidates: shows handles
   uv run python -m memgraph people [-n 20]         # who you talk to: shows names
   uv run python -m memgraph spot-check [-n 10]     # prints message text: run it yourself
@@ -33,6 +34,7 @@ from datetime import datetime
 from memgraph import doctor, netguard
 from memgraph.db import SyncedLocationError
 from memgraph.narrate.llm import ModelUnavailable
+from memgraph.ground import ClaimsChanged
 from memgraph.resolve.overrides import OverridesError
 from memgraph.retrieve.model import ModelMissing
 
@@ -125,14 +127,34 @@ def missing_step(error: str) -> str | None:
 
 
 def cmd_ingest() -> int:
-    from memgraph.db import CHAT_DB, MEMORY_DB, SNAPSHOT_DIR, open_memory, open_snapshot
+    from memgraph.db import (CHAT_DB, MEMORY_DB, SNAPSHOT_DIR, file_sha256, open_memory,
+                             open_snapshot)
     from memgraph.ingest.pipeline import format_report, ingest
     from memgraph.sources.imessage import IMessageSource
 
+    # What is recorded is the hash of the bytes read, not the manifest's word
+    # for them: a snapshot edited or replaced after it was taken no longer
+    # matches its manifest, and is refused before anything is read.
     manifest = SNAPSHOT_DIR / "manifest.json"
-    sha = json.loads(manifest.read_text())["chat_db"]["sha256"] if manifest.exists() else None
-    source = IMessageSource(open_snapshot(CHAT_DB))
-    report = ingest(source, open_memory(MEMORY_DB), snapshot_sha256=sha)
+    expected = json.loads(manifest.read_text())["chat_db"]["sha256"] if manifest.exists() else None
+    if not CHAT_DB.exists():
+        open_snapshot(CHAT_DB)                    # says how to take one
+    before = file_sha256(CHAT_DB)                 # hashed before it is opened: see below
+    if expected is not None and before != expected:
+        print(f"memgraph: the snapshot on disk ({before[:12]}) is not the one its manifest"
+              f" describes ({expected[:12]}): it was changed after it was taken. Take a"
+              " fresh one with ./scripts/snapshot.sh, then ingest.", file=sys.stderr)
+        return 1
+    mem = open_memory(MEMORY_DB)
+    report = ingest(IMessageSource(open_snapshot(CHAT_DB)), mem, snapshot_sha256=before)
+    if file_sha256(CHAT_DB) != before:
+        # Replaced or written while being read: nothing vouches for what was read.
+        mem.execute("UPDATE ingest_runs SET snapshot_sha256 = NULL"
+                    " WHERE rowid = (SELECT max(rowid) FROM ingest_runs)")
+        mem.commit()
+        print("memgraph: the snapshot changed while it was being read, so this ingest is not"
+              " recorded as being of any snapshot. Run `memgraph ingest` again.", file=sys.stderr)
+        return 1
     print(format_report(report))
     print(f"\nwrote {MEMORY_DB}")
     coverage = report.get("text_coverage")
@@ -253,6 +275,7 @@ def cmd_retrieve(person: str | None = None) -> int:
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.retrieve import display, embed, select, windows
     from memgraph.retrieve import verify as verify_retrieve
+    from memgraph.retrieve.run import Interrupted, PicksFailed, retrieve
 
     if person:
         # Read what was built; never rebuild, or load the model, to show it.
@@ -264,15 +287,24 @@ def cmd_retrieve(person: str | None = None) -> int:
     # model should cost nothing but the message saying how to fetch it.
     embedder = embed.Embedder()
     mem = open_memory(MEMORY_DB)
-    print(windows.format_report(windows.build_windows(mem)))
+    # The last windows and picks stand until the new ones are complete (run.py).
+    try:
+        built, embedded, picked, findings = retrieve(mem, embedder)
+    except PicksFailed as error:
+        verify_retrieve.report(error.findings)
+        print(f"memgraph: {error}", file=sys.stderr)
+        return 1
+    except (Interrupted, embed.BadVector) as error:
+        print(f"memgraph: {error}", file=sys.stderr)
+        return 1
+    print(windows.format_report(built))
     print()
-    print(embed.format_report(embed.embed_windows(mem, embedder)))
+    print(embed.format_report(embedded))
     print()
-    print(select.format_report(select.build_selections(mem, model_id=embedder.model_id)))
+    print(select.format_report(picked))
     print()
-    ok = verify_retrieve.report(verify_retrieve.run_checks(
-        mem, model_id=embedder.model_id, dim=embedder.dim))
-    return 0 if ok else 1
+    # Checked before the picks were kept (run.py); shown here.
+    return 0 if verify_retrieve.report(findings) else 1
 
 
 def cmd_narrate(person: str | None = None) -> int:
@@ -298,9 +330,14 @@ def cmd_narrate(person: str | None = None) -> int:
 
 
 def cmd_ground(label: bool = False, examples: bool = False, n: int = 5,
-               labelled: bool = False, only: str | None = None) -> int:
+               labelled: bool = False, only: str | None = None,
+               require_model: bool = False) -> int:
     """Check every kept sentence against the messages it cites. Counts only —
-    unless labelling, which shows sentences and messages to their owner."""
+    unless labelling, which shows sentences and messages to their owner.
+
+    Without the model, tier 1 still runs and the rest is reported undecided;
+    with `require_model` (the recorded demo) a missing model is an error
+    instead, before anything is checked."""
     from memgraph.db import MEMORY_DB, open_memory
     from memgraph.ground import checks, gold
     from memgraph.ground import verify as verify_ground
@@ -324,6 +361,8 @@ def cmd_ground(label: bool = False, examples: bool = False, n: int = 5,
     try:
         judge = llm.Ollama()
     except ModelUnavailable as error:
+        if require_model:
+            raise
         # Tier 1 still runs; everything above its cut is reported undecided, not guessed.
         print(f"memgraph: tier 2 not asked — {error}", file=sys.stderr)
         judge = None
@@ -490,6 +529,8 @@ def main(argv=None) -> int:
     gd.add_argument("--examples", action="store_true",
                     help="what the verifier caught, and where it disagrees with you (shows text)")
     gd.add_argument("-n", type=int, default=5)
+    gd.add_argument("--require-model", action="store_true",
+                    help="fail without the pinned model, rather than check by similarity alone")
     vi = sub.add_parser("visual", help="M8: write the graph and timeline page (it shows message text)")
     vi.add_argument("--open", action="store_true", help="open it in your browser, from disk")
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
@@ -526,7 +567,8 @@ def main(argv=None) -> int:
         if args.command == "narrate":
             return cmd_narrate(args.person)
         if args.command == "ground":
-            return cmd_ground(args.label, args.examples, args.n, args.labelled, args.only)
+            return cmd_ground(args.label, args.examples, args.n, args.labelled, args.only,
+                              args.require_model)
         if args.command == "visual":
             return cmd_visual(args.open)
         if args.command == "places":
@@ -538,7 +580,7 @@ def main(argv=None) -> int:
         if args.command == "spot-check":
             return cmd_spot_check(args.n, args.seed)
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
-            OverridesError, ModelMissing, ModelUnavailable) as error:
+            OverridesError, ModelMissing, ModelUnavailable, ClaimsChanged) as error:
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):
             step = missing_step(str(error)) or (

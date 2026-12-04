@@ -46,10 +46,11 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
 
     # Yours first: whatever the verifier can do, these are sentences a person read
     # against their sources and found unsupported — the examples worth quoting.
-    have = gold.labels(conn)
-    yours = [c for c in found if have.get(c.key) == "unsupported"]
+    have = gold.matching(conn, found)
+    mine = lambda c: have.get((c.person_id, c.chat_kind, c.position))  # noqa: E731
+    yours = [c for c in found if mine(c) == "unsupported"]
     print(f"Sentences YOU labelled as not shown by the messages they cite: {len(yours):,} of"
-          f" {sum(c.key in have for c in found):,} labelled", file=out)
+          f" {sum(mine(c) is not None for c in found):,} labelled", file=out)
     for c in yours:
         _show(conn, c, "you said not shown", out)
 
@@ -65,14 +66,14 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
         s, j, t, _ = at(c)
         _show(conn, c, _why(s, j, t), out)
 
-    wrong = [c for c in found if c.key in have and at(c)[3] != have[c.key]]
+    wrong = [c for c in found if mine(c) is not None and at(c)[3] != mine(c)]
     print(f"\n\nWhere the verifier and your labels disagree: {len(wrong):,} of"
-          f" {sum(c.key in have for c in found):,} labelled", file=out)
+          f" {sum(mine(c) is not None for c in found):,} labelled", file=out)
     for c in wrong[:n]:
         s, j, t, v = at(c)
         side = "a label it was scored on" if held_out(c.key) else "a label it was fitted to"
-        mine = "shown" if have[c.key] == "supported" else "not shown"
-        _show(conn, c, f"you said {mine}, it said {v} ({_why(s, j, t)}); {side}", out)
+        said = "shown" if mine(c) == "supported" else "not shown"
+        _show(conn, c, f"you said {said}, it said {v} ({_why(s, j, t)}); {side}", out)
     print("\nQuote " + ("the catches you choose" if passes else
                         "from the sentences you labelled not shown")
           + " in the README, with the misses beside them.", file=out)

@@ -21,7 +21,7 @@ from dataclasses import dataclass
 import numpy as np
 
 # Chosen by calibration sweeps against synthetic series with the real data's
-# statistics; the tables are in the M4.2 notes in milestone.md.
+# statistics; the tables are in the M4.2 notes in docs/milestone.md.
 SIGNAL = "active"        # 'active' | 'log1p' | 'anscombe' — active won by 6 points
 COST = "l2"              # beat the milestone's suggested 'rbf' by 6 points
 PENALTY = 1.2            # x series variance x log(n)

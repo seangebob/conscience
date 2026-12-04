@@ -22,13 +22,15 @@ provisional until the owner's labels calibrate it; the report says so on
 every line that depends on it.
 """
 
+import hashlib
+import json
 import sqlite3
 from collections import Counter
 from datetime import datetime, timezone
 
 import numpy as np
 
-from memgraph.ground import GROUND_OBJECTS
+from memgraph.ground import GROUND_OBJECTS, ClaimsChanged
 from memgraph.ground import gold, judge as judges
 from memgraph.ground.evidence import Claim, claims as load_claims
 
@@ -112,16 +114,27 @@ def verifier_passes(conn: sqlite3.Connection) -> bool | None:
 
 
 def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict):
-    """The current sentences the owner labelled, once per key, with what the verifier read."""
+    """The current sentences the owner labelled, once per showing (the words and
+    sources, with their messages shown one way: each its own answer), with what
+    the verifier read of it. `have` is gold.matching(). The split goes by the
+    words and sources alone, so every showing of a sentence falls on one side."""
     from memgraph.ground.calibrate import Labelled
 
     rows = {}
     for claim, score in zip(found, scores):
-        if claim.key in have and claim.key not in rows:
-            rows[claim.key] = Labelled(claim.key, round(score, 6),
-                                       answers.get((claim.person_id, claim.chat_kind,
-                                                    claim.position)), have[claim.key])
+        at = (claim.person_id, claim.chat_kind, claim.position)
+        unit = (claim.key, judges.evidence_hash(claim))
+        if at in have and unit not in rows:
+            rows[unit] = Labelled(claim.key, round(score, 6), answers.get(at), have[at])
     return list(rows.values())
+
+
+def generation(found: list[Claim]) -> str:
+    """Which sentences, each with what it was shown and whether it is still
+    current: what a run's verdicts, and the labels it fits to, are about."""
+    return hashlib.sha256(json.dumps(
+        [[c.person_id, c.chat_kind, c.position, c.key, c.shown(), c.current] for c in found],
+        ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
 def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
@@ -132,16 +145,34 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
     from memgraph.ground import calibrate
 
     found = load_claims(conn)
+    conn.isolation_level = None
+    gold.record(conn, found)            # labels from before fingerprints: tied to what is shown now
     scores = similarities(found, embedder)
-    asked = judges.judge_all(conn, found, judge, progress=progress) if judge else None
+    # Not pruned yet: only once these sentences are known to be the current ones.
+    asked = judges.judge_all(conn, found, judge, progress=progress, prune=False) \
+        if judge else None
     answers = asked["answers"] if asked else {}
-    rows_labelled = labelled(found, scores, answers, gold.labels(conn))
+    labels_used = gold.matching(conn, found)     # exactly what the fit below is to
+    rows_labelled = labelled(found, scores, answers, labels_used)
     fitted = calibrate.fit(rows_labelled) if len(rows_labelled) >= gold.MINIMUM else None
     if fitted:
         low = fitted.low
     conn.isolation_level = None
     conn.execute("BEGIN IMMEDIATE")
     try:
+        # Asking the judge takes minutes: should the sentences have changed in
+        # the meantime (narrate run alongside), these verdicts are about
+        # sentences that are gone. The last run's result stands instead.
+        if generation(load_claims(conn)) != generation(found):
+            raise ClaimsChanged("the sentences changed while they were being checked (was"
+                                " `memgraph narrate` running?). The last check is kept:"
+                                " run `memgraph ground` again.")
+        if gold.matching(conn, found) != labels_used:
+            raise ClaimsChanged("your labels changed while the sentences were being checked"
+                                " (labelling in another terminal?). The last check is kept:"
+                                " run `memgraph ground` again.")
+        if asked:
+            asked["pruned"] = judges.prune_gone(conn, found)
         for kind, name in GROUND_OBJECTS:
             conn.execute(f"DROP {kind.upper()} IF EXISTS {name}")
         for stmt in SCHEMA:
@@ -172,13 +203,13 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
     except BaseException:
         conn.execute("ROLLBACK")
         raise
-    r = report(conn)
+    r = report(conn, found)             # the sentences just checked: not read a third time
     if asked:
         r.update(asked=asked["asked"], reused=asked["reused"])
     return r
 
 
-def report(conn: sqlite3.Connection) -> dict:
+def report(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
     run = conn.execute("SELECT embedder, judge_model, low, calibrated, fitted_on,"
                        " tested_on, agreement, agreement_low, agreement_high, judge_alone,"
                        " similarity_alone, balanced, caught, not_shown, false_alarms, shown,"
@@ -202,7 +233,7 @@ def report(conn: sqlite3.Connection) -> dict:
         "tier2_supported": by[(2, "supported")],
         "tier2_unsupported": by[(2, "unsupported")],
         "undecided": by[(2, "undecided")],
-        "gold": gold.counts(conn),
+        "gold": gold.counts(conn, found),
     }
 
 
@@ -250,6 +281,9 @@ def format_report(r: dict) -> str:
                  f" messages, {g['unsupported']:,} not)"
                  + (f"; {gold.MINIMUM} needed to calibrate: `memgraph ground --label`"
                     if g["labelled"] < gold.MINIMUM else ""))
+    if g.get("review"):
+        lines.append(f"  to label again           {g['review']:>6,}   (their messages read"
+                     " differently now: `memgraph ground --label` asks them again)")
     if g["labelled"]:
         from memgraph.ground.calibrate import wilson   # here, not above: it imports this module
 

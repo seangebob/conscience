@@ -16,9 +16,12 @@ relationship was lost, this writes a gap rather than an edge, so the absence is
 a stated fact instead of a silence that reads like indifference.
 """
 
+import heapq
 import json
 import sqlite3
+from bisect import bisect_left
 from collections import Counter, defaultdict
+from itertools import chain
 
 from memgraph.graph import drop_graph
 from memgraph.graph.schema import EVIDENCE_SAMPLE, SCHEMA
@@ -79,9 +82,13 @@ def _messaged_edges(conn: sqlite3.Connection, nodes: dict[int, int],
     return len(sent)
 
 
-def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
-                      self_node: int | None) -> int:
-    """Two people who both posted in one group chat, weighted by that chat."""
+def group_posts(conn: sqlite3.Connection, nodes: dict[int, int],
+                self_node: int | None) -> dict[int, dict[int, list[tuple[int, int]]]]:
+    """{chat_id: {node: [(message_id, ts), …]}}: who posted in each group chat.
+
+    Co-presence is built from this, and the timeline lights its edges from it,
+    so the two cannot disagree about which posts support a pair.
+    """
     posts: dict[int, dict[int, list[tuple[int, int]]]] = defaultdict(lambda: defaultdict(list))
     for chat_id, person_id, message_id, ts in conn.execute(
         "SELECT m.chat_id, pm.person_id, pm.message_id, pm.ts_unix"
@@ -100,34 +107,112 @@ def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
             " ORDER BY ts_unix, id"
         ):
             posts[chat_id][self_node].append((message_id, ts))
+    return posts
 
-    pairs: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
-    witnesses: dict[tuple[int, int], list[int]] = {}
-    for by_node in posts.values():
+
+def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
+                      self_node: int | None) -> int:
+    """Two people who both posted in one group chat, weighted by that chat.
+
+    A pair's messages are every post either of them made in a room they both
+    posted in. They are not copied out per pair and kept — in a busy room every
+    pair would hold its own copy of the room, all at once — so a pair records
+    only which rooms it shares. Its weight, span and sampled evidence are read
+    from one ordering of every group post, built once (see `_PostOrder`), as
+    its edge is written.
+    """
+    posts = group_posts(conn, nodes, self_node)
+    shared: dict[tuple[int, int], list[int]] = defaultdict(list)
+    for chat, by_node in posts.items():
         present = sorted(by_node)
         for i, a in enumerate(present):
             for b in present[i + 1:]:
-                pairs[(a, b)].extend(by_node[a] + by_node[b])
-                witnesses.setdefault((a, b), [by_node[a][0][0], by_node[b][0][0]])
-    for (source, target), rows in pairs.items():
-        _write_edge(conn, source, target, "co_present", sorted(rows, key=lambda r: (r[1], r[0])),
-                    witnesses=witnesses[(source, target)])
-    return len(pairs)
+                shared[(a, b)].append(chat)
+    order = _PostOrder(posts)
+    for (source, target), chats in shared.items():
+        lists = [(chat, node) for chat in chats for node in (source, target)]
+        # A post by each, from one room: the old witnesses, the first one listed.
+        witnesses = [order.first[(chats[0], source)], order.first[(chats[0], target)]]
+        weight, first_ts, last_ts, evidence = order.pair(lists, witnesses)
+        _insert_edge(conn, source, target, "co_present", weight, first_ts, last_ts, evidence)
+    return len(shared)
+
+
+class _PostOrder:
+    """Every group post, once each as listed, in (ts, id) order.
+
+    A pair's messages, in the order its evidence keeps, are this order
+    restricted to its few (room, person) lists. Each list holds its posts'
+    positions here, ascending, so a pair is put in order by sorting a few
+    lists of ints — never by copying, or keeping, the posts themselves.
+    """
+
+    def __init__(self, posts: dict[int, dict[int, list[tuple[int, int]]]]):
+        keys = [(chat, node) for chat, by_node in posts.items() for node in by_node]
+        streams = [self._stream(posts[chat][node], k) for k, (chat, node) in enumerate(keys)]
+        self.ids: list[int] = []
+        self.stamps: list[int] = []
+        at: list[list[int]] = [[] for _ in keys]
+        self.first: dict[tuple[int, int], int] = {}
+        for r, (ts, message_id, k, j) in enumerate(heapq.merge(*streams)):
+            self.ids.append(message_id)
+            self.stamps.append(ts)
+            at[k].append(r)
+            if j == 0:
+                self.first[keys[k]] = r
+        self.at = dict(zip(keys, at))
+
+    @staticmethod
+    def _stream(rows: list[tuple[int, int]], k: int):
+        """List `k`'s posts as (ts, id, k, index as listed), in order. group_posts
+        lists them in order already; nothing here relies on it."""
+        listed = sorted(range(len(rows)), key=lambda j: (rows[j][1], rows[j][0]))
+        return ((rows[j][1], rows[j][0], k, j) for j in listed)
+
+    def pair(self, lists: list[tuple[int, int]], witnesses: list[int]):
+        """(weight, first_ts, last_ts, evidence) for the posts in `lists`, with
+        `witnesses` (positions here) always among the evidence."""
+        # This pair's posts as positions here, in order: ints, only this pair's,
+        # let go before the next pair's are made.
+        merged = sorted(chain.from_iterable(self.at[key] for key in lists))
+        ids, n = self.ids, len(merged)
+        cited = range(n)
+        if n > EVIDENCE_SAMPLE:
+            spots = set(sample(range(n), EVIDENCE_SAMPLE - len(witnesses)))
+            spots.update(bisect_left(merged, r) for r in witnesses)
+            # A message listed twice (a person reached through two handle keys)
+            # sits in adjacent positions; cited once, it is cited every time.
+            cited = set()
+            for i in spots:
+                message_id = ids[merged[i]]
+                a = b = i
+                while a > 0 and ids[merged[a - 1]] == message_id:
+                    a -= 1
+                while b + 1 < n and ids[merged[b + 1]] == message_id:
+                    b += 1
+                cited.update(range(a, b + 1))
+            cited = sorted(cited)
+        return (n, self.stamps[merged[0]], self.stamps[merged[-1]],
+                [ids[merged[i]] for i in cited])
+
+
+def _insert_edge(conn: sqlite3.Connection, source: int, target: int, type_: str, weight: int,
+                 first_ts: int, last_ts: int, evidence: list[int]) -> None:
+    conn.execute(
+        "INSERT INTO edges (source_id, target_id, type, weight, first_ts, last_ts,"
+        " evidence, evidence_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (source, target, type_, weight, first_ts, last_ts, json.dumps(evidence), weight))
 
 
 def _write_edge(conn: sqlite3.Connection, source: int, target: int, type_: str,
-                rows: list[tuple[int, int]], *, witnesses: list[int] = ()) -> None:
+                rows: list[tuple[int, int]]) -> None:
     ids = [message_id for message_id, _ in rows]
     stamps = [ts for _, ts in rows]
     evidence = ids
     if len(ids) > EVIDENCE_SAMPLE:
-        kept = set(witnesses) | set(sample(ids, EVIDENCE_SAMPLE - len(witnesses)))
+        kept = set(sample(ids))
         evidence = [mid for mid in ids if mid in kept]
-    conn.execute(
-        "INSERT INTO edges (source_id, target_id, type, weight, first_ts, last_ts,"
-        " evidence, evidence_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-        (source, target, type_, len(ids), min(stamps), max(stamps),
-         json.dumps(evidence), len(ids)))
+    _insert_edge(conn, source, target, type_, len(ids), min(stamps), max(stamps), evidence)
 
 
 def _authors(conn: sqlite3.Connection, self_person: int | None) -> dict[int, int]:
@@ -150,19 +235,17 @@ def _authors(conn: sqlite3.Connection, self_person: int | None) -> dict[int, int
     return authors
 
 
-def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
-                              self_person: int | None) -> tuple[int, int]:
-    """Places people named, and an edge from each person who named one.
+def mentions_by_author(conn: sqlite3.Connection, nodes: dict[int, int],
+                       self_person: int | None) -> dict[tuple[str, int], list[tuple[int, int]]]:
+    """{(place, person node): [(message_id, ts), …]}: each kept place, by who named it.
 
-    A place nobody in the graph can be shown to have mentioned gets no node:
-    an unreachable node is a claim with no evidence behind it, which is the one
-    thing this schema refuses.
+    `mentions` edges are built from this, and the timeline lights them from it.
     """
+    by_pair: dict[tuple[str, int], list[tuple[int, int]]] = defaultdict(list)
     if not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE name = 'place_mentions'").fetchone():
-        return 0, 0
+        return by_pair
     authors = _authors(conn, self_person)
-    by_pair: dict[tuple[str, int], list[tuple[int, int]]] = defaultdict(list)
     for name, message_id, ts in conn.execute(
         "SELECT pm.name, pm.message_id, m.ts_unix FROM place_mentions pm"
         " JOIN place_candidates pc ON pc.name = pm.name AND pc.kept = 1"
@@ -171,7 +254,18 @@ def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
         person = authors.get(message_id)
         if person in nodes:
             by_pair[(name, nodes[person])].append((message_id, ts))
+    return by_pair
 
+
+def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
+                              self_person: int | None) -> tuple[int, int]:
+    """Places people named, and an edge from each person who named one.
+
+    A place nobody in the graph can be shown to have mentioned gets no node:
+    an unreachable node is a claim with no evidence behind it, which is the one
+    thing this schema refuses.
+    """
+    by_pair = mentions_by_author(conn, nodes, self_person)
     place_nodes: dict[str, int] = {}
     for (name, person_node), rows in by_pair.items():
         if name not in place_nodes:

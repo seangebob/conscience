@@ -107,10 +107,14 @@ def test_without_narrations_the_page_still_builds(demo_db):
 
 
 def test_every_citation_opens_the_message_it_cites(narrated_story):
+    from memgraph.narrate.generate import narrate
+    from tests.test_narrate import FakeLLM
+
     conn = narrated_story
     # Real messages have capitals and punctuation; the panel must show them as written.
     conn.execute("UPDATE messages SET text = upper(substr(text, 1, 1)) || substr(text, 2) || ' — OK!'"
                  " WHERE text IS NOT NULL")
+    narrate(conn, FakeLLM())        # a citation shows what the narrator was shown
     data = export.build(conn)
     by_person = {n["id"]: n for n in data["nodes"]}
     nodes = {pid: by_person[nid] for nid, pid in conn.execute(
@@ -192,8 +196,10 @@ def test_the_command_prints_counts_and_a_path_never_text(demo_db, monkeypatch, c
     assert cli.main(["visual"]) == 0
     out = capsys.readouterr().out
     assert "wrote" in out and str(demo_db / "visual" / "index.html") in out
+    # The path is pytest's and can hold any digits (pytest-555/): look everywhere else.
+    rest = out.replace(str(demo_db), "")
     for name in ("Maya", "Theo", "Sam", "Priya", "Jonah", "montreal", "555"):
-        assert name not in out
+        assert name not in rest
     assert opened == []
     assert cli.main(["visual", "--open"]) == 0
     assert opened == [["open", str(demo_db / "visual" / "index.html")]]

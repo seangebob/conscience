@@ -68,6 +68,7 @@ memgraph/
 │   ├── embed.py             ONNX on the CPU, cached by text
 │   ├── index.py             every vector in one matrix
 │   ├── select.py            8 picks per relationship
+│   ├── run.py               all three, the last picks kept until new ones are complete
 │   ├── display.py           owner-run view (messages)
 │   └── verify.py
 │
@@ -108,12 +109,14 @@ scripts/
 ├── netlog.py            the operating system's log of a run's connections: must show none outside
 ├── offline_demo.sh      the wifi-off run, ready to screen-record: offline check, demo, page
 ├── judge_trial.py       compare ways of asking the judge against your labels
+├── bench_scaling.py     retrieval and graph runtime, old beside new, on synthetic histories
 ├── review_run.py        every prompt, sentence and judge question, in one file (text)
 ├── messages.py          read one person's messages, filtered (text)
 └── unread.sh            unread messages, without marking them read (text)
 
 tests/                   one file per module or stage; tests/fixtures/ holds the test-only helpers
-structure + roadmap/     roadmap.md (the plan), milestone.md (status and measurements), these docs
+docs/                    roadmap.md (the plan), milestone.md (status and measurements),
+                         scaling.md (finding 27's benchmark), these docs
 ```
 
 Scripts marked "(text)", the page `memgraph visual` writes, and the CLI's `--person`, `--label`, `--labelled`, `--examples`, `spot-check`, `places`, `people` and `suggestions`, print message text, names or places: run them in your own terminal. Everything else prints counts.

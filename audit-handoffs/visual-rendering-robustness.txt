@@ -1,0 +1,18 @@
+Handle empty and narrow visual views without expensive redraws
+Audit findings 22–24
+
+The zero-week export omits fields that the page reads unconditionally. Fixed layout margins can make its usable width negative and produce NaN coordinates at 180 px. Resizing rebuilds the complete SVG and reruns the quadratic simulation. The earlier Node fixture measured about 350 ms at 300 nodes and 1.4 s at 600 before DOM work.
+
+Acceptance criteria
+
+- Show a useful empty state with no invalid date or timeline label.
+- At 180 px, small connected fixtures should produce finite in-bounds coordinates.
+- Coalesce resize work or retain a usable layout while resizing. Compare representative 150-, 300-, and 600-node fixtures and retain keyboard and citation behavior.
+
+Reproduction steps
+
+1. Call visual.export.build on an empty messages table, then compare its keys with weekDate() and fade() in memgraph/visual/page/app.js.
+2. Extract the pure layout() function from app.js and pass one self node and one person node joined by one edge, width 180, height 600. Inspect the returned coordinates.
+3. Use the same function with one center node joined to every other node. Time 150, 300, and 600 nodes. Compare the work performed on a resize before and after the change without making the benchmark a timing-sensitive test.
+
+Keep the static page local and test changes with synthetic exports.

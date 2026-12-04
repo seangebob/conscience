@@ -19,7 +19,7 @@ import numpy as np
 from memgraph.graph.verify import report  # noqa: F401  (one printer for M3–M5)
 from memgraph.resolve.verify import Finding, _q
 from memgraph.retrieve import model
-from memgraph.retrieve.embed import from_blob
+from memgraph.retrieve.embed import from_blob, usable  # noqa: F401  (from_blob: other checks)
 from memgraph.retrieve.select import BUSIEST_WEEKS, EARLIEST, LATEST
 from memgraph.retrieve.windows import SESSION_GAP, text_hash, window_text
 from memgraph.signal.frequency import WEEK
@@ -102,40 +102,48 @@ def check_every_window_has_a_vector(conn, model_id: str, dim: int) -> Finding:
     missing = conn.execute(
         "SELECT count(*) FROM windows w WHERE NOT EXISTS (SELECT 1 FROM embedding_cache c"
         " WHERE c.model = ? AND c.text_hash = w.text_hash)", (model_id,)).fetchone()[0]
-    bad = 0
-    for (blob,) in conn.execute(
-            "SELECT c.vector FROM embedding_cache c WHERE c.model = ?"
-            " AND c.text_hash IN (SELECT text_hash FROM windows)", (model_id,)):
-        v = from_blob(blob)
-        bad += v.shape != (dim,) or abs(float(np.linalg.norm(v)) - 1.0) > 1e-3
+    bad = sum(not usable(blob, dim) for (blob,) in conn.execute(
+        "SELECT c.vector FROM embedding_cache c WHERE c.model = ?"
+        " AND c.text_hash IN (SELECT text_hash FROM windows)", (model_id,)))
     ok = not missing and not bad
     return Finding("every window has a vector from the pinned model", ok,
                    f"{model_id}, all unit length" if ok else
-                   f"{missing:,} missing, {bad:,} of the wrong shape or length",
+                   f"{missing:,} missing, {bad:,} of the wrong size, not finite, or not"
+                   " unit length",
                    "Re-run `memgraph retrieve`, which embeds what is missing")
 
 
 # --- the selections --------------------------------------------------------------
 
 def _candidates(conn) -> dict[tuple[int, str], list[tuple]]:
-    """Each eligible relationship's windows, oldest first: (id, first_ts, last_ts)."""
+    """Each eligible relationship's windows, oldest first: (id, first_ts, last_ts).
+
+    Read from the messages in one pass — who wrote into each group window,
+    gathered once rather than asked of every window for every relationship —
+    and built here rather than taken from the selector, so a selector bug
+    cannot vouch for itself. run_checks builds it once for all three checks.
+    """
     out: dict[tuple[int, str], list[tuple]] = defaultdict(list)
     for pid, kind, wid, first_ts, last_ts in conn.execute("""
         SELECT r.person_id, r.chat_kind, w.id, w.first_ts, w.last_ts
         FROM relationships r JOIN windows w
-          ON w.chat_kind = r.chat_kind AND (
-             (r.chat_kind = 'direct' AND w.person_id = r.person_id) OR
-             (r.chat_kind = 'group' AND EXISTS (
-                SELECT 1 FROM window_messages wm JOIN person_messages pm
-                  ON pm.message_id = wm.message_id AND pm.chat_kind = 'group'
-                WHERE wm.window_id = w.id AND pm.person_id = r.person_id)))
-        WHERE r.eligible = 1 ORDER BY r.person_id, r.chat_kind, w.first_ts, w.id"""):
+          ON w.chat_kind = 'direct' AND w.person_id = r.person_id
+        WHERE r.eligible = 1 AND r.chat_kind = 'direct'
+        UNION ALL
+        SELECT r.person_id, r.chat_kind, w.id, w.first_ts, w.last_ts
+        FROM (SELECT DISTINCT wm.window_id, pm.person_id
+              FROM window_messages wm JOIN person_messages pm
+                ON pm.message_id = wm.message_id AND pm.chat_kind = 'group') wrote
+        JOIN relationships r
+          ON r.person_id = wrote.person_id AND r.chat_kind = 'group' AND r.eligible = 1
+        JOIN windows w ON w.id = wrote.window_id AND w.chat_kind = 'group'
+        ORDER BY 1, 2, 4, 3"""):
         out[(pid, kind)].append((wid, first_ts, last_ts))
     return out
 
 
-def check_every_relationship_has_a_selection(conn) -> Finding:
-    cands = _candidates(conn)
+def check_every_relationship_has_a_selection(conn, cands=None) -> Finding:
+    cands = _candidates(conn) if cands is None else cands
     selected = {(p, k) for p, k in conn.execute(
         "SELECT DISTINCT person_id, chat_kind FROM selections")}
     unselected = sum(1 for key, ws in cands.items() if ws and key not in selected)
@@ -148,8 +156,8 @@ def check_every_relationship_has_a_selection(conn) -> Finding:
                    "Re-run `memgraph retrieve`")
 
 
-def check_selected_windows_belong(conn) -> Finding:
-    cands = _candidates(conn)
+def check_selected_windows_belong(conn, cands=None) -> Finding:
+    cands = _candidates(conn) if cands is None else cands
     owned = {key: {w for w, _, _ in ws} for key, ws in cands.items()}
     foreign = sum(wid not in owned.get((p, k), set()) for p, k, wid in conn.execute(
         "SELECT person_id, chat_kind, window_id FROM selections"))
@@ -173,11 +181,11 @@ def _busiest(weeks: list[tuple[int, int]]) -> tuple[int, int] | None:
     return weeks[start][0], weeks[start][0] + span * WEEK
 
 
-def check_every_label_is_true(conn) -> Finding:
+def check_every_label_is_true(conn, cands=None) -> Finding:
     """Each moment a window is said to stand for, checked against the source:
     the earliest are the earliest, a window before a change starts before it,
     a place window holds a place, and so on."""
-    cands = _candidates(conn)
+    cands = _candidates(conn) if cands is None else cands
     places = {m for (m,) in conn.execute(
         "SELECT pm.message_id FROM place_mentions pm JOIN place_candidates pc"
         " ON pc.name = pm.name WHERE pc.kept = 1")}
@@ -259,4 +267,6 @@ def run_checks(conn: sqlite3.Connection, *, model_id: str = model.MODEL_ID,
         findings.append(Finding("windows selected", False, "not selected yet",
                                 "Run `uv run python -m memgraph retrieve`", advisory=True))
         return findings
-    return findings + [check(conn) for check in SELECTION_INVARIANTS + REVIEWS]
+    cands = _candidates(conn)                     # once, for every selection check
+    return (findings + [check(conn, cands) for check in SELECTION_INVARIANTS]
+            + [check(conn) for check in REVIEWS])
