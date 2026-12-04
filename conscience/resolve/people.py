@@ -279,6 +279,20 @@ def _groups_to_confirm(contact_ids_by_key: dict[str, set[int]], names, kinds, so
                   if sizes[root] > 1 and not keys & self_keys)
 
 
+def _still_to_confirm(conn: sqlite3.Connection, groups: list[tuple[int, set[str]]]):
+    """Drop the groups the owner has already confirmed: one named person holds every key."""
+    if not _has_table(conn, "person_handles"):
+        return groups
+    left = []
+    for root, keys in groups:
+        holders = conn.execute(
+            f"SELECT DISTINCT p.id, p.name FROM person_handles ph JOIN persons p ON p.id = ph.person_id"
+            f" WHERE ph.key IN ({','.join('?' * len(keys))})", sorted(keys)).fetchall()
+        if not (len(holders) == 1 and holders[0][1] is not None):
+            left.append((root, keys))
+    return left
+
+
 def cards_to_confirm(conn: sqlite3.Connection) -> list[tuple[str, list[str]]]:
     """Each group of cards that looks like one person: (name, every handle key).
 
@@ -300,8 +314,8 @@ def cards_to_confirm(conn: sqlite3.Connection) -> list[tuple[str, list[str]]]:
     self_keys = {key for (key,) in conn.execute(
         "SELECT DISTINCT k.key FROM handle_keys k JOIN handles h ON h.id = k.handle_id"
         " WHERE h.is_self")}
-    return [(names[root], sorted(keys))
-            for root, keys in _groups_to_confirm(by_key, names, kinds, sources, self_keys)]
+    groups = _groups_to_confirm(by_key, names, kinds, sources, self_keys)
+    return [(names[root], sorted(keys)) for root, keys in _still_to_confirm(conn, groups)]
 
 
 def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *,
@@ -335,8 +349,8 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
                 s for s in (row["sources"] or "").split(",") if s)
             key_kinds.setdefault(row["key"], row["kind"])
     # Counted for the report, never applied: confirming one is the owner's call.
-    cards_to_confirm = len(_groups_to_confirm(contact_ids_by_key, contact_names, contact_kinds,
-                                              contact_sources, self_keys))
+    candidate_groups = _groups_to_confirm(contact_ids_by_key, contact_names, contact_kinds,
+                                          contact_sources, self_keys)
     shared_contact_keys = {
         key: contact_ids for key, contact_ids in contact_ids_by_key.items()
         if len(contact_ids) > 1
@@ -411,7 +425,7 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
         conn.execute(RECIPROCITY)
         report = _report(conn, counts)
         report["shared_contact_keys"] = len(shared_contact_keys)
-        report["contact_cards_to_confirm"] = cards_to_confirm
+        report["contact_cards_to_confirm"] = len(_still_to_confirm(conn, candidate_groups))
         report["overrides_applied"] = applied
         if manage_transaction:
             conn.execute("COMMIT")
@@ -465,7 +479,7 @@ def format_report(report: dict) -> str:
         f"unclassified               {report['unknown']:>6,}\n"
         f"people with >1 handle      {report['multi_handle_people']:>6,}\n"
         f"shared Contact keys        {report.get('shared_contact_keys', 0):>6,}"
-        "   (on more than one card, so left anonymous; name them in overrides.toml)\n"
+        "   (on more than one card: anonymous unless named in overrides.toml)\n"
         f"  ...one person, to confirm {report.get('contact_cards_to_confirm', 0):>5,}"
         "   (same name on cards in different accounts; `conscience suggestions` lists them)\n"
         f"your own handles           {report['self_handles']:>6,}\n"
