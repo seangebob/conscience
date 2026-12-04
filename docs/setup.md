@@ -38,7 +38,7 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    ```
    Confirm a merge (or name someone, or mark a handle as a service) in `~/Library/Application Support/conscience/overrides.toml`, then re-run `resolve`. Nothing is ever merged on a guess.
 
-   If someone is saved in more than one Contacts account (iCloud and Google, say), their cards share a number but not an ID, so `resolve` leaves that number unnamed. When the cards carry the same name, `suggestions` lists them with a `[[merge]]` block to paste, because two people with one name can also share a family number.
+   If someone is saved in more than one Contacts account (iCloud and Google, say), their cards share a number but not an ID, so `resolve` leaves that number unnamed. When the cards carry the same name, `suggestions` lists them with the `[[merge]]` and `[name]` entries to add, because two people with one name can also share a family number.
 
    Check the result at any time:
    ```sh

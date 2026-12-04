@@ -9,7 +9,6 @@ suggestions` lists them, and the owner confirms one with [[merge]].
 """
 
 import io
-import json
 import tomllib
 from contextlib import redirect_stdout
 
@@ -66,32 +65,72 @@ def test_two_people_with_one_name_in_two_accounts_stay_apart(mem, tmp_path):
     assert len(ids) == 3
 
 
-def test_the_pasted_merge_names_the_person(mem, tmp_path):
-    ada_in_two_accounts(mem, tmp_path)
-    [(name, keys)] = cards_to_confirm(mem)
-    pasted = ("[[merge]]\nkeys = [" + ", ".join(json.dumps(k) for k in keys) + "]\n"
-              "note = " + json.dumps(f"{name}: one person in several Contacts accounts") + "\n")
-    report = build_people(mem, parse(tomllib.loads(pasted)))
-    assert person_of(mem, ADA_TEL) == person_of(mem, ADA_MAIL)
-    assert named(mem, ADA_TEL)[0] == "Ada Lovelace"
-    assert (report["people"], report["named"]) == (1, 1)
-
-
-def test_the_suggestions_command_prints_a_block_that_parses(mem, tmp_path, monkeypatch):
+def printed_suggestions(mem, monkeypatch) -> str:
     import conscience.db
     from conscience import __main__ as cli
-
     from conscience.resolve.suggest import suggest_merges
 
-    ada_in_two_accounts(mem, tmp_path, name='Ada "the Countess"')
     suggest_merges(mem)                                    # as `resolve` does
     monkeypatch.setattr(conscience.db, "open_memory", lambda _path: mem)
     out = io.StringIO()
     with redirect_stdout(out):
         assert cli.cmd_suggestions(False) == 0
-    block = out.getvalue().split("paste:\n", 1)[1].split("\n\n", 1)[0]
-    parsed = parse(tomllib.loads("\n".join(line.strip() for line in block.splitlines())))
-    assert parsed.merges == [sorted([ADA_TEL, ADA_MAIL])]
+    return out.getvalue()
+
+
+def as_the_owner_would_paste(printed: str) -> str:
+    """Every [[merge]] block, then every name line under one [name] table."""
+    merges, names = [], []
+    for part in printed.split(" If the same, add\n")[1:]:
+        part = part.split("\n\n", 1)[0]
+        block, _, name = part.rpartition("under [name]:\n")
+        names.append(name.strip().splitlines()[0])
+        if "[[merge]]" in block:
+            merges.append("\n".join(line.strip() for line in block.splitlines()
+                                    if line.strip() and line.strip() != "and"))
+    return "\n\n".join(merges) + "\n\n[name]\n" + "\n".join(names) + "\n"
+
+
+def apply_suggestions(mem, monkeypatch):
+    toml = as_the_owner_would_paste(printed_suggestions(mem, monkeypatch))
+    return build_people(mem, parse(tomllib.loads(toml)))
+
+
+def test_the_suggestion_once_pasted_names_the_person(mem, tmp_path, monkeypatch):
+    ada_in_two_accounts(mem, tmp_path, name='Ada "the Countess"')       # quotes survive TOML
+    report = apply_suggestions(mem, monkeypatch)
+    assert person_of(mem, ADA_TEL) == person_of(mem, ADA_MAIL)
+    assert named(mem, ADA_TEL)[0] == 'Ada "the Countess" Lovelace'
+    assert (report["people"], report["named"]) == (1, 1)
+    assert report["contact_cards_to_confirm"] == 0 and cards_to_confirm(mem) == []   # confirmed
+
+
+def test_a_name_without_the_merge_is_still_to_confirm(mem, tmp_path):
+    ada_in_two_accounts(mem, tmp_path)
+    report = build_people(mem, parse(tomllib.loads(f'[name]\n"{ADA_TEL}" = "Ada Lovelace"\n')))
+    assert named(mem, ADA_TEL)[0] == "Ada Lovelace"
+    assert report["contact_cards_to_confirm"] == 1 and len(cards_to_confirm(mem)) == 1
+
+
+def test_cards_with_only_the_shared_number_get_a_name_not_a_merge(mem, tmp_path, monkeypatch):
+    a = card(tmp_path / "a.abcddb", "uid-a", ADA, first="Ada")
+    b = card(tmp_path / "b.abcddb", "uid-b", ADA, first="Ada")
+    add_handle(mem, ADA)
+    resolve_all(mem, [a, b])
+    assert "[[merge]]" not in printed_suggestions(mem, monkeypatch)   # overrides refuse a one-key merge
+    report = apply_suggestions(mem, monkeypatch)
+    assert named(mem, ADA_TEL)[0] == "Ada" and report["named"] == 1
+
+
+def test_cards_sharing_every_handle_are_named_once_merged(mem, tmp_path, monkeypatch):
+    a = card(tmp_path / "a.abcddb", "uid-a", ADA, ADA_EMAIL, first="Ada")
+    b = card(tmp_path / "b.abcddb", "uid-b", ADA, ADA_EMAIL, first="Ada")
+    for h in (ADA, ADA_EMAIL):
+        add_handle(mem, h)
+    resolve_all(mem, [a, b])
+    report = apply_suggestions(mem, monkeypatch)
+    assert person_of(mem, ADA_TEL) == person_of(mem, ADA_MAIL)
+    assert named(mem, ADA_MAIL)[0] == "Ada" and (report["people"], report["named"]) == (1, 1)
 
 
 def test_names_are_compared_ignoring_case_and_spacing(mem, tmp_path):

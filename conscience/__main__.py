@@ -444,10 +444,15 @@ def cmd_suggestions(write: bool) -> int:
         message_ids = json.loads(evidence_message_ids)
         print("      - supporting messages: " + ", ".join(map(str, message_ids)))
     for name, keys in same_person:
+        # A handle on more than one card is anonymous, so the name is always
+        # given; the merge is needed only when the cards have several handles.
         print(f"\n  {name}: cards in more than one Contacts account share a handle."
-              "\n  The same person, or two people with one name? If the same, paste:")
-        print("    [[merge]]\n    keys = [" + ", ".join(json.dumps(k) for k in keys) + "]"
-              "\n    note = " + json.dumps(f"{name}: one person in several Contacts accounts"))
+              "\n  The same person, or two people with one name? If the same, add")
+        if len(keys) > 1:
+            print("    [[merge]]\n    keys = [" + ", ".join(json.dumps(k) for k in keys) + "]"
+                  "\n    note = " + json.dumps(f"{name}: one person in several Contacts accounts"))
+            print("  and")
+        print("  under [name]:\n    " + json.dumps(keys[0]) + " = " + json.dumps(name))
     print("\nThese are candidates, not conclusions. Confirm one by adding it to")
     print(f"  {OVERRIDES}")
     if write:
