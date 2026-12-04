@@ -24,8 +24,8 @@ def no_network():
 
 # -- the quick set ---------------------------------------------------------------
 # `uv run pytest -m quick`: a few seconds, one or more tests from every stage and
-# every privacy guarantee, needing neither model. The full suite (CI runs it on
-# every push) is what catches regressions; this is the check anyone can run in
+# every privacy guarantee, needing neither model. The full suite (`uv run pytest`,
+# run by hand) is what catches regressions; this is the check anyone can run in
 # a moment after changing something, or before trusting a fresh clone.
 # Kept here, in one list, so the set is easy to read and change; tests/test_quick.py
 # fails if a name below stops being a real test.
