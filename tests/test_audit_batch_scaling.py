@@ -5,12 +5,16 @@ randomized inputs that include the awkward cases (a message listed twice,
 people in many rooms, rooms only you posted in), and compares everything.
 """
 
+import json
 import random
 import sqlite3
+import tracemalloc
 from collections import defaultdict
 
 import pytest
 
+from memgraph.graph import build
+from memgraph.graph.schema import EVIDENCE_SAMPLE, SCHEMA
 from memgraph.retrieve import select, verify
 
 SEEDS = range(12)
@@ -126,3 +130,117 @@ def test_a_verification_pass_builds_the_candidates_once(monkeypatch):
     monkeypatch.setattr(verify, "_candidates", lambda conn: built.append(1) or {"built": True})
     verify.run_checks(conn)
     assert len(built) == 1 and seen == [{"built": True}] * 3
+
+
+# -- graph: co-presence without a copy of the room per pair ---------------------------
+
+def old_evidence(rows, witnesses=()):
+    """_write_edge's sampling before finding 27."""
+    ids = [message_id for message_id, _ in rows]
+    if len(ids) <= EVIDENCE_SAMPLE:
+        return ids
+    kept = set(witnesses) | set(build.sample(ids, EVIDENCE_SAMPLE - len(witnesses)))
+    return [mid for mid in ids if mid in kept]
+
+
+def old_co_present(posts):
+    """_co_present_edges before finding 27: every pair's posts copied, then sorted."""
+    pairs, witnesses = defaultdict(list), {}
+    for by_node in posts.values():
+        present = sorted(by_node)
+        for i, a in enumerate(present):
+            for b in present[i + 1:]:
+                pairs[(a, b)].extend(by_node[a] + by_node[b])
+                witnesses.setdefault((a, b), [by_node[a][0][0], by_node[b][0][0]])
+    out = []
+    for (a, b), rows in pairs.items():
+        rows = sorted(rows, key=lambda r: (r[1], r[0]))
+        out.append((a, b, "co_present", len(rows), min(t for _, t in rows),
+                    max(t for _, t in rows), old_evidence(rows, witnesses[(a, b)]), len(rows)))
+    return out
+
+
+def random_rooms(rng, rooms=12, people=30, repeat=False):
+    """{chat: {node: [(message_id, ts), …]}}, each list in (ts, id) order, as
+    group_posts gives them. With `repeat`, some messages are listed twice."""
+    posts, next_id = {}, iter(range(1, 10**9))
+    for chat in rng.sample(range(1, 1000), rooms):
+        by_node = {}
+        for node in rng.sample(range(1, people + 1), rng.randint(1, min(people, 18))):
+            rows = []
+            for _ in range(rng.choice([1, 2, 5, 40, 300])):
+                rows.append((next(next_id), rng.randint(0, 5000)))       # equal times on purpose
+                if repeat and rng.random() < 0.1:
+                    rows.append(rows[-1])
+            by_node[node] = sorted(rows, key=lambda r: (r[1], r[0]))
+        posts[chat] = by_node
+    return posts
+
+
+def edges_built(posts, monkeypatch):
+    conn = sqlite3.connect(":memory:")
+    for stmt in SCHEMA:
+        conn.execute(stmt)
+    monkeypatch.setattr(build, "group_posts", lambda conn, nodes, self_node: posts)
+    written = build._co_present_edges(conn, {}, None)
+    rows = [(a, b, t, w, lo, hi, json.loads(ev), n) for a, b, t, w, lo, hi, ev, n in conn.execute(
+        "SELECT source_id, target_id, type, weight, first_ts, last_ts, evidence, evidence_count"
+        " FROM edges ORDER BY id")]
+    return written, rows
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("repeat", [False, True], ids=["unique", "listed-twice"])
+def test_co_presence_matches_every_pair_copied(seed, repeat, monkeypatch):
+    posts = random_rooms(random.Random(seed), repeat=repeat)
+    expected = old_co_present(posts)
+    written, rows = edges_built(posts, monkeypatch)
+    assert written == len(expected)
+    assert rows == [tuple(e) for e in expected]                    # same edges, same order
+    assert any(len(e[6]) == EVIDENCE_SAMPLE for e in expected)      # sampling was exercised
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_co_presence_does_not_lean_on_lists_arriving_sorted(seed, monkeypatch):
+    """The old code sorted each pair itself, so a list out of order was fine."""
+    rng = random.Random(seed)
+    posts = random_rooms(rng, repeat=True)
+    for by_node in posts.values():
+        for rows in by_node.values():
+            rng.shuffle(rows)
+    assert edges_built(posts, monkeypatch)[1] == [tuple(e) for e in old_co_present(posts)]
+
+
+def test_small_rooms_cite_everything_and_a_lone_poster_makes_no_edge(monkeypatch):
+    posts = {1: {5: [(10, 3), (11, 4)], 6: [(12, 1)]}, 2: {7: [(13, 2)]}}
+    written, rows = edges_built(posts, monkeypatch)
+    assert written == 1 and rows == [(5, 6, "co_present", 3, 1, 4, [12, 10, 11], 3)]
+    assert rows == [tuple(e) for e in old_co_present(posts)]
+
+
+def peak_memory(make):
+    tracemalloc.start()
+    try:
+        made = make()
+        return tracemalloc.get_traced_memory()[1], made
+    finally:
+        tracemalloc.stop()
+
+
+def busy_room(posters, posts=12_000):
+    return {7: {node: [(node * 100_000 + i, i) for i in range(posts // posters)]
+                for node in range(1, posters + 1)}}
+
+
+def test_a_pair_is_never_given_its_own_copy_of_the_room(monkeypatch):
+    """The point of the change: what a pair holds is its rooms, not their posts.
+    The old way held a copy of the room per pair, all at once, so the same posts
+    among four times the posters took several times the memory; now they don't."""
+    peaks = {}
+    for posters in (10, 40):
+        room = busy_room(posters)
+        peaks["old", posters], old = peak_memory(lambda: old_co_present(room))
+        peaks["new", posters], (_, new) = peak_memory(lambda: edges_built(room, monkeypatch))
+        assert new == [tuple(e) for e in old]
+    assert peaks["old", 40] > 3 * peaks["old", 10]          # what the test would catch
+    assert peaks["new", 40] < 1.5 * peaks["new", 10]
