@@ -1,7 +1,7 @@
 """Run the pipeline on made-up histories of many shapes, not just the demo's.
 
-    uv run python scripts/variety.py                     # every profile: a few minutes
-    uv run python scripts/variety.py --small             # each at a tenth of its size
+    uv run python scripts/variety.py                     # every profile: about 10 minutes
+    uv run python scripts/variety.py --small             # each at a tenth of its size: about a minute
     uv run python scripts/variety.py --profiles old-mac unlinked
     uv run python scripts/variety.py --dir PATH          # default: a fresh temporary folder
 

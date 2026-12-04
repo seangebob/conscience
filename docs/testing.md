@@ -28,8 +28,8 @@ The tests and the demo use made-up data, and the only real history conscience ha
 | tiny, empty | almost nothing, and nothing |
 
 ```sh
-uv run python scripts/variety.py --small    # every profile at a tenth of its size: under a minute
-uv run python scripts/variety.py            # full size: a few minutes
+uv run python scripts/variety.py --small    # every profile at a tenth of its size: about a minute
+uv run python scripts/variety.py            # full size: about 10 minutes, most of it the 300,000-message one
 ```
 
 Everyone in them is made up: numbers are from ranges kept for fiction, emails are at example.com.
