@@ -74,8 +74,9 @@ def _narrations(conn, tables: set[str]) -> dict:
 
 def build(conn: sqlite3.Connection) -> dict:
     span = corpus_span(conn)
-    if span is None:
-        return {"weeks": 0, "nodes": [], "edges": []}
+    if span is None:                        # no messages yet: the same fields, nothing in them
+        return {"weeks": 0, "origin": None, "start": None, "window": ACTIVE_WINDOW,
+                "nodes": [], "edges": []}
     origin, last = span
     weeks = last + 1
     tables = _tables(conn)

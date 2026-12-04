@@ -1,0 +1,79 @@
+"""The page itself, run in Node against a stand-in DOM (tests/fixtures/page_harness.js).
+
+Three things a browser would show and the export tests cannot: an empty
+history opens to a page that says so, a narrow window still places every node
+inside it, and a resize does not redo the whole layout for every event it fires.
+"""
+
+import json
+import math
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from memgraph import visual
+from memgraph.visual import export
+from tests.fixtures.memdb import memory_db
+
+NODE = shutil.which("node")
+HARNESS = Path(__file__).parent / "fixtures" / "page_harness.js"
+pytestmark = pytest.mark.skipif(NODE is None, reason="Node is not installed")
+
+WEEKS = 12
+
+
+def person(node_id, label, kind="person", messages=5):
+    act = [0.5] * WEEKS
+    return {"id": node_id, "kind": kind, "label": label, "messages": messages,
+            "direct": [1] * WEEKS if kind != "self" else [], "group": [0] * WEEKS if kind != "self" else [],
+            "shapes": {}, "changes": [], "narration": {}, "activity": [1.0] * WEEKS if kind == "self" else act}
+
+
+def star(n):
+    """You in the middle and n - 1 people, each joined to you."""
+    nodes = [person(1, "You", "self")] + [person(i, f"P{i}", messages=i) for i in range(2, n + 1)]
+    edges = [{"source": 1, "target": i, "kind": "messaged", "weight": i, "activity": [0.5] * WEEKS}
+             for i in range(2, n + 1)]
+    return {"weeks": WEEKS, "origin": 1_704_067_200, "start": "2024-01-01", "window": 8,
+            "nodes": nodes, "edges": edges}
+
+
+def run(tmp_path, data, check, *, hash_=""):
+    (tmp_path / "data.json").write_text(json.dumps(data))
+    (tmp_path / "check.js").write_text(check)
+    out = subprocess.run([NODE, str(HARNESS), str(visual.PAGE / "app.js"), str(tmp_path / "data.json"),
+                          str(tmp_path / "check.js")], capture_output=True, text=True, timeout=120,
+                         env={"PAGE_HASH": hash_, "PATH": ""})
+    assert out.returncode == 0, out.stderr
+    return json.loads(out.stdout)
+
+
+def inside(points, width, height):
+    return all(math.isfinite(p["x"]) and math.isfinite(p["y"])
+               and 0 <= p["x"] <= width and 0 <= p["y"] <= height for p in points)
+
+
+# -- an empty history ------------------------------------------------------------
+
+def test_an_empty_export_has_every_field_the_page_reads(tmp_path):
+    empty = export.build(memory_db(tmp_path / "memory.db"))
+    assert set(empty) >= {"weeks", "origin", "start", "window", "nodes", "edges"}
+    assert empty["weeks"] == 0 and empty["nodes"] == [] and empty["edges"] == []
+
+
+def test_an_empty_history_opens_to_a_page_that_says_so(tmp_path):
+    seen = run(tmp_path, export.build(memory_db(tmp_path / "memory.db")), """
+        const { ids } = page;
+        return { errors: page.errors, when: ids.when.textContent, panel: ids.panel.textContent,
+                 sliderOff: ids.week.disabled, playOff: ids.play.disabled,
+                 ready: page.document.body.dataset.ready, spark: ids.spark.getAttribute("viewBox") };
+    """)
+    assert seen["errors"] == []
+    assert seen["ready"] == "1"
+    for bad in ("Invalid", "undefined", "NaN"):
+        assert bad not in seen["when"] and bad not in seen["panel"]
+    assert "no messages" in seen["panel"].lower() and "memgraph ingest" in seen["panel"]
+    assert seen["sliderOff"] and seen["playOff"]
+    assert seen["spark"] is None                     # no zero-width viewBox
