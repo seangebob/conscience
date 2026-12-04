@@ -16,8 +16,9 @@ It has only been run on one person's real message history so far, so expect roug
 ## Try it without your data
 
 ```sh
-uv sync
-uv run python scripts/fetch_model.py   # once: the small embedding model
+uv sync                                # once: downloads the dependencies
+uv run python scripts/fetch_model.py   # once: downloads the small embedding model
+export UV_OFFLINE=1                    # from here on, uv makes no connections either
 uv run python scripts/demo.py
 ```
 
@@ -26,19 +27,22 @@ This builds three years of made-up texts with six people who don't exist and run
 ## Run it on your messages
 
 ```sh
-uv sync
+uv sync                                 # once: downloads the dependencies
+uv run python scripts/fetch_model.py    # once: downloads the embedding model
+export UV_OFFLINE=1                     # from here on, uv makes no connections either
 uv run python -m conscience doctor      # names the app that needs Full Disk Access
 ./scripts/snapshot.sh                   # read-only copy of your messages and contacts
 uv run python -m conscience ingest      # messages
 uv run python -m conscience resolve     # who is who
 uv run python -m conscience graph       # people, places and who talks to whom
 uv run python -m conscience shape       # how each relationship changed over time
-uv run python scripts/fetch_model.py    # once: the embedding model, the only download
 uv run python -m conscience retrieve    # the moments worth narrating
-uv run python -m conscience narrate     # needs the local model (setup step 9)
+uv run python -m conscience narrate     # needs the local model, a separate download (setup step 9)
 uv run python -m conscience ground      # checks each sentence against what it cites
 uv run python -m conscience visual --open
 ```
+
+Set `UV_OFFLINE=1` in every terminal you run conscience from, or add `--offline` after `uv run`. Without it, `uv run` can re-check one dependency's download with GitHub before it starts. That's uv checking its install, not conscience, but it is still a connection.
 
 Each step prints counts only. The commands that show names or message text are separate, and meant for your own terminal. [docs/setup.md](docs/setup.md) walks through every step: granting Full Disk Access, merging people Contacts can't link, running the model with its cloud features off, and labelling sentences to check the checker.
 
@@ -50,7 +54,7 @@ On the owner's history, 0 of 129 narrated sentences were not shown by the messag
 
 ## Privacy
 
-Nothing leaves your machine. Every step runs under a network guard that blocks connections to anything but this Mac, and `scripts/netlog.py` checks a run from the operating system's side. That check found ONNX Runtime sending telemetry to Microsoft (now switched off) and Ollama reaching ollama.com (avoided by how setup starts it). Details: [docs/privacy.md](docs/privacy.md).
+Nothing leaves your machine. Setup downloads the dependencies and two models once; after that, with `UV_OFFLINE=1`, nothing connects anywhere but this Mac. Every step runs under a network guard that blocks connections to anything but this Mac, and `scripts/netlog.py` checks a run from the operating system's side. That check found ONNX Runtime sending telemetry to Microsoft (now switched off) and Ollama reaching ollama.com (avoided by how setup starts it). Details: [docs/privacy.md](docs/privacy.md).
 
 ## Docs
 
