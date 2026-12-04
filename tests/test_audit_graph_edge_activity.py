@@ -3,7 +3,8 @@
 import pytest
 
 from memgraph.graph.build import build_graph
-from memgraph.visual.export import build
+from memgraph.graph.schema import EVIDENCE_SAMPLE
+from memgraph.visual.export import activity, build
 from tests.fixtures.memdb import add_chat, add_handle, add_message, memory_db
 from tests.fixtures.story import ADA, BOB, ME, MONDAY, WEEK, places, resolve
 
@@ -42,3 +43,60 @@ def test_a_new_mention_relights_only_its_authors_place_edge(timeline):
 
     assert len(edges) == 2
     assert sum(edge["activity"][12] > 0 for edge in edges) == 1
+
+
+# --- beyond the reported cases ----------------------------------------------
+
+def _timeline(tmp_path, rooms, posts, *, mentioned=()):
+    """posts: (room index, sender or ME, week); mentioned: indexes into posts."""
+    conn = memory_db(tmp_path / "memory.db")
+    for handle in (ADA, BOB, ME):
+        add_handle(conn, handle, is_self=int(handle == ME))
+    chats = [add_chat(conn, members) for members in rooms]
+    ids = [add_message(conn, sender=None if who == ME else who, from_me=int(who == ME),
+                       chat_kind="group", chat_id=chats[room], ts=MONDAY + week * WEEK + i)
+           for i, (room, who, week) in enumerate(posts)]
+    resolve(conn)
+    if mentioned:
+        places(conn, [ids[i] for i in mentioned])
+    build_graph(conn)
+    result = build(conn)
+    names = {n["id"]: n["label"] for n in result["nodes"]}
+    conn.close()
+    return {(kind, *sorted(names[e[s]] for s in ("source", "target"))): e["activity"]
+            for e in result["edges"] for kind in [e["kind"]]}, names
+
+
+def test_each_posting_in_a_different_shared_room_does_not_light_the_pair(tmp_path):
+    """Both rooms are shared, but in week 12 they are in different ones."""
+    edges, _ = _timeline(tmp_path, [[ADA, BOB], [ADA, BOB]], [
+        (0, ADA, 0), (0, BOB, 0), (1, ADA, 0), (1, BOB, 0),
+        (0, ADA, 12), (1, BOB, 12)])
+    edge = edges["co_present", *sorted(_names(edges, "co_present"))]
+    assert edge[0] > 0 and edge[12] == 0
+
+
+def test_both_posting_in_the_same_shared_room_lights_the_pair(tmp_path):
+    edges, _ = _timeline(tmp_path, [[ADA, BOB], [ADA, BOB]], [
+        (0, ADA, 0), (0, BOB, 0), (1, ADA, 0), (1, BOB, 0),
+        (1, ADA, 12), (1, BOB, 12)])
+    edge = edges["co_present", *sorted(_names(edges, "co_present"))]
+    assert edge[12] == 0.125
+
+
+def test_your_room_edge_follows_the_others_posts_in_that_room_only(tmp_path):
+    """You read every room you are in, so your side never dims the line — but
+    their posts in a room you are not in do not light it."""
+    edges, names = _timeline(tmp_path, [[ADA, ME], [ADA, BOB]], [
+        (0, ADA, 0), (0, ME, 0), (1, ADA, 0), (1, BOB, 0),
+        (0, ADA, 10), (1, ADA, 20)])
+    ada = next(label for label in names.values() if label not in ("You",) and
+               ("co_present", *sorted(["You", label])) in edges)
+    mine = edges["co_present", *sorted(["You", ada])]
+    assert mine[10] > 0                    # Ada posted in your room; you had not for weeks
+    assert mine[20] == 0                   # Ada posted only in a room you are not in
+
+
+def _names(edges, kind):
+    (key,) = [key for key in edges if key[0] == kind]
+    return key[1:]
