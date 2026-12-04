@@ -101,3 +101,73 @@ def test_a_wide_window_lays_out_as_before(tmp_path):
         return page.context.layout(data.nodes, data.edges, 900, 600);
     """)
     assert all(50 <= p["x"] <= 750 and 40 <= p["y"] <= 560 for p in seen)
+
+
+# -- resizing --------------------------------------------------------------------
+
+RESIZE_BURST = """
+    const counter = page.countLayouts();
+    const before = page.nodes();
+    const during = [];
+    for (let i = 0; i < 20; i++) {
+        const width = 900 - 25 * i;
+        page.resize(width, 600); page.advance(16);
+        during.push({ width, inside: page.placed().every(p =>
+            Number.isFinite(p.x) && Number.isFinite(p.y) && p.x >= 0 && p.x <= width && p.y >= 0 && p.y <= 600) });
+    }
+    const whileResizing = counter.calls;
+    page.advance(5000);
+    const after = page.nodes();
+    return { whileResizing, settled: counter.calls, during,
+             sameNodes: before.length === after.length && before.every((g, i) => g === after[i]),
+             final: page.placed(), errors: page.errors };
+"""
+
+
+def test_a_burst_of_resizes_lays_out_once_when_it_stops(tmp_path):
+    seen = run(tmp_path, star(150), RESIZE_BURST)
+    assert seen["errors"] == []
+    assert seen["whileResizing"] == 0
+    assert seen["settled"] == 1
+    assert all(step["inside"] for step in seen["during"])   # usable all the way through
+    assert seen["sameNodes"]                                # moved, not rebuilt
+    assert inside(seen["final"], 900 - 25 * 19, 600)
+
+
+def test_a_resize_that_ends_where_it_began_lays_out_nothing(tmp_path):
+    seen = run(tmp_path, star(20), """
+        const counter = page.countLayouts();
+        const before = page.placed();
+        page.resize(900, 600); page.advance(5000);
+        const same = counter.calls;
+        page.resize(500, 400); page.advance(16); page.resize(900, 600); page.advance(5000);
+        return { same, back: counter.calls, before, after: page.placed() };
+    """)
+    assert seen["same"] == 0
+    assert seen["back"] == 0
+    assert seen["after"] == seen["before"]
+
+
+def test_keyboard_and_citations_survive_a_resize(tmp_path):
+    data = star(4)
+    data["nodes"][1]["narration"] = {"direct": [{
+        "text": "They talked about the move.", "flagged": False,
+        "cites": [{"n": 1, "who": "P2", "day": "2024-01-03", "text": "we're moving in March"}]}]}
+    seen = run(tmp_path, data, """
+        const node = page.nodes()[1];
+        node.focus();
+        node.dispatch("keydown", { key: "Enter" });
+        const chosen = page.ids.panel.querySelectorAll("h2")[0].textContent;
+        page.ids.panel.querySelectorAll("button.cite")[0].dispatch("click");
+        page.resize(500, 400); page.advance(16); page.resize(480, 380); page.advance(5000);
+        const stillFocused = page.document.activeElement === node && page.nodes().includes(node);
+        const open = page.ids.panel.querySelectorAll("blockquote.message").length;
+        page.nodes()[2].dispatch("keydown", { key: " " });
+        return { chosen, stillFocused, open, then: page.ids.panel.querySelectorAll("h2")[0].textContent,
+                 errors: page.errors };
+    """)
+    assert seen["errors"] == []
+    assert seen["chosen"] == "P2"
+    assert seen["stillFocused"]
+    assert seen["open"] == 1
+    assert seen["then"] == "P3"
