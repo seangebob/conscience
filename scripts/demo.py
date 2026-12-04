@@ -11,7 +11,7 @@ real one — and each step runs as `python -m conscience STEP` with
 CONSCIENCE_DATA_DIR pointing there, exactly as on your own data. Everything it
 prints is about the made-up people, so it is safe to show anyone.
 
-`narrate` and `ground` need the local model (see the README); without it they
+`narrate` and `ground` need the local model (docs/setup.md, step 9); without it they
 are skipped and said to be, and every step before them still runs. With
 --require-model (the recorded offline run, scripts/offline_demo.sh) the pinned
 model must be ready before anything runs: a server that answers is not enough,
@@ -100,7 +100,7 @@ def main(argv=None, out=None) -> int:
         if step in NEEDS_MODEL:
             ready = model_ready() if ready is None else ready
             if not ready:
-                print(f"\n=== {step}: skipped — the local model is not running (see the README)",
+                print(f"\n=== {step}: skipped — the local model is not running (docs/setup.md, step 9)",
                       file=out, flush=True)
                 continue
         print(f"\n=== {step}", file=out, flush=True)
