@@ -1,3 +1,14 @@
+> **The original plan, written before any code.** It is kept as written. The project followed its order but not every detail; where they differ, the code and [milestone.md](milestone.md) are right:
+>
+> - **`attributedBody`** is never an NSKeyedArchiver plist on the Mac this was built on. It is the older NSArchiver "typedstream" format, decoded with `pytypedstream` and a byte-level fallback.
+> - **Timestamps** come in two units, seconds on older macOS and nanoseconds on newer, sometimes in one database. The unit is read from the size of the number.
+> - **Event nodes were not built.** 60% of the dates in messages are words like "tomorrow" with no calendar anchor. The edge types are `messaged`, `co_present` (both posted in a group chat) and `mentions` (a message named a place).
+> - **Shapes:** five, not four: steady, faded, new, reawakened and seasonal.
+> - **Embeddings** use all-MiniLM-L6-v2 run with ONNX Runtime, not sentence-transformers.
+> - **Generation** uses Qwen3.5 9B in Ollama. Qwen2.5 7B was tried first and wrote nothing usable.
+> - **The citation check** is not similarity first. Similarity alone caught 0 of 39 planted false sentences, so it can only reject a sentence, and a yes/no question to the local model decides the rest.
+> - **The page** is written from scratch, with no D3 or other downloaded library, so it works offline.
+
 A fully local personal memory graph with citation-grounded narration. Nothing leaves the device. Everything asserted is cited.
 - turns it into two things: (1) a graph of people, places, and recurring events, and (2) a narrated summary of your relationships and life patterns — where every sentence in that narrative points back to the exact messages that justify it.
 - Nothing leaves your machine. That last constraint isn't incidental — it's the whole reason the project is interesting, because it forces you to solve "how do I get an LLM to write something insightful" without the easy crutch of a huge cloud model and unlimited context.

@@ -1,7 +1,7 @@
 # Milestones
 
 Component breakdown and completion milestones for the local memory graph.
-Source architecture: [roadmap.md](roadmap.md) — this file sequences it into shippable units.
+Started from the original plan in [roadmap.md](roadmap.md), which this file sequences into shippable units. Where the two differ, this file records what was built.
 
 **Invariants that hold at every milestone:**
 1. No network calls in the pipeline. Ever.
