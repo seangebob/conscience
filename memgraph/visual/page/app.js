@@ -27,11 +27,19 @@ function weekDate(week) {
 
 // -- layout: a small force simulation, run once, the same every time ---------
 
+// Where nodes may go: a margin, and room on the right for labels. The margins
+// give way in a narrow window (at most 40% of its width, 20% of its height),
+// so there is always somewhere to put a node.
+function bounds(width, height) {
+  const left = Math.min(50, width * 0.1), top = Math.min(40, height * 0.1);
+  return { left, right: width - Math.min(150, width * 0.3), top, bottom: height - top };
+}
+
 function layout(nodes, edges, width, height) {
   // Fruchterman–Reingold: every pair pushes apart, every edge pulls together,
   // and the moves shrink as it cools. You stay in the middle.
   const n = nodes.length;
-  const left = 50, right = width - 150, top = 40, bottom = height - 40;   // room for labels
+  const { left, right, top, bottom } = bounds(width, height);
   const cx = (left + right) / 2, cy = (top + bottom) / 2;
   const pos = nodes.map((node, i) => {
     const angle = (2 * Math.PI * i) / Math.max(n, 1);

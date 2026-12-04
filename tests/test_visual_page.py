@@ -77,3 +77,27 @@ def test_an_empty_history_opens_to_a_page_that_says_so(tmp_path):
     assert "no messages" in seen["panel"].lower() and "memgraph ingest" in seen["panel"]
     assert seen["sliderOff"] and seen["playOff"]
     assert seen["spark"] is None                     # no zero-width viewBox
+
+
+# -- a narrow window -------------------------------------------------------------
+
+@pytest.mark.parametrize("n", [2, 3, 6])
+def test_at_180px_a_small_graph_lands_inside_the_frame(tmp_path, n):
+    seen = run(tmp_path, star(n), """
+        const data = page.context.window.MEMGRAPH;
+        page.resize(180, 600); page.advance(5000);
+        return { laid: page.context.layout(data.nodes, data.edges, 180, 600),
+                 drawn: page.placed(), errors: page.errors };
+    """)
+    assert seen["errors"] == []
+    assert inside(seen["laid"], 180, 600), seen["laid"]
+    assert inside(seen["drawn"], 180, 600), seen["drawn"]
+
+
+def test_a_wide_window_lays_out_as_before(tmp_path):
+    """The margins only give way when the window is too narrow for them."""
+    seen = run(tmp_path, star(6), """
+        const data = page.context.window.MEMGRAPH;
+        return page.context.layout(data.nodes, data.edges, 900, 600);
+    """)
+    assert all(50 <= p["x"] <= 750 and 40 <= p["y"] <= 560 for p in seen)
