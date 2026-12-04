@@ -97,6 +97,29 @@ def test_your_room_edge_follows_the_others_posts_in_that_room_only(tmp_path):
     assert mine[20] == 0                   # Ada posted only in a room you are not in
 
 
+def test_your_own_mentions_light_your_place_edge(tmp_path):
+    edges, _ = _timeline(tmp_path, [[ADA, ME]], [
+        (0, ADA, 0), (0, ME, 0), (0, ME, 12)], mentioned=[0, 2])
+    mentions = {key: act for key, act in edges.items() if key[0] == "mentions"}
+    yours = [act for key, act in mentions.items() if "You" in key]
+    theirs = [act for key, act in mentions.items() if "You" not in key]
+    assert len(yours) == len(theirs) == 1
+    assert yours[0][0] == 0 and yours[0][12] > 0
+    assert theirs[0][0] > 0 and theirs[0][12] == 0
+
+
+def test_every_week_counts_not_only_the_evidence_sample(tmp_path):
+    """More posts than the edge keeps as evidence: every week still lights."""
+    weeks = 3 * EVIDENCE_SAMPLE
+    edges, _ = _timeline(tmp_path, [[ADA, BOB]], [
+        (0, who, week) for week in range(weeks) for who in (ADA, BOB)], mentioned=range(0, 2 * weeks, 2))
+    co_present = edges["co_present", *sorted(_names(edges, "co_present"))]
+    mention, = [act for key, act in edges.items() if key[0] == "mentions"]
+    expected = activity([1] * weeks)
+    assert co_present == expected
+    assert mention == expected
+
+
 def _names(edges, kind):
     (key,) = [key for key in edges if key[0] == kind]
     return key[1:]
