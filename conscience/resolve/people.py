@@ -210,18 +210,18 @@ def _name_key(name: str | None) -> str | None:
 
 def _one_person_cards(contact_ids_by_key: dict[str, set[int]], names: dict[int, str | None],
                       kinds: dict[int, str], sources: dict[int, frozenset[str]]) -> dict[int, int]:
-    """Cards that are one person's, kept in more than one account.
+    """Cards that look like one person's, kept in more than one account.
 
     Contacts combines a card across databases only by its unique ID, and a
     person saved in both iCloud and Google has two. Two cards that share a
-    handle are treated as one person only when they carry the same name and
-    kind, and every card in the group comes from a different Contacts
-    database: a shared number alone could be a family landline or a typo, and
-    two same-named cards in one account were kept apart on purpose (a parent
-    and child sharing a home number). Nothing is merged on a guess; a group
-    with two cards from one account is not combined at all. Returns each
-    card's representative: the lowest id among the cards it is combined with
-    (itself if none).
+    handle look like one person when they carry the same name and kind, and
+    every card in the group comes from a different Contacts database: a
+    shared number alone could be a family landline or a typo, and two
+    same-named cards in one account were kept apart on purpose. Even then,
+    two people with one name can share a family number across accounts, so
+    this only proposes: `resolve` never combines cards, and the owner confirms
+    a group with [[merge]] in overrides.toml. Returns each card's group: the
+    lowest id among the cards it looks like (itself if none).
     """
     parent = {c: c for ids in contact_ids_by_key.values() for c in ids}
 
@@ -259,6 +259,51 @@ def _one_person_cards(contact_ids_by_key: dict[str, set[int]], names: dict[int, 
     return card_of
 
 
+def _groups_to_confirm(contact_ids_by_key: dict[str, set[int]], names, kinds, sources,
+                       self_keys: set[str]) -> list[tuple[int, set[str]]]:
+    """(representative card, every handle key) per group that looks like one person.
+
+    Groups holding one of your own handles are left out: overrides cannot
+    merge into your own identity, so there is nothing for you to confirm.
+    """
+    keys_of: dict[int, set[str]] = {}
+    for key, ids in contact_ids_by_key.items():
+        for c in ids:
+            keys_of.setdefault(c, set()).add(key)
+    groups: dict[int, set[str]] = {}
+    sizes: Counter = Counter()
+    for card, root in _one_person_cards(contact_ids_by_key, names, kinds, sources).items():
+        groups.setdefault(root, set()).update(keys_of[card])
+        sizes[root] += 1
+    return sorted((root, keys) for root, keys in groups.items()
+                  if sizes[root] > 1 and not keys & self_keys)
+
+
+def cards_to_confirm(conn: sqlite3.Connection) -> list[tuple[str, list[str]]]:
+    """Each group of cards that looks like one person: (name, every handle key).
+
+    Shows names and handles, so it is only for the owner's own terminal.
+    """
+    if not _has_table(conn, "contact_handles"):
+        return []
+    by_key: dict[str, set[int]] = {}
+    names: dict[int, str | None] = {}
+    kinds: dict[int, str] = {}
+    sources: dict[int, frozenset[str]] = {}
+    for key, contact_id, name, kind, card_sources in conn.execute(
+        "SELECT ch.key, ch.contact_id, c.name, c.kind, c.sources"
+        " FROM contact_handles ch JOIN contacts c ON c.id = ch.contact_id"
+    ):
+        by_key.setdefault(key, set()).add(contact_id)
+        names[contact_id], kinds[contact_id] = name, kind
+        sources[contact_id] = frozenset(x for x in (card_sources or "").split(",") if x)
+    self_keys = {key for (key,) in conn.execute(
+        "SELECT DISTINCT k.key FROM handle_keys k JOIN handles h ON h.id = k.handle_id"
+        " WHERE h.is_self")}
+    return [(names[root], sorted(keys))
+            for root, keys in _groups_to_confirm(by_key, names, kinds, sources, self_keys)]
+
+
 def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *,
                  manage_transaction: bool = True) -> dict:
     """Rebuild persons / person_handles from handle_keys, contacts and overrides."""
@@ -289,10 +334,9 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
             contact_sources[row["contact_id"]] = frozenset(
                 s for s in (row["sources"] or "").split(",") if s)
             key_kinds.setdefault(row["key"], row["kind"])
-    card_of = _one_person_cards(contact_ids_by_key, contact_names, contact_kinds,
-                                 contact_sources)
-    combined_cards = sum(1 for c, r in card_of.items() if c != r)
-    contact_ids_by_key = {key: {card_of[c] for c in ids} for key, ids in contact_ids_by_key.items()}
+    # Counted for the report, never applied: confirming one is the owner's call.
+    cards_to_confirm = len(_groups_to_confirm(contact_ids_by_key, contact_names, contact_kinds,
+                                              contact_sources, self_keys))
     shared_contact_keys = {
         key: contact_ids for key, contact_ids in contact_ids_by_key.items()
         if len(contact_ids) > 1
@@ -367,7 +411,7 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
         conn.execute(RECIPROCITY)
         report = _report(conn, counts)
         report["shared_contact_keys"] = len(shared_contact_keys)
-        report["combined_contact_cards"] = combined_cards
+        report["contact_cards_to_confirm"] = cards_to_confirm
         report["overrides_applied"] = applied
         if manage_transaction:
             conn.execute("COMMIT")
@@ -420,10 +464,10 @@ def format_report(report: dict) -> str:
         f"   (short codes, business senders — excluded from relationships)\n"
         f"unclassified               {report['unknown']:>6,}\n"
         f"people with >1 handle      {report['multi_handle_people']:>6,}\n"
-        f"Contact cards combined     {report.get('combined_contact_cards', 0):>6,}"
-        "   (one person's cards in more than one account: same handle, same name, one card per account)\n"
         f"shared Contact keys        {report.get('shared_contact_keys', 0):>6,}"
-        "   (left anonymous: cards with different names, or two in one account; name them in overrides.toml)\n"
+        "   (on more than one card, so left anonymous; name them in overrides.toml)\n"
+        f"  ...one person, to confirm {report.get('contact_cards_to_confirm', 0):>5,}"
+        "   (same name on cards in different accounts; `conscience suggestions` lists them)\n"
         f"your own handles           {report['self_handles']:>6,}\n"
         f"messages attributed        {report['messages_resolved']:>6,} of "
         f"{report['messages_attributable']:,}"

@@ -422,6 +422,7 @@ def cmd_suggestions(write: bool) -> int:
 
     from conscience.db import MEMORY_DB, OVERRIDES, open_memory
     from conscience.resolve.overrides import TEMPLATE
+    from conscience.resolve.people import cards_to_confirm
 
     mem = open_memory(MEMORY_DB)
     rows = mem.execute(
@@ -431,7 +432,8 @@ def cmd_suggestions(write: bool) -> int:
         " LEFT JOIN person_handles ph ON ph.key = s.candidate_key"
         " LEFT JOIN persons p ON p.id = ph.person_id"
         " ORDER BY s.score DESC, s.email_key").fetchall()
-    if not rows:
+    same_person = cards_to_confirm(mem)
+    if not rows and not same_person:
         print("No merge candidates. Every handle stands on its own.")
     for email_key, candidate_key, score, evidence, evidence_message_ids, name in rows:
         print(f"\n  {email_key}\n    might be  {candidate_key}"
@@ -441,6 +443,11 @@ def cmd_suggestions(write: bool) -> int:
             print(f"      - {line}")
         message_ids = json.loads(evidence_message_ids)
         print("      - supporting messages: " + ", ".join(map(str, message_ids)))
+    for name, keys in same_person:
+        print(f"\n  {name}: cards in more than one Contacts account share a handle."
+              "\n  The same person, or two people with one name? If the same, paste:")
+        print("    [[merge]]\n    keys = [" + ", ".join(json.dumps(k) for k in keys) + "]"
+              "\n    note = " + json.dumps(f"{name}: one person in several Contacts accounts"))
     print("\nThese are candidates, not conclusions. Confirm one by adding it to")
     print(f"  {OVERRIDES}")
     if write:
