@@ -12,8 +12,6 @@ already means "check the invariants", and one word meaning two things is how
 a reader ends up trusting the wrong report.
 """
 
-import sqlite3
-
 # Children first. Checks name people (M2) and are made from claims (M6), so
 # rebuilding M1, M2 — or re-running `narrate` — makes them stale; M1 and M2
 # drop them, and `ground` rebuilds them whole on every run.
@@ -21,11 +19,6 @@ GROUND_OBJECTS = [
     ("table", "claim_checks"),
     ("table", "ground_runs"),
 ]
-
-
-def drop_ground(conn: sqlite3.Connection) -> None:
-    for kind, name in GROUND_OBJECTS:
-        conn.execute(f"DROP {kind.upper()} IF EXISTS {name}")
 
 
 class ClaimsChanged(RuntimeError):

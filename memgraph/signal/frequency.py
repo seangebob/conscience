@@ -92,7 +92,7 @@ def corpus_span(conn: sqlite3.Connection) -> tuple[int, int] | None:
     return origin, (row[1] - origin) // WEEK
 
 
-def exclusion(kind: str, messages: int, active_weeks: int) -> str | None:
+def exclusion(messages: int, active_weeks: int) -> str | None:
     """Why this relationship has no shape — or None if it does."""
     if messages < MIN_MESSAGES:
         return "too_few_messages"
@@ -149,7 +149,7 @@ def _write(conn: sqlite3.Connection, origin: int, last_week: int) -> Counter:
 
     active = Counter((person_id, kind) for person_id, kind, _ in weeks)
     for (person_id, kind), (messages, from_me, first_ts, last_ts) in totals.items():
-        why = exclusion(kind, messages, active[(person_id, kind)])
+        why = exclusion(messages, active[(person_id, kind)])
         counts[why or "eligible"] += 1
         conn.execute(
             "INSERT INTO relationships (person_id, chat_kind, messages, from_me, active_weeks,"

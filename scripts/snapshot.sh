@@ -15,7 +15,6 @@
 set -euo pipefail
 umask 077
 
-ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MESSAGES_DIR="${MEMGRAPH_MESSAGES_DIR:-$HOME/Library/Messages}"
 ADDRESSBOOK_DIR="${MEMGRAPH_ADDRESSBOOK_DIR:-$HOME/Library/Application Support/AddressBook}"
 DATA_DIR="${MEMGRAPH_DATA_DIR:-$HOME/Library/Application Support/memgraph}"

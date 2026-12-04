@@ -68,16 +68,16 @@ def test_a_week_starts_on_monday_so_dates_mean_something():
 # --- the gate -------------------------------------------------------------------
 
 def test_a_quiet_acquaintance_has_no_pace_to_read():
-    assert exclusion("direct", MIN_MESSAGES - 1, 40) == "too_few_messages"
+    assert exclusion(MIN_MESSAGES - 1, 40) == "too_few_messages"
 
 
 def test_a_burst_is_not_a_shape():
     """50 messages in a fortnight is one event, not a relationship's pace."""
-    assert exclusion("direct", 500, MIN_ACTIVE_WEEKS - 1) == "too_short_a_burst"
+    assert exclusion(500, MIN_ACTIVE_WEEKS - 1) == "too_short_a_burst"
 
 
 def test_a_long_steady_correspondence_qualifies():
-    assert exclusion("direct", MIN_MESSAGES, MIN_ACTIVE_WEEKS) is None
+    assert exclusion(MIN_MESSAGES, MIN_ACTIVE_WEEKS) is None
 
 
 def test_everyone_gets_a_row_saying_why_they_are_out(mem):
