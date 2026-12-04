@@ -116,7 +116,9 @@ scripts/
 
 tests/                   one file per module or stage; tests/fixtures/ holds the test-only helpers
 docs/                    roadmap.md (the plan), milestone.md (status and measurements),
-                         scaling.md (finding 27's benchmark), these docs
+                         scaling.md (finding 27's benchmark), setup.md, results.md,
+                         privacy.md, engineering.md, testing.md (moved
+                         out of the README), these docs
 ```
 
 Scripts marked "(text)", the page `conscience visual` writes, and the CLI's `--person`, `--label`, `--labelled`, `--examples`, `spot-check`, `places`, `people` and `suggestions`, print message text, names or places: run them in your own terminal. Everything else prints counts.
