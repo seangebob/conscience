@@ -4,7 +4,7 @@ Three years of texts between "you" and people who do not exist, written as a
 snapshot laid out exactly as `scripts/snapshot.sh` lays out a real one: a
 chat.db, a Contacts database and a manifest. Point CONSCIENCE_DATA_DIR at it and
 `ingest`, `resolve`, `graph`, `shape`, `retrieve`, `narrate` and `ground` run
-as they would on a real Mac — which is how CI runs the whole pipeline, and how
+as they would on a real Mac — which is how the tests run the whole pipeline, and how
 anyone can try it from a fresh clone.
 
 It is built to exercise what the real data made hard, so each piece is there

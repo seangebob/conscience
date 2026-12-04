@@ -69,4 +69,4 @@ Similarity measures whether a sentence is about the same thing as its sources, n
 
 ## Not built yet
 
-- **M9's wifi-off recording.** The offline run is already proven in CI, from inside the process (a hook on every Python network call) and from the operating system's side (`scripts/netlog.py`).
+- **M9's wifi-off recording.** The offline run is already proven from inside the process by the tests (a hook on every Python network call) and from the operating system's side by `scripts/netlog.py`, both run by hand.

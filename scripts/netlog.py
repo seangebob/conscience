@@ -5,7 +5,7 @@
     uv run python scripts/netlog.py -- uv run python -m conscience narrate   # any command
 
 The network guard stops Python's own sockets from reaching another machine,
-and CI proves that from inside the process. It cannot see a native library
+and the tests prove that from inside the process. It cannot see a native library
 that goes through Apple's networking framework, and one did: ONNX Runtime
 posted usage telemetry to Microsoft from every run that embedded text, until
 conscience switched it off (2026-11-30). So this checks from outside, with two

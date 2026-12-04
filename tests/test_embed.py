@@ -2,7 +2,7 @@
 
 Tests marked with the `pinned_model` fixture need the real model files, fetched
 by scripts/fetch_model.py. Locally they are skipped when it has not been run;
-CI sets CONSCIENCE_REQUIRE_MODEL, so there a missing model fails instead of
+Set CONSCIENCE_REQUIRE_MODEL=1 and a missing model fails instead of
 quietly skipping the only check that the vectors are right.
 """
 

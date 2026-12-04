@@ -1,6 +1,6 @@
 """M9: the made-up history, and every step of the pipeline run on it.
 
-The demo is what CI and a fresh clone run instead of anyone's messages, so
+The demo is what the tests and a fresh clone run instead of anyone's messages, so
 these tests hold it to what it promises: it is made up (fictional numbers
 only), it is the same every time, it carries the two encoding problems the
 real chat.db has, and each relationship reads as the shape it was written to
