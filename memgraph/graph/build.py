@@ -159,19 +159,17 @@ def _authors(conn: sqlite3.Connection, self_person: int | None) -> dict[int, int
     return authors
 
 
-def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
-                              self_person: int | None) -> tuple[int, int]:
-    """Places people named, and an edge from each person who named one.
+def mentions_by_author(conn: sqlite3.Connection, nodes: dict[int, int],
+                       self_person: int | None) -> dict[tuple[str, int], list[tuple[int, int]]]:
+    """{(place, person node): [(message_id, ts), …]}: each kept place, by who named it.
 
-    A place nobody in the graph can be shown to have mentioned gets no node:
-    an unreachable node is a claim with no evidence behind it, which is the one
-    thing this schema refuses.
+    `mentions` edges are built from this, and the timeline lights them from it.
     """
+    by_pair: dict[tuple[str, int], list[tuple[int, int]]] = defaultdict(list)
     if not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE name = 'place_mentions'").fetchone():
-        return 0, 0
+        return by_pair
     authors = _authors(conn, self_person)
-    by_pair: dict[tuple[str, int], list[tuple[int, int]]] = defaultdict(list)
     for name, message_id, ts in conn.execute(
         "SELECT pm.name, pm.message_id, m.ts_unix FROM place_mentions pm"
         " JOIN place_candidates pc ON pc.name = pm.name AND pc.kept = 1"
@@ -180,7 +178,18 @@ def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
         person = authors.get(message_id)
         if person in nodes:
             by_pair[(name, nodes[person])].append((message_id, ts))
+    return by_pair
 
+
+def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
+                              self_person: int | None) -> tuple[int, int]:
+    """Places people named, and an edge from each person who named one.
+
+    A place nobody in the graph can be shown to have mentioned gets no node:
+    an unreachable node is a claim with no evidence behind it, which is the one
+    thing this schema refuses.
+    """
+    by_pair = mentions_by_author(conn, nodes, self_person)
     place_nodes: dict[str, int] = {}
     for (name, person_node), rows in by_pair.items():
         if name not in place_nodes:

@@ -9,7 +9,8 @@ browser, so tests can hold them:
              the last ACTIVE_WINDOW weeks with any message. The scrubber sets
              each one's opacity from it, which is what makes M4's shapes
              visible — a fade is a run of zeros, a return is the climb after.
-             A co-presence edge counts only the pair's posts in rooms they share.
+             An edge counts only its own messages: a pair's posts in a room
+             they share, a person's mentions of that place.
   citations  every narrated sentence with the messages it cites, laid out
              exactly as the prompt showed them (M7's evidence), so each
              citation in the panel opens the real message text.
@@ -22,7 +23,7 @@ import sqlite3
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from memgraph.graph.build import group_posts
+from memgraph.graph.build import group_posts, mentions_by_author
 from memgraph.signal.frequency import WEEK, corpus_span
 
 ACTIVE_WINDOW = 8        # weeks: long enough to bridge a quiet fortnight, short enough to fade
@@ -50,19 +51,22 @@ def _weekly(rows, origin: int, weeks: int) -> dict:
 
 
 def _edge_evidence(conn, node_activity: dict, place_labels: dict[int, str]):
-    """Each co-presence edge's own posts, from the evidence the graph built it
-    from: the edges table keeps only a sample, which misses weeks.
+    """Each co-presence and mention edge's own posts, from the evidence the graph
+    built it from: the edges table keeps only a sample, which misses weeks.
 
-    Returns {node: {chat: [ts, …]}}.
+    Returns ({node: {chat: [ts, …]}}, {(place, person node): [ts, …]}).
     """
     persons = {person: node for node, (_, person, _) in node_activity.items()
                if node not in place_labels}
     self_node = next((node for node, (_, _, is_self) in node_activity.items() if is_self), None)
+    self_person = node_activity[self_node][1] if self_node is not None else None
     rooms: dict = defaultdict(dict)
     for chat, by_node in group_posts(conn, persons, self_node).items():
         for node, rows in by_node.items():
             rooms[node][chat] = [ts for _, ts in rows]
-    return rooms
+    named = {key: [ts for _, ts in rows]
+             for key, rows in mentions_by_author(conn, persons, self_person).items()}
+    return rooms, named
 
 
 def _week_counts(stamps: list[int], origin: int, weeks: int) -> list[int]:
@@ -155,7 +159,7 @@ def build(conn: sqlite3.Connection) -> dict:
         nodes.append(node)
 
     place_labels = {n["id"]: n["label"] for n in nodes if n["kind"] not in ("person", "self")}
-    rooms = _edge_evidence(conn, node_activity, place_labels)
+    rooms, named = _edge_evidence(conn, node_activity, place_labels)
     room_activity: dict = {}
 
     def in_room(node: int, chat: int) -> list[float]:
@@ -185,8 +189,10 @@ def build(conn: sqlite3.Connection) -> dict:
             for chat in rooms.get(source, {}).keys() & rooms.get(target, {}).keys():
                 sides = [in_room(n, chat) for n, info in pair.items() if not info[2]]
                 act = [max(x, min(v)) for x, *v in zip(act, *sides)]
-        else:                               # mentions: when the place came up
-            act = (b if b[1] is None else a)[0]
+        else:                               # mentions: when this person named this place
+            place, person = (target, source) if target in place_labels else (source, target)
+            act = activity(_week_counts(named.get((place_labels[place], person), []),
+                                        origin, weeks))
         edge = {"source": key[0], "target": key[1], "kind": kind, "weight": weight, "activity": act}
         seen[key] = edge
         edges.append(edge)
