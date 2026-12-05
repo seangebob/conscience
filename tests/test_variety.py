@@ -91,3 +91,55 @@ def test_a_failed_step_stops_the_profile_and_says_why(tmp_path, monkeypatch):
     text = out.getvalue()
     assert code == 1 and "| resolve | 1 |" in text and "| graph |" not in text
     assert "something went wrong" in text and "failed: tiny" in text
+
+
+# -- the script never writes over real data ----------------------------------
+
+def someones(folder):
+    """A folder of real-looking data that no made-up-history tool wrote."""
+    (folder / "snapshots").mkdir(parents=True)
+    for name in ("memory.db", "snapshots/chat.db"):
+        (folder / name).write_text("someone's")
+    return folder
+
+
+def untouched(folder):
+    return all((folder / n).read_text() == "someone's" for n in ("memory.db", "snapshots/chat.db"))
+
+
+def test_the_script_refuses_a_profile_folder_it_did_not_make(tmp_path, capsys):
+    someones(tmp_path / "typical")
+    code = runner.main(["--small", "--dir", str(tmp_path), "--profiles", "tiny", "typical",
+                        "--steps", "ingest"], out=StringIO())
+    assert code == 2 and "did not make" in capsys.readouterr().err
+    assert untouched(tmp_path / "typical")
+    assert not (tmp_path / "tiny").exists()                     # checked before anything is written
+
+
+def test_the_script_refuses_the_real_data_folder(tmp_path, monkeypatch, capsys):
+    real = tmp_path / "real"
+    monkeypatch.setenv("CONSCIENCE_DATA_DIR", str(real))
+    assert runner.main(["--small", "--dir", str(real), "--profiles", "tiny"], out=StringIO()) == 2
+    assert not real.exists()
+    someones(tmp_path / "tiny")
+    (tmp_path / "tiny" / variety.MARKER).write_text("")           # even with the marker
+    monkeypatch.setenv("CONSCIENCE_DATA_DIR", str(tmp_path / "tiny"))
+    assert runner.main(["--small", "--dir", str(tmp_path), "--profiles", "tiny"], out=StringIO()) == 2
+    assert untouched(tmp_path / "tiny")
+    assert capsys.readouterr().err.count("real data folder") == 2
+
+
+def test_the_script_reruns_over_its_own_folders(tmp_path):
+    args = ["--small", "--dir", str(tmp_path), "--profiles", "tiny", "--steps", "ingest"]
+    assert runner.main(args, out=StringIO()) == 0
+    assert runner.main(args, out=StringIO()) == 0
+
+
+def test_the_builders_refuse_a_folder_they_did_not_make(tmp_path):
+    from conscience.demo import history
+
+    for build in (lambda f: variety.build(f, SMALL["tiny"]), history.build):
+        folder = someones(tmp_path / f"f{id(build)}")
+        with pytest.raises(history.NotADemoFolder, match="did not make"):
+            build(folder)
+        assert untouched(folder)

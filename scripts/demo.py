@@ -35,20 +35,7 @@ STEPS = ["ingest", "resolve", "graph", "shape", "retrieve", "narrate", "ground",
 NEEDS_MODEL = {"narrate", "ground"}
 
 
-class NotADemoFolder(RuntimeError):
-    pass
-
-
-def check_folder(path: Path) -> None:
-    """Only ever write into an empty folder or one this script made: never over
-    real data, and never into the real data folder, whatever it holds."""
-    path = Path(path).expanduser()
-    real = Path(os.environ.get("CONSCIENCE_DATA_DIR", DEFAULT_DATA_DIR)).expanduser()
-    for other in {DEFAULT_DATA_DIR, real}:
-        if path.resolve() == other.resolve():
-            raise NotADemoFolder(f"{path} is your real data folder; the demo needs its own")
-    if path.exists() and any(path.iterdir()) and not (path / history.MARKER).exists():
-        raise NotADemoFolder(f"{path} holds files the demo did not make; pick an empty folder")
+NotADemoFolder, check_folder = history.NotADemoFolder, history.check_folder
 
 
 def model_ready() -> bool:

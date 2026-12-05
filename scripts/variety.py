@@ -28,7 +28,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]      # `-m conscience` is found from here
 sys.path.insert(0, str(ROOT))
-from conscience.demo import variety  # noqa: E402
+from conscience.demo import history, variety  # noqa: E402
 
 STEPS = ["ingest", "resolve", "graph", "shape", "retrieve", "visual", "verify"]
 COUNTS = {
@@ -107,6 +107,16 @@ def main(argv=None, out=None) -> int:
     args = parser.parse_args(argv)
     out = out or sys.stdout
     parent = args.dir.expanduser() if args.dir else Path(tempfile.mkdtemp(prefix="conscience-variety-"))
+    # Each profile's folder is rebuilt (memory.db deleted, snapshot replaced),
+    # so every one is checked before anything is written.
+    try:
+        if history.is_real_data_folder(parent):
+            raise history.NotADemoFolder(f"{parent} is your real data folder; variety.py needs its own")
+        for name in args.profiles:
+            history.check_folder(parent / name, "variety.py")
+    except history.NotADemoFolder as error:
+        print(f"variety: {error}", file=sys.stderr)
+        return 2
     print(f"Profiles in {parent}", file=out)
     failed = []
     for name in args.profiles:
