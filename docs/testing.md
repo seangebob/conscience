@@ -34,7 +34,7 @@ uv run python scripts/variety.py            # full size: about 10 minutes, most 
 
 Everyone in them is made up: numbers are from ranges kept for fiction, emails are at example.com. Each run writes into a new temporary folder unless you pass `--dir PATH`. A profile's folder there is rebuilt each run, so the script refuses your real data folder, and any profile folder that holds files it didn't make, before writing anything.
 
-**Your own history.** If you try conscience on your messages, [`scripts/field_report.py`](../scripts/field_report.py) runs the same steps on your snapshot and prints a report you can share: your Mac's chip, memory and macOS version, each step's result, time and peak memory, and totals (messages, people, edges, shapes, windows). It prints no name, handle, place or message text, and writes your home folder as `~`. If a step fails, its last lines are included; read them before sending.
+**Your own history.** If you try conscience on your messages, [`scripts/field_report.py`](../scripts/field_report.py) runs the same steps on your snapshot and prints a report you can share: your Mac's chip, memory and macOS version, each step's result, time and peak memory, and totals (messages, people, edges, shapes, windows). It prints no name, handle, place or message text, and writes your home folder as `~`. If a step fails, the report gives only the kind of error and where in the code it happened, never the error's message, which can quote a handle. The full log is saved in your data folder as `field-report-STEP.log`, readable only by you. Read the report before sending it anyway.
 
 ```sh
 ./scripts/snapshot.sh                                  # if you haven't yet

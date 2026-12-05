@@ -12,14 +12,18 @@ and prints what someone fixing it needs, and nothing else:
   the counts     messages, people, edges, shapes and windows, totals only
 
 No name, handle, place or message text is printed, and your home folder is
-written as ~ (a path would show your username). The steps' own output goes to a temporary folder
-and is deleted afterwards, except for a failed step: its last lines are
-printed, and they are the step's usual counts-only output or a Python error.
-Read the report before sending it anywhere.
+written as ~ (a path would show your username). The steps' own output goes to
+a temporary folder and is deleted afterwards. If a step fails, the report
+gives only the kind of error and where in the code it happened (file, line,
+function), never the error's message or any other line of the step's output:
+an error message can quote a handle. The full log is kept for you alone, beside
+your data, and the report says where. Read the report before sending it anywhere.
 """
 
 import argparse
+import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -29,6 +33,10 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from conscience.db import CHAT_DB, DATA_DIR  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[1]
+FRAME = re.compile(r'^\s*File "(?P<path>[^"]+)", line (?P<line>\d+), in (?P<func>[\w<>.]+)\s*$')
+ERROR = re.compile(r"^(?P<kind>[A-Za-z_][\w.]*)(:|$)")
 from variety import counts, run_step  # noqa: E402
 
 STEPS = ["ingest", "resolve", "graph", "shape", "retrieve", "visual", "verify"]
@@ -47,6 +55,47 @@ def machine() -> str:
     gb = f"{int(memory) / 2**30:.0f} GB" if memory.isdigit() else "?"
     return (f"{_sysctl('machdep.cpu.brand_string') or platform.machine()}, {gb} memory,"
             f" macOS {platform.mac_ver()[0] or '?'}, Python {platform.python_version()}")
+
+
+def _code_path(path: str) -> str:
+    """A file in a traceback, as a place in code: relative to the repo or to
+    site-packages, else its name alone. Never a folder of yours."""
+    resolved = Path(path)
+    try:
+        return str(resolved.resolve().relative_to(ROOT))
+    except (ValueError, OSError):
+        pass
+    if "site-packages/" in path:
+        return path.split("site-packages/", 1)[1]
+    return resolved.name
+
+
+def failure_summary(log: str) -> list[str]:
+    """What a failed step's log can say in a shared report: the last
+    traceback's error kind and frames. Its message and every other line are
+    left out, because they can quote a handle or a name."""
+    lines = log.splitlines()
+    starts = [i for i, line in enumerate(lines) if line.startswith("Traceback (most recent call last):")]
+    if not starts:
+        return ["no Python traceback; the step's own message is only in the full log"]
+    frames, kind = [], None
+    for line in lines[starts[-1] + 1:]:
+        if m := FRAME.match(line):
+            frames.append(f"{_code_path(m['path'])}:{m['line']} in {m['func']}")
+        elif not line.startswith(" ") and (m := ERROR.match(line)):
+            kind = m["kind"]
+            break
+    return [f"error: {kind or 'unknown'} (message left out)"] + [f"  at {f}" for f in frames[-8:]]
+
+
+def keep_for_owner(log: Path, step: str) -> Path:
+    """The full log, readable only by you, beside your data."""
+    kept = DATA_DIR / f"field-report-{step}.log"
+    kept.unlink(missing_ok=True)
+    fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(log.read_text(errors="replace"))
+    return kept
 
 
 def main(argv=None, out=None) -> int:
@@ -75,10 +124,13 @@ def main(argv=None, out=None) -> int:
                                    for k, v in found.items()), file=out)
         if failed:
             home = str(Path.home())
-            tail = [line.replace(home, "~") for line in
-                    failed["log"].read_text(errors="replace").splitlines()[-15:]]
-            print(f"\n`{failed['step']}` failed. Its last lines (check them before sending):\n", file=out)
-            print("    " + "\n    ".join(tail), file=out)
+            summary = failure_summary(failed["log"].read_text(errors="replace"))
+            kept = keep_for_owner(failed["log"], failed["step"])
+            print(f"\n`{failed['step']}` failed:\n", file=out)
+            print("    " + "\n    ".join(line.replace(home, "~") for line in summary), file=out)
+            print(f"\nThe full log may show names or handles, so it is not in this report:"
+                  f" it is kept for you only, as {kept.name} in your data folder.", file=out)
+            print(f"field_report: the full log is at {kept}", file=sys.stderr)
         return 1 if failed else 0
     finally:
         shutil.rmtree(logs, ignore_errors=True)
