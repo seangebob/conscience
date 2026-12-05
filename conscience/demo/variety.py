@@ -23,7 +23,7 @@ from pathlib import Path
 
 from conscience.demo.chatdb import APPLE_EPOCH, ChatDB
 from conscience.demo.contactsdb import ContactsDB
-from conscience.demo.history import MARKER
+from conscience.demo.history import MARKER, check_folder
 
 DAY, WEEK = 86_400, 604_800
 END = 1_767_225_600              # 1 Jan 2026, 00:00 UTC: every history ends here
@@ -122,6 +122,7 @@ def _rate(shape: str, week: int, weeks: int, rng: random.Random) -> float:
 
 def build(data_dir: Path, profile: Profile, seed: int = 11) -> dict:
     """Write the profile's snapshot into `data_dir/snapshots`. Returns counts."""
+    check_folder(data_dir, "variety")                 # never over real data
     rng = random.Random(f"{profile.name}/{seed}")
     snap = Path(data_dir) / "snapshots"
     (snap / "contacts").mkdir(parents=True, exist_ok=True)

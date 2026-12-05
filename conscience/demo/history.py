@@ -31,6 +31,7 @@ counts on it can be asserted.
 
 import hashlib
 import json
+import os
 import random
 from datetime import datetime, timezone
 from pathlib import Path
@@ -45,6 +46,29 @@ DAY, WEEK = 86_400, 604_800
 NS_FROM = 1_704_067_200          # 1 Jan 2024: dates in nanoseconds from here, seconds before
 BLOB_FROM = 1_735_689_600        # 1 Jan 2025: some text only in attributedBody from here
 MARKER = "DEMO"                  # a data folder holding this file was made here, and may be replaced
+
+
+class NotADemoFolder(RuntimeError):
+    pass
+
+
+def is_real_data_folder(path: Path) -> bool:
+    """The default data folder, or the one CONSCIENCE_DATA_DIR names."""
+    from conscience.db import DEFAULT_DATA_DIR
+
+    real = Path(os.environ.get("CONSCIENCE_DATA_DIR", DEFAULT_DATA_DIR)).expanduser()
+    return any(Path(path).expanduser().resolve() == other.resolve() for other in {DEFAULT_DATA_DIR, real})
+
+
+def check_folder(path: Path, tool: str = "the demo") -> None:
+    """Only ever write into an empty folder or one a made-up-history tool made
+    (it holds MARKER): never over real data, and never into the real data
+    folder, whatever it holds. Call it before writing anything."""
+    path = Path(path).expanduser()
+    if is_real_data_folder(path):
+        raise NotADemoFolder(f"{path} is your real data folder; {tool} needs its own")
+    if path.exists() and (not path.is_dir() or any(path.iterdir())) and not (path / MARKER).exists():
+        raise NotADemoFolder(f"{path} holds files {tool} did not make; pick an empty folder")
 
 ME = "+16135550100"
 MAYA, MAYA_EMAIL = "+16135550101", "maya.chen@example.com"
@@ -302,6 +326,7 @@ def _contacts(path: Path) -> None:
 def build(data_dir: Path, seed: int = SEED) -> dict:
     """Write the demo snapshot into `data_dir/snapshots`. Returns counts."""
     data_dir = Path(data_dir)
+    check_folder(data_dir)                            # never over real data
     snap = data_dir / "snapshots"
     (snap / "contacts").mkdir(parents=True, exist_ok=True)
     chat_db = snap / "chat.db"
