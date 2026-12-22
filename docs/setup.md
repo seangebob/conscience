@@ -105,7 +105,7 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    ```sh
    uv run python -m conscience ground
    ```
-   Every sentence gets a similarity to its sources and a verdict: clearly unsupported, clearly supported, or in between — which a second, yes/no question to the same local model decides ("do these messages show this is true?"). Its answers are cached, so a re-run asks nothing; without the model, the middle is reported as undecided rather than guessed (`ground --require-model` fails instead).
+   Every sentence gets a verdict in two tiers. First, its similarity to the messages it cites: below a cut, it is unsupported. Similarity can only reject a sentence, never show that it is true, because a false sentence can be about the same thing as its sources. Every other sentence is decided by a yes/no question to the same local model ("do these messages show this is true?"). Its answers are cached, so a re-run asks nothing; without the model, or if its answer is not a plain yes or no, those sentences are reported as undecided rather than guessed (`ground --require-model` fails instead).
 
    No rate means anything until the verifier is checked against you. Label at least 50 sentences yourself (this shows message text, so run it in your own terminal):
    ```sh
@@ -117,11 +117,11 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    uv run python -m conscience ground --labelled --only n   # just the ones you said are not shown
    ```
 
-   With 50 or more labels, `ground` fits its thresholds to half of them and measures its agreement with you on the other half, which it never saw — then reports the **ungrounded rate**: the share of sentences not shown by the messages they cite. Your own labels give that rate directly for the sentences you labelled; the verifier's job is to match you on the rest. Because made-up sentences are rare, plain agreement flatters a verifier that waves everything through, so it is fitted for balanced accuracy and the report shows how many of your "not shown" sentences it caught and what doing nothing would score. To read what it caught, and where it disagrees with you (shows text):
+   With 50 or more labels, `ground` fits the similarity cut to half of them (which can switch similarity off, leaving every sentence to the model) and measures its agreement with you on the other half, which it never saw — then reports the **ungrounded rate**: the share of sentences not shown by the messages they cite. Your own labels give that rate directly for the sentences you labelled; the verifier's job is to match you on the rest. Because made-up sentences are rare, plain agreement flatters a verifier that waves everything through, so it is fitted for balanced accuracy and the report shows how many of your "not shown" sentences it caught and what doing nothing would score. To read what it caught, and where it disagrees with you (shows text):
    ```sh
    uv run python -m conscience ground --examples
    ```
-   Until your own labels calibrate the thresholds, the report marks every rate as provisional.
+   Until your own labels calibrate the cut, the report marks it as provisional and gives no verifier rate.
 
    See it all on one page (M8):
    ```sh

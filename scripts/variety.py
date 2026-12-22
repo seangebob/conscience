@@ -62,7 +62,7 @@ def counts(folder: Path) -> dict:
     if not db.exists():
         return {}
     out = {}
-    with closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
+    with closing(sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)) as conn:
         for name, sql in COUNTS.items():
             try:
                 out[name] = conn.execute(sql).fetchone()[0]
