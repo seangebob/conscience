@@ -137,6 +137,14 @@ def test_its_connection_cannot_write(judged, monkeypatch):
         run(judged)
 
 
+def test_without_a_judge_it_counts_no_questions(story):
+    build_selections(story, model_id=FAKE)
+    narrate(story, FakeLLM())
+    ground(story, FakeEmbedder())
+    _, counts = review.render(story, show_verdicts=False)
+    assert counts["sentences"] > 0 and counts["questions"] == 0
+
+
 def test_the_hint_opens_the_file_without_the_optional_code_command(judged):
     _, printed, path = run(judged)
     assert f'open -a "Visual Studio Code" "{path}"' in printed and "`code " not in printed

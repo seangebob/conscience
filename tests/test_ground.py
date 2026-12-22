@@ -1704,6 +1704,18 @@ def _edit_and_narrate_again(conn):
     return {k for k in after if after[k] != before[k]}
 
 
+def test_a_label_stops_counting_when_its_cited_text_changes(narrated):
+    """Before anything is narrated again: the label was given on other text."""
+    label(narrated, ["y"])
+    assert gold.counts(narrated)["labelled"] == 1
+    c = next(c for c in claims(narrated) if c.key in gold.labels(narrated))
+    narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
+                     " (SELECT message_id FROM narration_messages WHERE person_id = ?"
+                     " AND chat_kind = ? AND number = ?)",
+                     (c.person_id, c.chat_kind, c.cited[0].number))
+    assert gold.counts(narrated)["labelled"] == 0
+
+
 def test_a_label_on_changed_evidence_comes_up_again(narrated):
     label(narrated, ["y", "y", "n", "n"])
     assert gold.counts(narrated)["labelled"] == 4

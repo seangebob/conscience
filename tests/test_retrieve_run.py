@@ -147,6 +147,24 @@ def test_picks_that_fail_the_checks_are_not_kept(picked, monkeypatch, tmp_path, 
     assert tables(picked) == before
 
 
+def test_a_failed_inference_fails_the_command_and_keeps_the_last_picks(picked, monkeypatch,
+                                                                     tmp_path):
+    import conscience.db
+    from conscience.__main__ import main
+
+    before = tables(picked)
+    _changed_messages(picked)
+
+    class Failing(FakeEmbedder):
+        def encode(self, texts, **kw):
+            raise OSError("inference failed")
+    picked.commit()
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
+    monkeypatch.setattr(embed, "Embedder", Failing)
+    assert main(["retrieve"]) == 1
+    assert tables(picked) == before
+
+
 def test_vectors_pruned_by_another_run_are_a_retry_not_a_crash(picked, monkeypatch, tmp_path,
                                                                capsys):
     """Another run (a newer pin) prunes this run's vectors between embedding and

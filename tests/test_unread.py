@@ -140,11 +140,13 @@ def test_a_folder_name_cannot_reach_the_sql(data):
     assert after == before                                  # nothing written to either
 
 
-def test_a_partly_built_memory_db_falls_back_to_handles(data):
-    """Tables from `ingest` but not all of `resolve`'s: handles stand in."""
+@pytest.mark.parametrize("persons", [False, True])
+def test_a_partly_built_memory_db_falls_back_to_handles(data, persons):
+    """Tables from `ingest` and none or not all of `resolve`'s: handles stand in."""
     plain = rows(run(data, "--no-snapshot").stdout)          # no memory.db at all
     conn = memory_db(data / "memory.db")
-    conn.execute("CREATE TABLE IF NOT EXISTS persons (id INTEGER PRIMARY KEY, name TEXT)")
+    if persons:
+        conn.execute("CREATE TABLE IF NOT EXISTS persons (id INTEGER PRIMARY KEY, name TEXT)")
     conn.commit()
     conn.close()
     r = run(data, "--no-snapshot")
