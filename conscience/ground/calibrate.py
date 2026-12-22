@@ -63,7 +63,8 @@ class Fit:
 
     @property
     def meets_bar(self) -> bool:
-        """The milestone's 85% — and better than doing nothing, which can score higher."""
+        """The milestone's 85% — better than doing nothing, which can score higher, and
+        tested on both kinds of label."""
         return checks.meets_bar(self.agreement, self.baseline)
 
 

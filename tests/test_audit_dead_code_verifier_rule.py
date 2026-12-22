@@ -1,7 +1,7 @@
 """Findings 28–29: one verifier pass rule, and no helpers nothing calls.
 
-The rule — held-out agreement reaches the bar and beats calling everything
-supported — used to be written three times: in calibration's Fit, in the
+The rule — held-out agreement reaches the bar, beats calling everything
+supported, and was tested on some sentence the owner said is shown — used to be written three times: in calibration's Fit, in the
 examples' verifier_passes(), and in the report. Now each asks checks.meets_bar.
 """
 
@@ -44,7 +44,7 @@ def reported_pass(agreement, baseline):
 
 @pytest.mark.parametrize("agreement, baseline", list(itertools.product(GRID, GRID)))
 def test_calibration_reports_and_examples_give_one_answer(agreement, baseline):
-    rule = agreement >= 0.85 and agreement > baseline          # the milestone's, as written
+    rule = agreement >= 0.85 and agreement > baseline and baseline > 0
     assert checks.meets_bar(agreement, baseline) is rule
     assert a_fit(agreement, baseline).meets_bar is rule
     assert passes((1, agreement, baseline)) is rule
