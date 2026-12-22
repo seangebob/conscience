@@ -93,6 +93,20 @@ def test_a_failed_step_stops_the_profile_and_says_why(tmp_path, monkeypatch):
     assert "something went wrong" in text and "failed: tiny" in text
 
 
+@pytest.mark.parametrize("name", ["runs #2", "what?", "100%41"])
+def test_counts_are_read_from_a_folder_whose_name_means_something_in_a_uri(tmp_path, name):
+    """SQLite cut the path at "#" or "?": the counts were lost, and an empty file
+    was left where the shorter path pointed."""
+    folder = tmp_path / name
+    folder.mkdir()
+    with closing(sqlite3.connect(folder / "memory.db")) as conn:
+        conn.execute("CREATE TABLE messages (id)")
+        conn.execute("INSERT INTO messages VALUES (1)")
+        conn.commit()
+    assert runner.counts(folder)["messages"] == 1
+    assert [p.name for p in tmp_path.iterdir()] == [name]
+
+
 # -- the script never writes over real data ----------------------------------
 
 def someones(folder):
