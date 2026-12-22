@@ -88,14 +88,15 @@ def review_every_sentence_checked(conn, found=None) -> Finding:
 
 
 def review_calibration_current(conn, found=None) -> Finding:
-    """The fit is the one today's labels give. Labelling after `ground` is normal,
+    """The run was calibrated to exactly today's labels. Labelling after `ground` is normal,
     so a mismatch is a nudge to re-run, not a fault."""
     ok = calibration_current(conn, _claims(conn, found))
     (calibrated,) = conn.execute(
         "SELECT calibrated FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
     return Finding("the cut is the one your labels give now", ok,
                    ("fitted to your labels" if calibrated else "not fitted: too few labels yet")
-                   if ok else "your labels changed since the last run",
+                   if ok else
+                   "your labels changed since the last run, or it did not record which it used",
                    "Re-run `uv run python -m conscience ground` to fit and score again",
                    advisory=True)
 

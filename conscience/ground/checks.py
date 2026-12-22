@@ -88,6 +88,7 @@ SCHEMA = [
         false_alarms     INTEGER,           -- of `shown` held-out labels
         shown            INTEGER,
         baseline         REAL,              -- agreement of calling everything supported
+        labels_fingerprint TEXT NOT NULL,   -- exactly which labels there were: a hash, no text
         CHECK (calibrated = (agreement IS NOT NULL))
     )""",
 ]
@@ -134,30 +135,40 @@ def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict)
     return list(rows.values())
 
 
-FIT_COLUMNS = ("low, fitted_on, tested_on, agreement, judge_alone, similarity_alone, balanced,"
-               " caught, not_shown, false_alarms, shown, baseline")
+def _label_units(found: list[Claim], have: dict) -> dict[tuple[str, str], str]:
+    """Each label that counts, by what it answers for: the sentence's key and the
+    evidence shown with it. `have` is gold.matching()."""
+    return {(c.key, judges.evidence_hash(c)): have[at] for c in found
+            if (at := (c.person_id, c.chat_kind, c.position)) in have}
+
+
+def labels_fingerprint(found: list[Claim], have: dict) -> str:
+    """Exactly which labels these are: every sentence, what it was shown with, and
+    the owner's answer. Made of hashes and answers, no text."""
+    return hashlib.sha256(json.dumps(
+        sorted([*unit, label] for unit, label in _label_units(found, have).items())
+    ).encode("utf-8")).hexdigest()
 
 
 def calibration_current(conn: sqlite3.Connection, found: list[Claim]) -> bool:
-    """Whether the last run's calibration is the one today's labels give: its
-    stored verdicts, fitted and scored again, match it in every number. The cut
-    and the agreement alone are not enough: labels can change what the verifier
-    was tested on, and so whether it passes, and leave both as they were."""
+    """Whether the last run was calibrated to exactly the labels that count now.
+    `found` is every sentence, checked or not. The labels are compared, not the
+    scores they give: different labels can score the same. A run from before
+    fingerprints cannot show which labels it used, so it is not current. A run
+    that was not calibrated is current until there are labels enough to fit."""
     from conscience.ground import calibrate
 
-    stored = {(p, k, pos): (s, j) for p, k, pos, s, j in conn.execute(
-        "SELECT person_id, chat_kind, position, similarity, judge FROM claim_checks")}
-    found = [c for c in found if (c.person_id, c.chat_kind, c.position) in stored]
-    answers = {at: judge for at, (_, judge) in stored.items()}
-    scores = [stored[(c.person_id, c.chat_kind, c.position)][0] for c in found]
-    rows = labelled(found, scores, answers, gold.matching(conn, found))
-    f = calibrate.fit(rows) if len(rows) >= gold.MINIMUM else None
-    run = conn.execute(f"SELECT calibrated, {FIT_COLUMNS} FROM ground_runs"
-                       " ORDER BY rowid DESC LIMIT 1").fetchone()
-    if f is None or not run[0]:
-        return f is None and not run[0]
-    return run[1:] == (f.low, f.fitted_on, f.tested_on, f.agreement, f.judge_alone,
-                       f.similarity_alone, f.balanced, *f.caught, *f.false_alarms, f.baseline)
+    have = gold.matching(conn, found)
+    (calibrated,) = conn.execute(
+        "SELECT calibrated FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
+    if not calibrated:
+        units = _label_units(found, have)
+        return len(units) < gold.MINIMUM or len({calibrate.held_out(k) for k, _ in units}) < 2
+    if "labels_fingerprint" not in {c[1] for c in conn.execute("PRAGMA table_info(ground_runs)")}:
+        return False
+    (used,) = conn.execute(
+        "SELECT labels_fingerprint FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
+    return used == labels_fingerprint(found, have)
 
 
 def generation(found: list[Claim]) -> str:
@@ -222,14 +233,14 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
             "INSERT INTO ground_runs (run_at, embedder, judge_model, judge_version, low,"
             " calibrated, claims, fitted_on, tested_on, agreement, agreement_low,"
             " agreement_high, judge_alone, similarity_alone, balanced, caught, not_shown,"
-            " false_alarms, shown, baseline)"
-            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            " false_alarms, shown, baseline, labels_fingerprint)"
+            " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), embedder.model_id,
              judge.model_id if judge else None, judges.CURRENT.version if judge else None,
              low, int(f is not None), len(rows),
              *((f.fitted_on, f.tested_on, f.agreement, *f.interval, f.judge_alone,
                 f.similarity_alone, f.balanced, *f.caught, *f.false_alarms, f.baseline)
-               if f else (None,) * 13)))
+               if f else (None,) * 13), labels_fingerprint(found, labels_used)))
         conn.execute("COMMIT")
     except BaseException:
         conn.execute("ROLLBACK")

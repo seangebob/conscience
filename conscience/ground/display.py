@@ -38,7 +38,8 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
     checks = {(p, k, pos): (s, j, t, v) for p, k, pos, s, j, t, v in conn.execute(
         "SELECT person_id, chat_kind, position, similarity, judge, tier, verdict"
         " FROM claim_checks")}
-    found = [c for c in load_claims(conn) if (c.person_id, c.chat_kind, c.position) in checks]
+    every = load_claims(conn)
+    found = [c for c in every if (c.person_id, c.chat_kind, c.position) in checks]
     if not found:
         print("Nothing checked yet. Run `uv run python -m conscience ground` first.", file=out)
         return 0
@@ -55,17 +56,17 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
         _show(conn, c, "you said not shown", out)
 
     passes = verifier_passes(conn)
-    # A pass or fail is about the labels it was scored on: once they change, it
-    # says nothing until `ground` fits and scores again.
-    stale = passes is not None and not calibration_current(conn, found)
+    # A pass or fail is about the labels it was scored on: unless they are
+    # exactly the ones there now, it says nothing until `ground` runs again.
+    stale = passes is not None and not calibration_current(conn, every)
     if stale:
         passes = None
     caught = sorted((c for c in found if at(c)[3] == "unsupported"),
                     key=lambda c: (at(c)[2], at(c)[0]))
     title = "Caught by the verifier" if passes else (
         "Flagged by the verifier — NOT caught fabrications, because it "
-        + ("was calibrated before your labels or sentences changed (run `uv run python -m conscience"
-           " ground` again)" if stale else
+        + ("is not known to be calibrated to your labels as they are now (run `uv run python -m"
+           " conscience ground` again)" if stale else
            "is below the bar" if passes is False else "is not calibrated to your labels yet"))
     print(f"\n\n{title}: {len(caught):,} of {len(found):,}"
           + (f", the first {min(n, len(caught))} shown" if len(caught) > n else ""), file=out)
@@ -78,7 +79,7 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
           f" {sum(mine(c) is not None for c in found):,} labelled", file=out)
     for c in wrong[:n]:
         s, j, t, v = at(c)
-        # After a change, nothing says which labels the run saw.
+        # Not the run's own labels: this one may never have been in it.
         side = "" if stale else ("; a label it was scored on" if held_out(c.key) else
                                  "; a label it was fitted to")
         said = "shown" if mine(c) == "supported" else "not shown"
