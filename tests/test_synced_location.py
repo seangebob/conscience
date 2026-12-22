@@ -134,3 +134,50 @@ def test_default_data_dir_is_outside_the_repo():
     repo = Path(__file__).resolve().parent.parent
     assert repo not in DEFAULT_DATA_DIR.parents
     assert synced_location(DEFAULT_DATA_DIR) is None
+
+
+def _judge_trial():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("judge_trial", SCRIPT.parent / "judge_trial.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script
+
+
+@pytest.fixture
+def cloud_storage(tmp_path):
+    """A folder synced by path alone, as ~/Library/CloudStorage is: no marker to set."""
+    d = tmp_path / "Library" / "CloudStorage" / "Dropbox"
+    d.mkdir(parents=True)
+    return d
+
+
+def test_judge_trial_creates_no_database_in_a_synced_folder(cloud_storage):
+    import io
+    target = cloud_storage / "data" / "memory.db"
+    out = io.StringIO()
+    assert _judge_trial().main(["--variants", "fair"], db=target, model=object(), out=out) == 1
+    assert "No labels yet" in out.getvalue()
+    assert not target.parent.exists(), "nothing should be created"
+
+
+def test_judge_trial_refuses_a_database_in_a_synced_folder(cloud_storage):
+    target = cloud_storage / "memory.db"
+    with sqlite3.connect(target) as conn:
+        conn.execute("CREATE TABLE gold_labels (x)")
+    before = target.read_bytes()
+    with pytest.raises(SyncedLocationError, match="cloud-synced"):
+        _judge_trial().main(["--variants", "fair"], db=target, model=object())
+    assert target.read_bytes() == before
+
+
+def test_judge_trial_keeps_the_database_private(tmp_path):
+    import io
+    target = tmp_path / "data" / "memory.db"
+    target.parent.mkdir(mode=0o755)
+    with sqlite3.connect(target) as conn:
+        conn.execute("CREATE TABLE t (x)")
+    target.chmod(0o644)
+    _judge_trial().main(["--variants", "fair"], db=target, model=object(), out=io.StringIO())
+    assert target.stat().st_mode & 0o777 == 0o600
+    assert target.parent.stat().st_mode & 0o777 == 0o700
