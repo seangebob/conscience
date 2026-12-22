@@ -1,5 +1,6 @@
 """M7: each kept sentence checked against the messages it cites."""
 
+import itertools
 import json
 
 import numpy as np
@@ -1217,19 +1218,19 @@ def test_examples_after_a_label_changes_show_flags_not_catches(many, answer):
     assert "Caught by the verifier" in examples(many)
     review(many, [answer, "q"], only="n")
     text = examples(many)
-    assert "NOT caught fabrications, because it was calibrated before your labels" in text
+    assert "NOT caught fabrications, because it is not known to be calibrated to your labels" in text
     assert "Caught by the verifier" not in text and "Quote the catches" not in text
     assert "a label it was" not in text
     if answer == "y":
         ground(many, FakeEmbedder(), judged_right(many))
-        assert "calibrated before your labels" not in examples(many)
+        assert "not known to be calibrated" not in examples(many)
 
 
 def test_examples_of_a_failed_run_whose_labels_changed_say_so(many):
     ground(many, FakeEmbedder(), FakeJudge(default="no"))
     review(many, ["n", "q"], only="y")
     text = examples(many)
-    assert "calibrated before your labels" in text and "is below the bar" not in text
+    assert "not known to be calibrated" in text and "is below the bar" not in text
 
 
 def test_a_label_change_that_leaves_cut_and_agreement_alone_is_still_stale(many, monkeypatch):
@@ -1241,6 +1242,80 @@ def test_a_label_change_that_leaves_cut_and_agreement_alone_is_still_stale(many,
     many.execute("DELETE FROM gold_labels WHERE claim_key = ?", (key,))
     assert not checks.calibration_current(many, claims(many))
     assert "Caught by the verifier" not in examples(many)
+
+
+def _unlabel(conn, claim):
+    """Take one label away; returns what puts it back."""
+    rows = {name: conn.execute(f"SELECT * FROM {name} WHERE claim_key = ?", (claim.key,)).fetchall()
+            for name in ("gold_labels", "gold_answers")}
+    for name in rows:
+        conn.execute(f"DELETE FROM {name} WHERE claim_key = ?", (claim.key,))
+
+    def back():
+        for name, had in rows.items():
+            for row in had:
+                conn.execute(f"INSERT INTO {name} VALUES ({', '.join('?' * len(row))})", row)
+    return back
+
+
+def test_a_label_swapped_for_one_that_scores_the_same_is_stale(many):
+    """One held-out label replaced by another of the same kind: every number of
+    the calibration stays, but the new label was never in it."""
+    class Alike(FakeEmbedder):
+        """Every sentence equally like its sources, so no score tells two labels apart."""
+        def encode(self, texts):
+            return np.tile([1.0, 0.0], (len(texts), 1))
+
+    numbers = lambda: many.execute(  # noqa: E731
+        "SELECT low, fitted_on, tested_on, agreement, judge_alone, similarity_alone, balanced,"
+        " caught, not_shown, false_alarms, shown, baseline FROM ground_runs").fetchone()
+    held = [c for c in claims(many) if held_out(c.key)]
+    was, now = next((a, b) for a, b in itertools.combinations(held, 2)
+                    if a.position % 2 == b.position % 2)
+    label_now = _unlabel(many, now)
+    ground(many, Alike(), judged_right(many))
+    before = numbers()
+    assert checks.calibration_current(many, claims(many))
+    label_was = _unlabel(many, was)
+    label_now()
+    assert not checks.calibration_current(many, claims(many))
+    text = examples(many)
+    assert "Caught by the verifier" not in text and "a label it was" not in text
+    cut = {f.name: f for f in verify_ground.run_checks(many)}[
+        "the cut is the one your labels give now"]
+    assert not cut.ok and cut.advisory
+    ground(many, Alike(), judged_right(many))
+    assert numbers() == before                       # the scores alone could not tell
+    assert checks.calibration_current(many, claims(many))
+    _unlabel(many, now)
+    label_was()                                      # the first labels again, the second run
+    assert not checks.calibration_current(many, claims(many))
+
+
+def test_a_label_put_back_as_it_was_is_current_again(many):
+    ground(many, FakeEmbedder(), judged_right(many))
+    back = _unlabel(many, claims(many)[0])
+    assert not checks.calibration_current(many, claims(many))
+    back()
+    assert checks.calibration_current(many, claims(many))
+
+
+def test_a_run_from_before_fingerprints_confirms_nothing_until_run_again(many):
+    ground(many, FakeEmbedder(), judged_right(many))
+    many.execute("ALTER TABLE ground_runs DROP COLUMN labels_fingerprint")
+    assert "not known to be calibrated" in examples(many)
+    assert not failed(many)                          # a nudge, not a fault
+    ground(many, FakeEmbedder(), judged_right(many))
+    assert "Caught by the verifier" in examples(many)
+
+
+def test_an_uncalibrated_run_is_current_until_there_are_labels_to_fit(many, monkeypatch):
+    monkeypatch.setattr(gold, "MINIMUM", 13)
+    ground(many, FakeEmbedder(), judged_right(many))
+    _unlabel(many, claims(many)[0])
+    assert checks.calibration_current(many, claims(many))
+    monkeypatch.setattr(gold, "MINIMUM", 10)
+    assert not checks.calibration_current(many, claims(many))
 
 
 def test_passing_means_the_bar_and_beating_doing_nothing(many):
