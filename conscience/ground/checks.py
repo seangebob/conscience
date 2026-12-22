@@ -138,6 +138,32 @@ def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict)
     return list(rows.values())
 
 
+FIT_COLUMNS = ("low, fitted_on, tested_on, agreement, judge_alone, similarity_alone, balanced,"
+               " caught, not_shown, false_alarms, shown, baseline")
+
+
+def calibration_current(conn: sqlite3.Connection, found: list[Claim]) -> bool:
+    """Whether the last run's calibration is the one today's labels give: its
+    stored verdicts, fitted and scored again, match it in every number. The cut
+    and the agreement alone are not enough: labels can change what the verifier
+    was tested on, and so whether it passes, and leave both as they were."""
+    from conscience.ground import calibrate
+
+    stored = {(p, k, pos): (s, j) for p, k, pos, s, j in conn.execute(
+        "SELECT person_id, chat_kind, position, similarity, judge FROM claim_checks")}
+    found = [c for c in found if (c.person_id, c.chat_kind, c.position) in stored]
+    answers = {at: judge for at, (_, judge) in stored.items()}
+    scores = [stored[(c.person_id, c.chat_kind, c.position)][0] for c in found]
+    rows = labelled(found, scores, answers, gold.matching(conn, found))
+    f = calibrate.fit(rows) if len(rows) >= gold.MINIMUM else None
+    run = conn.execute(f"SELECT calibrated, {FIT_COLUMNS} FROM ground_runs"
+                       " ORDER BY rowid DESC LIMIT 1").fetchone()
+    if f is None or not run[0]:
+        return f is None and not run[0]
+    return run[1:] == (f.low, f.fitted_on, f.tested_on, f.agreement, f.judge_alone,
+                       f.similarity_alone, f.balanced, *f.caught, *f.false_alarms, f.baseline)
+
+
 def generation(found: list[Claim]) -> str:
     """Which sentences, each with what it was shown and whether it is still
     current: what a run's verdicts, and the labels it fits to, are about."""

@@ -1209,6 +1209,40 @@ def test_an_uncalibrated_verifier_shows_flags_not_catches(narrated):
     assert "Sentences YOU labelled as not shown by the messages they cite: 0 of 0 labelled" in text
 
 
+@pytest.mark.parametrize("answer", ["y", "d"])
+def test_examples_after_a_label_changes_show_flags_not_catches(many, answer):
+    """The pass was scored on labels that have since changed: no catch is
+    confirmed until `ground` runs again."""
+    ground(many, FakeEmbedder(), judged_right(many))
+    assert "Caught by the verifier" in examples(many)
+    review(many, [answer, "q"], only="n")
+    text = examples(many)
+    assert "NOT caught fabrications, because it was calibrated before your labels" in text
+    assert "Caught by the verifier" not in text and "Quote the catches" not in text
+    assert "a label it was" not in text
+    if answer == "y":
+        ground(many, FakeEmbedder(), judged_right(many))
+        assert "calibrated before your labels" not in examples(many)
+
+
+def test_examples_of_a_failed_run_whose_labels_changed_say_so(many):
+    ground(many, FakeEmbedder(), FakeJudge(default="no"))
+    review(many, ["n", "q"], only="y")
+    text = examples(many)
+    assert "calibrated before your labels" in text and "is below the bar" not in text
+
+
+def test_a_label_change_that_leaves_cut_and_agreement_alone_is_still_stale(many, monkeypatch):
+    """One label fewer on the fitting side: the held-out score cannot move."""
+    monkeypatch.setattr(gold, "MINIMUM", 5)
+    ground(many, FakeEmbedder(), judged_right(many))
+    key = next(c.key for c in claims(many) if not held_out(c.key))
+    many.execute("DELETE FROM gold_answers WHERE claim_key = ?", (key,))
+    many.execute("DELETE FROM gold_labels WHERE claim_key = ?", (key,))
+    assert not checks.calibration_current(many, claims(many))
+    assert "Caught by the verifier" not in examples(many)
+
+
 def test_passing_means_the_bar_and_beating_doing_nothing(many):
     from conscience.ground.checks import verifier_passes
 

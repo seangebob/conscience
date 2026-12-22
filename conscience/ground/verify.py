@@ -10,7 +10,7 @@ import sqlite3
 
 from conscience.graph.verify import report  # noqa: F401  (one printer for M3–M7)
 from conscience.ground import judge as judges
-from conscience.ground.checks import verdict
+from conscience.ground.checks import calibration_current, verdict
 from conscience.ground.evidence import claims as load_claims
 from conscience.resolve.verify import Finding, _q
 
@@ -90,24 +90,11 @@ def review_every_sentence_checked(conn, found=None) -> Finding:
 def review_calibration_current(conn, found=None) -> Finding:
     """The fit is the one today's labels give. Labelling after `ground` is normal,
     so a mismatch is a nudge to re-run, not a fault."""
-    from conscience.ground import calibrate, gold
-    from conscience.ground.checks import labelled
-
-    run = conn.execute("SELECT calibrated, low, agreement FROM ground_runs"
-                       " ORDER BY rowid DESC LIMIT 1").fetchone()
-    found = _claims(conn, found)
-    stored = {(p, k, pos): (s, j) for p, k, pos, s, j in conn.execute(
-        "SELECT person_id, chat_kind, position, similarity, judge FROM claim_checks")}
-    found = [c for c in found if (c.person_id, c.chat_kind, c.position) in stored]
-    at = [stored[(c.person_id, c.chat_kind, c.position)] for c in found]
-    rows = labelled(found, [s for s, _ in at],
-                    {(c.person_id, c.chat_kind, c.position): j for c, (_, j) in zip(found, at)},
-                    gold.matching(conn, found))
-    fit = calibrate.fit(rows) if len(rows) >= gold.MINIMUM else None
-    now = (1, fit.low, fit.agreement) if fit else (0,)
-    ok = tuple(run[:3] if fit else run[:1]) == now
+    ok = calibration_current(conn, _claims(conn, found))
+    (calibrated,) = conn.execute(
+        "SELECT calibrated FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
     return Finding("the cut is the one your labels give now", ok,
-                   ("fitted to your labels" if fit else "not fitted: too few labels yet")
+                   ("fitted to your labels" if calibrated else "not fitted: too few labels yet")
                    if ok else "your labels changed since the last run",
                    "Re-run `uv run python -m conscience ground` to fit and score again",
                    advisory=True)
