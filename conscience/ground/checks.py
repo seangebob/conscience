@@ -46,8 +46,12 @@ def meets_bar(agreement: float, baseline: float) -> bool:
     """Whether a verifier passes: its held-out agreement with the owner reaches
     the milestone's 85%, and beats calling everything supported (`baseline`),
     which can score higher. The one statement of the rule: calibration, the
-    report and the examples all ask here."""
-    return agreement >= BAR and agreement > baseline
+    report and the examples all ask here.
+
+    `baseline` is the share of held-out labels that say "shown", so at 0 the
+    verifier was never tested on a sentence the owner said is shown: calling
+    everything unsupported would agree 100% and pass. At 1 it cannot beat it."""
+    return agreement >= BAR and agreement > baseline > 0
 
 SCHEMA = [
     f"""CREATE TABLE claim_checks (
@@ -327,7 +331,8 @@ def format_report(r: dict) -> str:
         f"  caught {f['caught']:,} of the {f['not_shown']:,} you said are not shown"
         + (f" ({pct(f['caught'] / f['not_shown'])}, 95% interval {pct(c_lo)}–{pct(c_hi)})"
            if f["not_shown"] else " — none in the held-out half, so catching is untested"),
-        f"  flagged {f['false_alarms']:,} of the {f['shown']:,} you said are shown, by mistake",
+        f"  flagged {f['false_alarms']:,} of the {f['shown']:,} you said are shown, by mistake"
+        + ("" if f["shown"] else " — none in the held-out half, so accepting is untested"),
         # With one kind of label held out, "balanced" is only agreement on that
         # kind: printed as balanced accuracy it reads as a measurement it is not.
         (f"  balanced accuracy {pct(f['balanced'])}   similarity alone {pct(f['similarity_alone'])}"
@@ -335,7 +340,9 @@ def format_report(r: dict) -> str:
         if f["not_shown"] and f["shown"] else
         "  balanced accuracy untested: the held-out half has only one kind of label",
         ("meets" if meets else "BELOW") + f" the {pct(BAR)} bar"
-        + ("" if beats or f["agreement"] < BAR else ": above it only by calling things supported"),
+        + ("" if meets or f["agreement"] < BAR else
+           ": above it only by calling things supported" if not beats else
+           ": never tested on a sentence you said is shown"),
         "",
         # A verifier below the bar has not shown it can tell the two kinds apart,
         # so its count is not a rate of anything: say so rather than print it as one.

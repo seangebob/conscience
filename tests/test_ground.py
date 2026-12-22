@@ -833,6 +833,19 @@ def test_without_a_judge_nothing_is_called_supported():
     assert f.similarity_alone > f.balanced     # similarity alone could accept; ground does not
 
 
+def test_a_verifier_never_tested_on_a_shown_sentence_does_not_pass():
+    """Only "not shown" labels held out: calling everything unsupported agrees 100%."""
+    every_no = lambda k, i: Labelled(k, 0.1 + (i % 7) / 100, "no", "unsupported")  # noqa: E731
+    f = fit(rows_for(False, 30, separable) + rows_for(True, 30, every_no))
+    assert f.agreement == 1.0 and f.baseline == 0.0 and f.false_alarms == (0, 0)
+    assert not f.meets_bar
+    text = checks.format_report(report_with(agreement=1.0, baseline=0.0, caught=30,
+                                            not_shown=30, false_alarms=0, shown=0))
+    assert "BELOW the 85% bar: never tested on a sentence you said is shown" in text
+    assert "so accepting is untested" in text
+    assert "BY THE VERIFIER: not a measurement" in text
+
+
 def test_an_empty_half_cannot_be_fitted():
     assert fit(rows_for(False, 10, separable)) is None
 
