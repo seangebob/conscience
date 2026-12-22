@@ -11,15 +11,16 @@ conscience/ground/trial.py.
 """
 
 import argparse
-import sqlite3
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from conscience import netguard  # noqa: E402
-from conscience.db import MEMORY_DB  # noqa: E402
+from conscience.db import MEMORY_DB, SyncedLocationError, open_memory  # noqa: E402
 from conscience.ground import trial  # noqa: E402
 from conscience.narrate import llm  # noqa: E402
+
+NO_LABELS = "No labels yet: run `uv run python -m conscience ground --label` first."
 
 
 def main(argv=None, db: Path = MEMORY_DB, model=None, out=None) -> int:
@@ -30,9 +31,14 @@ def main(argv=None, db: Path = MEMORY_DB, model=None, out=None) -> int:
                         help="every 'not shown' label plus N 'shown' ones")
     args = parser.parse_args(argv)
     out = out or sys.stdout
-    conn = sqlite3.connect(db)
+    # open_memory, as every command does: it refuses a cloud-synced folder and keeps
+    # the database private. It would also create one, so a missing file is no labels.
+    if not Path(db).exists():
+        print(NO_LABELS, file=out)
+        return 1
+    conn = open_memory(db)
     if not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'gold_labels'").fetchone():
-        print("No labels yet: run `uv run python -m conscience ground --label` first.", file=out)
+        print(NO_LABELS, file=out)
         return 1
     model = model or llm.Ollama()
     tick = lambda name, i, n: print(f"  {name}: asking about sentence {i} of {n}…",  # noqa: E731
@@ -46,6 +52,6 @@ if __name__ == "__main__":
     netguard.install()
     try:
         sys.exit(main())
-    except llm.ModelUnavailable as error:
+    except (llm.ModelUnavailable, SyncedLocationError) as error:
         print(f"judge_trial: {error}", file=sys.stderr)
         sys.exit(1)
