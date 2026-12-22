@@ -14,7 +14,7 @@ import sys
 
 from conscience.ground import gold
 from conscience.ground.calibrate import held_out
-from conscience.ground.checks import verifier_passes
+from conscience.ground.checks import calibration_current, verifier_passes
 from conscience.ground.evidence import claims as load_claims
 from conscience.signal.display import _who
 
@@ -55,11 +55,18 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
         _show(conn, c, "you said not shown", out)
 
     passes = verifier_passes(conn)
+    # A pass or fail is about the labels it was scored on: once they change, it
+    # says nothing until `ground` fits and scores again.
+    stale = passes is not None and not calibration_current(conn, found)
+    if stale:
+        passes = None
     caught = sorted((c for c in found if at(c)[3] == "unsupported"),
                     key=lambda c: (at(c)[2], at(c)[0]))
     title = "Caught by the verifier" if passes else (
         "Flagged by the verifier — NOT caught fabrications, because it "
-        + ("is below the bar" if passes is False else "is not calibrated to your labels yet"))
+        + ("was calibrated before your labels or sentences changed (run `uv run python -m conscience"
+           " ground` again)" if stale else
+           "is below the bar" if passes is False else "is not calibrated to your labels yet"))
     print(f"\n\n{title}: {len(caught):,} of {len(found):,}"
           + (f", the first {min(n, len(caught))} shown" if len(caught) > n else ""), file=out)
     for c in caught[:n]:
@@ -71,9 +78,11 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
           f" {sum(mine(c) is not None for c in found):,} labelled", file=out)
     for c in wrong[:n]:
         s, j, t, v = at(c)
-        side = "a label it was scored on" if held_out(c.key) else "a label it was fitted to"
+        # After a change, nothing says which labels the run saw.
+        side = "" if stale else ("; a label it was scored on" if held_out(c.key) else
+                                 "; a label it was fitted to")
         said = "shown" if mine(c) == "supported" else "not shown"
-        _show(conn, c, f"you said {said}, it said {v} ({_why(s, j, t)}); {side}", out)
+        _show(conn, c, f"you said {said}, it said {v} ({_why(s, j, t)}){side}", out)
     print("\nQuote " + ("the catches you choose" if passes else
                         "from the sentences you labelled not shown")
           + " in docs/results.md, with the misses beside them.", file=out)
