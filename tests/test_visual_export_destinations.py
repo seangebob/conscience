@@ -48,7 +48,8 @@ def cli_data(tmp_path, monkeypatch):
     return data
 
 
-@pytest.mark.parametrize("name", ["visual", "index.html", "app.js", "style.css", "data.js"])
+@pytest.mark.parametrize("name", ["visual", "index.html", "app.js", "explore.js", "style.css",
+                                  "data.js", "messages.js"])
 def test_any_link_is_refused_even_to_a_local_folder(tmp_path, cli_data, capsys, name):
     """Not only synced storage: the page stays in the data folder, full stop."""
     elsewhere = tmp_path / "elsewhere"
@@ -95,7 +96,7 @@ def test_a_repeat_export_replaces_the_files_and_stays_owner_only(cli_data):
     visual = cli_data / "visual"
     (visual / "data.js").chmod(0o644)
     assert main(["visual"]) == 0
-    assert sorted(p.name for p in visual.iterdir()) == ["app.js", "data.js", "index.html", "style.css"]
+    assert sorted(p.name for p in visual.iterdir()) == ["app.js", "data.js", "explore.js", "index.html", "messages.js", "style.css"]
     assert stat.S_IMODE(visual.stat().st_mode) == 0o700
     assert all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in visual.iterdir())
     assert "synthetic private payload" in (visual / "data.js").read_text()
@@ -161,7 +162,7 @@ def test_overlapping_exports_each_publish_their_own_page(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", replace)
     visual.write(None, folder)                    # the first: must not raise
     assert '"who":"first"' in (folder / "data.js").read_text()
-    assert sorted(p.name for p in folder.iterdir()) == ["app.js", "data.js", "index.html", "style.css"]
+    assert sorted(p.name for p in folder.iterdir()) == ["app.js", "data.js", "explore.js", "index.html", "messages.js", "style.css"]
 
 
 def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):

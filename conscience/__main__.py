@@ -373,14 +373,14 @@ def cmd_ground(label: bool = False, examples: bool = False, n: int = 5,
     return 0 if verify_ground.report(verify_ground.run_checks(mem)) else 1
 
 
-def cmd_visual(open_it: bool) -> int:
+def cmd_visual(open_it: bool, messages: bool = False) -> int:
     """Write the page into the data folder. Counts only: the page itself shows text."""
     from conscience import visual
     from conscience.db import DATA_DIR, MEMORY_DB, ensure_local, open_memory
 
     folder = DATA_DIR / "visual"
     ensure_local(folder.parent)
-    print(visual.format_report(visual.write(open_memory(MEMORY_DB), folder), folder))
+    print(visual.format_report(visual.write(open_memory(MEMORY_DB), folder, messages), folder))
     if open_it:
         subprocess.run(["open", str(folder / "index.html")], check=False)
     return 0
@@ -545,6 +545,9 @@ def main(argv=None) -> int:
                     help="fail without the pinned model, rather than check by similarity alone")
     vi = sub.add_parser("visual", help="M8: write the graph and timeline page (it shows message text)")
     vi.add_argument("--open", action="store_true", help="open it in your browser, from disk")
+    vi.add_argument("--messages", action="store_true",
+                    help="also write every message, to search and read in the page (your whole"
+                         " history, in the data folder)")
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
@@ -582,7 +585,7 @@ def main(argv=None) -> int:
             return cmd_ground(args.label, args.examples, args.n, args.labelled, args.only,
                               args.require_model)
         if args.command == "visual":
-            return cmd_visual(args.open)
+            return cmd_visual(args.open, args.messages)
         if args.command == "places":
             return cmd_places(args.n, args.rejected)
         if args.command == "suggestions":

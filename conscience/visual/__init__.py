@@ -1,33 +1,42 @@
 """M8: the graph and the timeline, as a page that opens from disk.
 
-`conscience visual` writes four files into the data folder: the page, its
-script and style (copied from page/ here) and data.js, the export. The page
-loads nothing else — no library, no font, no server, not even on loopback —
-so it opens with wifi off and cannot reach anything with it on. It shows
-message text, so it lives with the data: owner-only, never cloud-synced,
-never in the repo.
+`conscience visual` writes the page into the data folder: its markup, scripts
+and style (copied from page/ here), data.js, the export, and messages.js, the
+message explorer's index. The page loads nothing else — no library, no font,
+no server, not even on loopback — so it opens with wifi off and cannot reach
+anything with it on. It shows message text, so it lives with the data:
+owner-only, never cloud-synced, never in the repo.
+
+The explorer's messages are the whole history, so they are written only with
+`--messages`: then messages.js lists every conversation and messages-NNNN.js
+hold the messages, a chunk each. Without it messages.js says there are none,
+and any chunk an earlier export left is removed, so leaving the flag off takes
+the history back out of the folder.
 """
 
 import fcntl
 import json
 import os
+import re
 import secrets
 import stat
 from pathlib import Path
 
 PAGE = Path(__file__).parent / "page"
-FILES = ("index.html", "app.js", "style.css")
+FILES = ("index.html", "app.js", "explore.js", "style.css")
+CHUNK_FILE = re.compile(r"messages-\d{4,}\.js")
 
 
 class UnsafeDestination(OSError):
     """The page would be written through a link, out of the data folder."""
 
 
-def write(conn, folder: Path) -> dict:
+def write(conn, folder: Path, messages: bool = False) -> dict:
     """Export memory.db and write the page into `folder`. Returns counts only.
+    With `messages`, every message too, for the explorer.
 
     The page holds names and message text, so it is written only into a real
-    folder, never through a link: if `folder` or any of the four files is a
+    folder, never through a link: if `folder` or any of its files is a
     symlink, or a file with a second name elsewhere (a hard link), nothing is
     written and UnsafeDestination says which. O_NOFOLLOW guards only the last
     name, so the folder actually opened must be the one checked (same device
@@ -44,12 +53,15 @@ def write(conn, folder: Path) -> dict:
     folder, and so read memory.db; a swap into a synced folder is still caught.
     """
     from conscience.db import ensure_local
-    from conscience.visual import export
+    from conscience.visual import explore, export
 
     data = export.build(conn)
-    payload = "window.CONSCIENCE = " + json.dumps(data, ensure_ascii=True, separators=(",", ":")) + ";\n"
     contents = {name: (PAGE / name).read_bytes() for name in FILES}
-    contents["data.js"] = payload.encode()
+    contents["data.js"] = _script("window.CONSCIENCE = ", data, ";\n")
+    index, chunks = explore.build(conn) if messages else (None, [])
+    contents["messages.js"] = _script("window.CONSCIENCE_MESSAGES = ", index, ";\n")
+    for n, rows in enumerate(chunks):
+        contents[explore.chunk_name(n)] = _script(f"window.CONSCIENCE_CHUNK({n}, ", rows, ");\n")
 
     folder = Path(folder)
     if folder.is_symlink():
@@ -71,9 +83,19 @@ def write(conn, folder: Path) -> dict:
             _check(folder, name, dir_fd)
         for name, body in contents.items():
             _put(name, body, dir_fd)
+        for name in os.listdir(dir_fd):     # an earlier, larger or opted-in export's chunks
+            if CHUNK_FILE.fullmatch(name) and name not in contents:
+                os.unlink(name, dir_fd=dir_fd)
     finally:
         os.close(dir_fd)
-    return export.counts(data)
+    return {**export.counts(data), "explorer": index["total"] if index else None}
+
+
+def _script(head: str, value, tail: str) -> bytes:
+    """A value as a script that hands it to the page. ASCII only: every other
+    character, U+2028 and emoji included, goes in as an escape, so no text can
+    end the statement or be misread by an encoding."""
+    return (head + json.dumps(value, ensure_ascii=True, separators=(",", ":")) + tail).encode()
 
 
 def _check(folder: Path, name: str, dir_fd: int) -> None:
@@ -125,6 +147,10 @@ def format_report(counts: dict, folder: Path) -> str:
         f"edges                     {counts['edges']:>6,}",
         f"narrations                {counts['narrated']:>6,}   people with one",
         f"sentences                 {counts['sentences']:>6,}   with {counts['citations']:,} citations, each opening its message",
+        "",
+        (f"messages to explore        {counts['explorer']:>6,}   your whole history, in this folder"
+         if counts.get("explorer") is not None else
+         "messages to explore            —   not written: add --messages to explore every message"),
         "",
         f"wrote {folder / 'index.html'}",
         "It shows message text: open it yourself (add --open), and keep it where it is.",

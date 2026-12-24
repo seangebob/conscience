@@ -2,19 +2,25 @@
 // tests can hold what it does without a browser. Nothing here is fetched.
 //
 //   node page_harness.js <app.js> <data.json> <check.js>
+//   node page_harness.js --page <folder> <check.js>
 //
-// check.js is the body of a function given `page` (below); what it returns is
-// printed as JSON. Only the parts of the DOM the page uses are here.
+// The second form runs a page `conscience visual` wrote, its scripts in the
+// order index.html names them; a <script> the page adds later (a chunk of
+// messages) is read from the same folder, as a browser opening it from disk
+// would. check.js is the body of an async function given `page` (below); what
+// it returns is printed as JSON. Only the parts of the DOM the page uses are here.
 "use strict";
 
 const fs = require("fs");
+const path = require("path");
 const vm = require("vm");
 
 class Node_ {
   constructor(tag) {
     this.tagName = tag; this.children = []; this.parent = null; this.attrs = {};
     this.style = {}; this.dataset = {}; this.listeners = {}; this._text = "";
-    this.disabled = false; this.value = ""; this.max = "";
+    this.disabled = false; this.value = ""; this.max = ""; this.hidden = false;
+    this.scrollTop = 0; this.scrollHeight = 0;
     const classes = new Set();
     this.classList = {
       toggle: (c, on) => { (on === undefined ? !classes.has(c) : on) ? classes.add(c) : classes.delete(c); },
@@ -26,6 +32,9 @@ class Node_ {
   getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; }
   append(...kids) {
     for (const kid of kids) { if (kid.parent) kid.remove(); kid.parent = this; this.children.push(kid); }
+  }
+  prepend(...kids) {
+    const rest = this.children; this.children = []; this.append(...kids); this.children.push(...rest);
   }
   replaceChildren(...kids) { for (const kid of this.children) kid.parent = null; this.children = []; this.append(...kids); }
   remove() {
@@ -47,15 +56,30 @@ class Node_ {
   getBoundingClientRect() { return { width: this.width || 0, height: this.height || 0 }; }
 }
 
-const [, , appPath, dataPath, checkPath] = process.argv;
+const folderMode = process.argv[2] === "--page";
+const [appPath, dataPath, checkPath] = folderMode ? [null, null, process.argv[4]] : process.argv.slice(2);
+const folder = folderMode ? process.argv[3] : null;
 const ids = {};
 for (const [id, tag] of [["graph", "svg"], ["week", "input"], ["when", "output"], ["panel", "aside"],
-                         ["play", "button"], ["spark", "svg"]]) {
+                         ["play", "button"], ["spark", "svg"],
+                         // the message explorer (explore.js)
+                         ["explorer", "section"], ["graph-view", "main"], ["timeline", "footer"],
+                         ["legend", "p"], ["to-graph", "button"], ["to-messages", "button"],
+                         ["ex-person", "input"], ["ex-people", "ul"], ["ex-kind", "select"],
+                         ["ex-convos", "ul"], ["ex-text", "input"], ["ex-from", "input"],
+                         ["ex-to", "input"], ["ex-who", "select"], ["ex-clear", "button"],
+                         ["ex-status", "p"], ["ex-messages", "ol"], ["ex-pages", "nav"]]) {
   ids[id] = new Node_(tag); ids[id].id = id;
 }
 ids.graph.width = 900; ids.graph.height = 600;
 const body = new Node_("body");
 body.append(...Object.values(ids));
+
+// A <script> added to the head: read from the page's folder once the test
+// lets time pass (page.settle), then its load or error event, as in a browser.
+const head = new Node_("head");
+const added = [];
+head.append = (...kids) => { for (const kid of kids) { kid.parent = head; added.push(kid); } };
 
 let clock = 0, nextTimer = 1;
 const timers = new Map();
@@ -64,7 +88,7 @@ const cancel = id => timers.delete(id);
 const windowListeners = {};
 
 const document = {
-  body, activeElement: body,
+  body, head, activeElement: body,
   createElement: tag => new Node_(tag),
   createElementNS: (_, tag) => new Node_(tag),
   createTextNode: text => { const t = new Node_("#text"); t._text = String(text); return t; },
@@ -103,6 +127,30 @@ const page = {
     context.layout = (...args) => { counter.calls += 1; return real(...args); };
     return counter;
   },
+  // Let the page's waiting finish: chunks it asked for are read, timers run
+  // (a typing pause, say), and promises resolve, until nothing is left.
+  scriptsRead: [],
+  async settle() {
+    for (let idle = 0; idle < 3;) {
+      await new Promise(resolve => setImmediate(resolve));
+      if (added.length) {
+        const script = added.shift();
+        const file = path.join(folder || "", String(script.src));
+        if (folder && fs.existsSync(file)) {
+          vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: script.src });
+          page.scriptsRead.push(script.src);
+          script.dispatch("load");
+        } else {
+          script.dispatch("error");
+        }
+        idle = 0;
+      } else if (timers.size) {
+        page.advance(1000); idle = 0;
+      } else {
+        idle += 1;
+      }
+    }
+  },
   nodes: () => ids.graph.querySelectorAll("g.node"),
   lines: () => ids.graph.querySelectorAll("line.edge"),
   // Where each drawn node sits, from its transform.
@@ -113,7 +161,7 @@ const page = {
 };
 
 const context = vm.createContext({
-  window: Object.assign(page.window, { CONSCIENCE: JSON.parse(fs.readFileSync(dataPath, "utf8")) }),
+  window: Object.assign(page.window, folderMode ? {} : { CONSCIENCE: JSON.parse(fs.readFileSync(dataPath, "utf8")) }),
   document, location: { hash: process.env.PAGE_HASH || "" },
   setTimeout: (fn, ms) => later(fn, ms || 0), clearTimeout: cancel,
   setInterval: (fn, ms) => later(fn, ms, ms), clearInterval: cancel,
@@ -122,10 +170,18 @@ const context = vm.createContext({
 });
 page.context = context;
 
-try {
-  vm.runInContext(fs.readFileSync(appPath, "utf8"), context, { filename: "app.js" });
-} catch (err) {
-  page.errors.push(String(err && err.stack || err));
+// The page's scripts: in a browser they share one global scope, as they do here.
+const scripts = folderMode
+  ? [...fs.readFileSync(path.join(folder, "index.html"), "utf8").matchAll(/<script src="([^"]+)"><\/script>/g)]
+      .map(m => path.join(folder, m[1]))
+  : [appPath];
+for (const file of scripts) {
+  try {
+    vm.runInContext(fs.readFileSync(file, "utf8"), context, { filename: path.basename(file) });
+  } catch (err) {
+    page.errors.push(String(err && err.stack || err));
+  }
 }
-const check = new Function("page", fs.readFileSync(checkPath, "utf8"));
-process.stdout.write(JSON.stringify(check(page)));
+const check = new (Object.getPrototypeOf(async function () {}).constructor)("page", fs.readFileSync(checkPath, "utf8"));
+check(page).then(out => process.stdout.write(JSON.stringify(out)),
+                 err => { process.stderr.write(String(err && err.stack || err)); process.exit(1); });

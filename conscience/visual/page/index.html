@@ -12,7 +12,11 @@
 <body>
 <header>
   <h1>conscience</h1>
-  <p class="legend">
+  <nav class="views" aria-label="Views">
+    <button id="to-graph" type="button" aria-pressed="true">Graph</button>
+    <button id="to-messages" type="button" aria-pressed="false">Messages</button>
+  </nav>
+  <p class="legend" id="legend">
     <span class="key self"></span>you
     <span class="key person"></span>a person
     <span class="key place"></span>a place
@@ -21,13 +25,41 @@
     <span class="line mentions"></span>mentioned
   </p>
 </header>
-<main>
+<main id="graph-view">
   <svg id="graph" role="img" aria-label="People and places, faded by how active each was in the weeks up to the date below"></svg>
   <aside id="panel">
     <p class="hint">Drag the timeline to watch relationships fade and return. Click a person to read what was written about them, with every sentence's sources.</p>
   </aside>
 </main>
-<footer>
+<section id="explorer" hidden aria-label="Messages">
+  <div class="ex-side">
+    <input id="ex-person" type="search" placeholder="Find a person: name, number or email" aria-label="Find a person" autocomplete="off">
+    <ul id="ex-people" class="ex-list"></ul>
+    <select id="ex-kind" aria-label="Which conversations">
+      <option value="all">All conversations</option>
+      <option value="direct">One-on-one</option>
+      <option value="group">Groups</option>
+    </select>
+    <ul id="ex-convos" class="ex-list"></ul>
+  </div>
+  <div class="ex-main">
+    <div class="ex-filters">
+      <input id="ex-text" type="search" placeholder="Messages containing…" aria-label="Messages containing" autocomplete="off">
+      <label>from <input id="ex-from" type="date"></label>
+      <label>to <input id="ex-to" type="date"></label>
+      <select id="ex-who" aria-label="Whose messages">
+        <option value="both">Both sides</option>
+        <option value="them">Theirs</option>
+        <option value="me">Yours</option>
+      </select>
+      <button id="ex-clear" type="button">Clear</button>
+    </div>
+    <p id="ex-status" role="status"></p>
+    <ol id="ex-messages"></ol>
+    <nav id="ex-pages" aria-label="Pages"></nav>
+  </div>
+</section>
+<footer id="timeline">
   <button id="play" type="button" aria-label="Play through time">▶</button>
   <div class="timeline">
     <svg id="spark" aria-hidden="true"></svg>
@@ -36,6 +68,8 @@
   <output id="when"></output>
 </footer>
 <script src="data.js"></script>
+<script src="messages.js"></script>
+<script src="explore.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

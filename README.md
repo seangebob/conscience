@@ -40,6 +40,7 @@ uv run python -m conscience retrieve    # the moments worth narrating
 uv run python -m conscience narrate     # needs the local model, a separate download (setup step 9)
 uv run python -m conscience ground      # checks each sentence against what it cites
 uv run python -m conscience visual --open
+uv run python -m conscience visual --messages --open   # also every message, to search and read (opt-in)
 ```
 
 Set `UV_OFFLINE=1` in every terminal you run conscience from, or add `--offline` after `uv run`. Without it, `uv run` can re-check one dependency's download with GitHub before it starts. That's uv checking its install, not conscience, but it is still a connection.

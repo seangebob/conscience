@@ -25,12 +25,14 @@ NEWEST = False     # with LIMIT: the most recent N instead of the first N
 import argparse
 import sqlite3
 import sys
-from datetime import datetime, timedelta
+from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from conscience import netguard  # noqa: E402
 from conscience.db import MEMORY_DB  # noqa: E402
+from conscience.messages import CHATS, Filters, person_messages  # noqa: E402
+from conscience.messages import WHO as WHO_CHOICES  # noqa: E402
 from conscience.signal.display import find_person  # noqa: E402
 
 
@@ -49,8 +51,8 @@ def parse(argv):
     p.add_argument("--to", dest="end", type=day, default=day(TO) if TO else None,
                    help="last day (included), YYYY-MM-DD")
     p.add_argument("--grep", default=GREP, help="only messages containing this, any case")
-    p.add_argument("--chat", choices=["direct", "group", "all"], default=CHAT)
-    p.add_argument("--who", choices=["them", "me", "both"], default=WHO)
+    p.add_argument("--chat", choices=CHATS, default=CHAT)
+    p.add_argument("--who", choices=WHO_CHOICES, default=WHO)
     p.add_argument("--limit", type=int, default=LIMIT, help="at most this many; 0 = all")
     p.add_argument("--newest", action="store_true", default=NEWEST,
                    help="with --limit, the most recent ones")
@@ -81,29 +83,8 @@ def main(argv=None, db: Path = MEMORY_DB, out=None) -> int:
     if pid is None:
         return 1
 
-    sql = ("SELECT m.id, m.ts_unix, m.chat_kind, m.is_from_me, c.name, m.text"
-           " FROM person_messages pm JOIN messages m ON m.id = pm.message_id"
-           " LEFT JOIN chats c ON c.id = m.chat_id"
-           " WHERE pm.person_id = ? AND m.text IS NOT NULL")
-    params: list = [pid]
-    if args.start:
-        sql += " AND m.ts_unix >= ?"
-        params.append(int(args.start.timestamp()))
-    if args.end:
-        sql += " AND m.ts_unix < ?"
-        params.append(int((args.end + timedelta(days=1)).timestamp()))
-    if args.chat != "all":
-        sql += " AND m.chat_kind = ?"
-        params.append(args.chat)
-    if args.who != "both":
-        sql += " AND m.is_from_me = ?"
-        params.append(1 if args.who == "me" else 0)
-    rows = conn.execute(sql + " ORDER BY m.ts_unix, m.id", params).fetchall()
-
-    # Matched in Python, like the name: SQL LIKE folds only ASCII case.
-    if args.grep:
-        wanted = args.grep.casefold()
-        rows = [r for r in rows if wanted in r[5].casefold()]
+    # The same rules as the page's message explorer: conscience/messages.py.
+    rows = person_messages(conn, pid, Filters(args.start, args.end, args.grep, args.chat, args.who))
     total = len(rows)
     if args.limit > 0:
         rows = rows[-args.limit:] if args.newest else rows[:args.limit]

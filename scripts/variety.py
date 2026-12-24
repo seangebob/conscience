@@ -48,7 +48,9 @@ def run_step(step: str, folder: Path, logs: Path | None = None) -> dict:
     log.parent.mkdir(exist_ok=True)
     start = time.perf_counter()
     with open(log, "w") as out:
-        proc = subprocess.Popen([sys.executable, "-m", "conscience", step], env=env, cwd=ROOT,
+        # Everyone here is made up, so the page is written with every message.
+        extra = ["--messages"] if step == "visual" else []
+        proc = subprocess.Popen([sys.executable, "-m", "conscience", step, *extra], env=env, cwd=ROOT,
                                 stdout=out, stderr=subprocess.STDOUT)
         _, status, usage = os.wait4(proc.pid, 0)
     proc.returncode = os.waitstatus_to_exitcode(status)
