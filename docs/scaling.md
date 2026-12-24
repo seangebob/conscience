@@ -46,7 +46,7 @@ Python 3.14.6, arm64, SQLite 3.50.4. Times in seconds; every row checked old == 
 
 Co-presence edges for one room. MB is peak memory traced while building, measured in a separate run from the time.
 
-# Shapes on long histories
+## Shapes on long histories
 
 Runtime of `conscience shape`, before and after the detector and the message lookups were rewritten, on the made-up histories of [testing.md](testing.md). Reproduce with:
 
@@ -70,3 +70,17 @@ What changed:
 - **Ties.** In on/off weeks, two different cuts can cost exactly the same, and ruptures keeps whichever its rounding left smaller. Prefix sums alone chose differently on 4 of 2,400 regular made-up series. Choices too close to call are therefore made on ruptures' own arithmetic. With that, 6,000 made-up series, most of them regular enough to tie, gave no difference.
 - **Evidence.** The messages either side of a change took two queries each, and SQLite read every message for each query. All of them now come from one pass. Verification's weekly-count check read every message once per relationship, and now does so once.
 - **Memory.** Relationships are read one at a time, not all at once.
+
+## The message explorer (`conscience visual --messages`)
+
+On the `large` profile of `scripts/variety.py` (300,013 messages, 400 people, 40 groups), recorded 2026-12-23 on the same Mac. Reproduce with `uv run python scripts/variety.py --profiles large`, which writes the page with `--messages`, then open `large/visual/index.html` from the folder it names.
+
+| | |
+|---|---|
+| `conscience visual --messages` | 2.3 s, 399 MB peak; 61 chunk files, 35 MB in all |
+| one person's 16,204 messages, first page drawn | 22 ms (only the chunks they are in are read) |
+| first search of every message ("dinner", 13,610 matches) | 0.8 s, every chunk read the first time |
+| a filter changed after that (from a date, yours only: 3,836) | 25 ms |
+| messages drawn at once, whatever matches | at most 100 |
+
+The page timings are from `tests/fixtures/page_harness.js`, which runs the written page in Node; `tests/test_explorer.py` holds the same work on 300,000 made-up messages to generous bounds. In Chrome, the same page opens a person's conversations with nothing logged to the console.

@@ -128,6 +128,12 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    uv run python -m conscience visual --open
    ```
    A graph of the people and places, and a timeline below it. Drag the timeline, or press play, and each person, place and line fades by how active it was in the 8 weeks up to that date. A relationship that went quiet dims and comes back. Click a person for their shape, their weekly messages and what the narrator wrote, with every citation opening the message it cites. The page is four files in your data folder, opened from disk: no server, no downloaded library, nothing fetched, so it works with wifi off. It shows message text, so the command only prints counts and the path; `--open` opens it in your browser.
+
+   To search and read every message on the same page, add `--messages`:
+   ```sh
+   uv run python -m conscience visual --messages --open
+   ```
+   The page's **Messages** tab then lists every conversation, one-on-one and group. Find a person by name, number or email, search for a word, pick a date range, or show only their side or yours. Click a citation's "Read it in its conversation", or "Read your messages" on a person, to jump there from the graph. It works without the local model. This writes your **whole message history** into the page's folder (owner-only, as the rest of it), so it's off unless you ask. Running `conscience visual` again without `--messages` takes the messages back out.
 10. Verify timestamps against the Messages app:
    ```sh
    uv run python -m conscience spot-check
@@ -137,7 +143,7 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    ```sh
    uv run python scripts/messages.py --person NAME --from 2025-03-01 --to 2025-03-31 --grep dinner
    ```
-   A template: fill in the block at the top of [`scripts/messages.py`](../scripts/messages.py) or pass options (`--chat direct|group`, `--who them|me`, `--limit N --newest`). Read-only, and **shows message text** — run it in your own terminal.
+   A template: fill in the block at the top of [`scripts/messages.py`](../scripts/messages.py) or pass options (`--chat direct|group`, `--who them|me`, `--limit N --newest`). Read-only, and **shows message text** — run it in your own terminal. The page's Messages tab (`conscience visual --messages`) follows the same rules, so a person's messages there are the ones this prints.
 12. Read unread messages without opening them:
    ```sh
    ./scripts/unread.sh                 # takes a fresh snapshot first

@@ -14,6 +14,7 @@ Where everything lives. For how the pieces fit together, see [architecture.md](a
 ├── overrides.toml                         your corrections to M2 (merges, names, services)
 ├── review.md                              written by scripts/review_run.py; holds message text
 └── visual/                                conscience visual's page: holds message text
+    └── messages*.js                       every message, only with `conscience visual --messages`
 
 ~/Library/Caches/conscience/                 nothing personal
 ├── models/                                the embedding model, fetched once
@@ -90,9 +91,12 @@ conscience/
 │   ├── display.py           owner-run view (--examples)
 │   └── verify.py
 │
+├── messages.py          one person's messages, filtered: the rules scripts/messages.py and the page share
+│
 ├── visual/              M8, the page
 │   ├── export.py            memory.db to one JSON object: activity per week, narrations with citations
-│   └── page/                index.html, app.js, style.css: opened from disk, nothing fetched
+│   ├── explore.py           every message, by conversation, in chunks: the explorer (--messages only)
+│   └── page/                index.html, app.js, explore.js, style.css: opened from disk, nothing fetched
 │
 └── demo/                made-up data: no one's messages
     ├── chatdb.py            writes chat.db files with the real schema

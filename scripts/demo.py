@@ -95,6 +95,8 @@ def main(argv=None, out=None) -> int:
         command = [sys.executable, "-m", "conscience", step]
         if args.require_model and step == "ground":
             command.append("--require-model")     # narrate always needs it; ground falls back
+        if step == "visual":
+            command.append("--messages")          # every message here is made up: explore them all
         done = subprocess.run(command, env=env,
                               stdout=None if live else subprocess.PIPE,
                               stderr=None if live else subprocess.STDOUT, text=True)

@@ -159,7 +159,8 @@ def test_the_page_names_nothing_outside_its_folder():
         for ref in re.findall(r'(?:src|href)="([^"]+)"', text):
             assert "/" not in ref and ":" not in ref, (path.name, ref)
     html = (visual.PAGE / "index.html").read_text()
-    assert re.findall(r'(?:src|href)="([^"]+)"', html) == ["style.css", "data.js", "app.js"]
+    assert re.findall(r'(?:src|href)="([^"]+)"', html) == ["style.css", "data.js", "messages.js",
+                                                          "explore.js", "app.js"]
 
 
 def test_the_page_forbids_fetching_anything():
@@ -169,15 +170,16 @@ def test_the_page_forbids_fetching_anything():
     assert rules["default-src"] == "'none'" and rules["connect-src"] == "'none'"
 
 
-def test_message_text_never_becomes_markup():
-    js = (visual.PAGE / "app.js").read_text()
-    assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(", js)
+@pytest.mark.parametrize("script", ["app.js", "explore.js"])
+def test_message_text_never_becomes_markup(script):
+    js = (visual.PAGE / script).read_text()
+    assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function", js)
 
 
-def test_write_puts_four_owner_only_files_beside_each_other(demo_db, tmp_path):
+def test_write_puts_the_page_owner_only_beside_itself(demo_db, tmp_path):
     folder = tmp_path / "visual"
     counts = visual.write(sqlite3.connect(demo_db / "memory.db"), folder)
-    assert sorted(p.name for p in folder.iterdir()) == ["app.js", "data.js", "index.html", "style.css"]
+    assert sorted(p.name for p in folder.iterdir()) == ["app.js", "data.js", "explore.js", "index.html", "messages.js", "style.css"]
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
     assert all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in folder.iterdir())
     raw = (folder / "data.js").read_text()

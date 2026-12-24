@@ -6,4 +6,5 @@
 - `tests/test_dependencies.py` fails if a cloud or telemetry SDK enters `uv.lock` as a package. It couldn't catch one compiled inside another library's binary, as ONNX Runtime's was.
 - The spaCy model is a pinned dependency in `uv.lock`, installed with everything else, and loading it under the network guard is tested. `uv run` re-checks its download URL with GitHub unless run offline (see [setup step 1](setup.md)).
 - Snapshots are opened with SQLite's read-only mode, and the files themselves are write-protected.
+- The page `conscience visual` writes holds the names and the cited messages. The whole history goes into it only with `--messages`, for the Messages tab. Without the flag, a run deletes the messages an earlier one wrote. Either way the page fetches nothing: its content policy forbids every connection, and it reads its own files, the messages included, as `<script>`s from its folder.
 - The snapshot script and `memory.db` refuse to write into cloud-synced folders — iCloud Drive (including Desktop & Documents sync), Dropbox, Google Drive, OneDrive — so message history can't be uploaded by a sync client. Symlinks are resolved before checking.

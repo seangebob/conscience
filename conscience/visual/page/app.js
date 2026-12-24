@@ -209,6 +209,12 @@ function fade() {
 
 // -- the panel -------------------------------------------------------------------
 
+// The message explorer (explore.js), when the page was written with every
+// message (`conscience visual --messages`); otherwise null.
+function explorer() {
+  return window.EXPLORER && window.EXPLORER.available ? window.EXPLORER : null;
+}
+
 function series(weekly, changes) {
   const max = Math.max(1, ...weekly);
   const box = svg("svg", { class: "series", viewBox: `0 0 ${weekly.length} 10`, preserveAspectRatio: "none" });
@@ -231,6 +237,11 @@ function sentence(s) {
       if (shown) { shown.remove(); shown = null; chip.setAttribute("aria-expanded", "false"); return; }
       shown = el("blockquote", { class: "message" });
       shown.append(el("span", { class: "meta" }, `[${c.n}] ${c.who} · ${c.day}`), document.createTextNode(c.text));
+      if (explorer() && c.id !== undefined) {        // the message itself, among those around it
+        const open = el("button", { type: "button", class: "open-in" }, "Read it in its conversation");
+        open.addEventListener("click", () => explorer().openMessage(c.id));
+        shown.append(el("br"), open);
+      }
       previews.append(shown);
       chip.setAttribute("aria-expanded", "true");
     });
@@ -255,6 +266,11 @@ function select(node) {
                  series(node.direct, []));
   } else {
     panel.append(el("p", { class: "note" }, `${node.messages} messages`));
+    if (explorer() && node.person !== undefined) {
+      const open = el("button", { type: "button", class: "open-in" }, "Read your messages");
+      open.addEventListener("click", () => explorer().openPerson(node.person));
+      panel.append(open);
+    }
     for (const [chat, weekly] of [["direct", node.direct], ["group", node.group]]) {
       if (!weekly.some(Boolean)) continue;
       const shape = node.shapes[chat];
@@ -322,7 +338,8 @@ if (DATA.weeks > 0) {
   build();
   draw();
 
-  // A link can open a view: #week=40&node=5 (add &cites=open to open every citation).
+  // A link can open a view: #week=40&node=5 (add &cites=open to open every citation),
+  // or, with every message written, #messages, #person=3 or #message=812 (a cited one).
   const asked = new URLSearchParams(location.hash.slice(1));
   if (asked.has("week")) { slider.value = Number(asked.get("week")); fade(); }
   const chosen = DATA.nodes.find(n => String(n.id) === asked.get("node"));
@@ -330,6 +347,9 @@ if (DATA.weeks > 0) {
     select(chosen);
     if (asked.get("cites") === "open") for (const chip of panel.querySelectorAll("button.cite")) chip.click();
   }
+  if (explorer() && asked.has("person")) explorer().openPerson(Number(asked.get("person")));
+  else if (explorer() && asked.has("message")) explorer().openMessage(Number(asked.get("message")));
+  else if (asked.has("messages") && window.EXPLORER) { window.EXPLORER.show(); if (explorer()) explorer().redraw(); }
 } else {
   empty();
 }

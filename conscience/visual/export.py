@@ -13,12 +13,14 @@ browser, so tests can hold them:
              they share, a person's mentions of that place.
   citations  every narrated sentence with the messages it cites, laid out
              exactly as the prompt showed them (M7's evidence), so each
-             citation in the panel opens the real message text.
+             citation in the panel opens the real message text — and, with
+             the explorer written, the message in its conversation.
 
 This holds message text, names and handles: it is written to the data folder,
 never the repo, and the command that writes it prints counts only.
 """
 
+import json
 import sqlite3
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -92,13 +94,18 @@ def _narrations(conn, tables: set[str]) -> dict:
     if "claim_checks" in tables:
         verdicts = {(p, k, i): v for p, k, i, v in conn.execute(
             "SELECT person_id, chat_kind, position, verdict FROM claim_checks")}
+    # Each citation's message id, in the order claims() gives them: the
+    # explorer opens the message itself, in its conversation.
+    ids = {(p, k, i): json.loads(raw) for p, k, i, raw in conn.execute(
+        "SELECT person_id, chat_kind, position, cited_message_ids FROM claims")}
     out: dict = defaultdict(lambda: defaultdict(list))
     for c in claims(conn):
+        where = (c.person_id, c.chat_kind, c.position)
         out[c.person_id][c.chat_kind].append({
             "text": c.text,
-            "flagged": verdicts.get((c.person_id, c.chat_kind, c.position)) == "unsupported",
-            "cites": [{"n": m.number, "who": m.speaker, "day": m.day, "text": m.text}
-                      for m in c.cited],
+            "flagged": verdicts.get(where) == "unsupported",
+            "cites": [{"n": m.number, "who": m.speaker, "day": m.day, "text": m.text, "id": mid}
+                      for m, mid in zip(c.cited, ids[where])],
         })
     return out
 
@@ -145,7 +152,7 @@ def build(conn: sqlite3.Connection) -> dict:
             act = always if is_self else [max(a, b) for a, b in
                                           zip(activity(d), activity(g))]
             d_total, g_total = messages.get(person_id, (0, 0))
-            node = {"id": node_id, "kind": "self" if is_self else "person",
+            node = {"id": node_id, "kind": "self" if is_self else "person", "person": person_id,
                     "label": "You" if is_self else label, "messages": (d_total or 0) + (g_total or 0),
                     "direct": d if not is_self else [], "group": g if not is_self else [],
                     "shapes": shapes.get(person_id, {}), "changes": changes.get(person_id, []),

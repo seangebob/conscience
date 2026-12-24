@@ -200,7 +200,8 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
 
     for step in ("ingest", "resolve", "graph", "shape", "retrieve", "narrate", "ground", "visual",
                  "verify"):
-        assert cli.main([step]) == 0, f"{step} failed:\n{capsys.readouterr().out[-2000:]}"
+        argv = [step, "--messages"] if step == "visual" else [step]      # as the demo runs it
+        assert cli.main(argv) == 0, f"{step} failed:\n{capsys.readouterr().out[-2000:]}"
     capsys.readouterr()
 
     mem = sqlite3.connect(tmp_path / "memory.db")
@@ -231,10 +232,18 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
     assert q("SELECT count(*) FROM claim_checks") == q("SELECT count(*) FROM claims")
     # M8: the page, with every narrated sentence in it
     page = tmp_path / "visual"
-    assert sorted(p.name for p in page.iterdir()) == ["app.js", "data.js", "index.html", "style.css"]
-    data = __import__("json").loads((page / "data.js").read_text()[len("window.CONSCIENCE = "):].rstrip()[:-1])
+    assert sorted(p.name for p in page.iterdir()) == ["app.js", "data.js", "explore.js", "index.html",
+                                                      "messages-0000.js", "messages.js", "style.css"]
+    json = __import__("json")
+    data = json.loads((page / "data.js").read_text()[len("window.CONSCIENCE = "):].rstrip()[:-1])
     told = sum(len(s) for n in data["nodes"] for s in n["narration"].values())
     assert told == q("SELECT count(*) FROM claims")[0][0] > 0
+    # and the explorer: every message, and every citation found among them
+    index = json.loads((page / "messages.js").read_text()[len("window.CONSCIENCE_MESSAGES = "):].rstrip()[:-1])
+    rows = json.loads((page / "messages-0000.js").read_text()[len("window.CONSCIENCE_CHUNK(0, "):].rstrip()[:-2])
+    assert index["total"] == len(rows) == counts["messages"]
+    cites = [c["id"] for n in data["nodes"] for s in n["narration"].values() for x in s for c in x["cites"]]
+    assert cites and all(rows[index["cited"][str(i)]][0] == i for i in cites)
     # and nothing tried to leave the machine
     assert offline_watch == []
 
@@ -260,7 +269,7 @@ def test_without_the_model_narrate_and_ground_are_skipped_and_said_to_be(tmp_pat
     ran = fake_steps(monkeypatch)
     out = io.StringIO()
     assert demo_script.main(["--dir", str(tmp_path / "d")], out=out) == 0
-    assert ran == ["ingest", "resolve", "graph", "shape", "retrieve", "visual", "verify"]
+    assert ran == ["ingest", "resolve", "graph", "shape", "retrieve", "visual --messages", "verify"]
     assert "=== narrate: skipped" in out.getvalue() and "=== ground: skipped" in out.getvalue()
     assert f"Open the page:  open '{tmp_path / 'd' / 'visual' / 'index.html'}'" in out.getvalue()
 
@@ -288,7 +297,8 @@ def test_require_model_runs_narrate_and_ground_when_the_model_is_ready(tmp_path,
     assert asked == [1]
     # ground is told to fail without the model too: it would otherwise fall back
     # to similarity alone if the model went away after this check
-    assert ran == [s + " --require-model" if s == "ground" else s for s in demo_script.STEPS]
+    flags = {"ground": " --require-model", "visual": " --messages"}
+    assert ran == [s + flags.get(s, "") for s in demo_script.STEPS]
 
 
 def test_require_model_needs_it_only_for_the_steps_that_use_it(tmp_path, monkeypatch):
