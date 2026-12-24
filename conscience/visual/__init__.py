@@ -55,13 +55,21 @@ def write(conn, folder: Path, messages: bool = False) -> dict:
     from conscience.db import ensure_local
     from conscience.visual import explore, export
 
-    data = export.build(conn)
-    contents = {name: (PAGE / name).read_bytes() for name in FILES}
-    contents["data.js"] = _script("window.CONSCIENCE = ", data, ";\n")
+    # Every export is a generation of its own, named in data.js, messages.js and
+    # each chunk: a page opened before this export was written reads the chunks
+    # by its own index, so it must be able to tell that they are not its own.
+    generation = secrets.token_hex(8)
+    data = {**export.build(conn), "generation": generation}
     index, chunks = explore.build(conn) if messages else (None, [])
-    contents["messages.js"] = _script("window.CONSCIENCE_MESSAGES = ", index, ";\n")
+    if index is not None:
+        index["generation"] = generation
+    contents = {name: (PAGE / name).read_bytes() for name in FILES}
+    # The chunks before the index that names them, so a page reloaded during
+    # this export never finds its index's chunks missing.
     for n, rows in enumerate(chunks):
-        contents[explore.chunk_name(n)] = _script(f"window.CONSCIENCE_CHUNK({n}, ", rows, ");\n")
+        contents[explore.chunk_name(n)] = _script(f'window.CONSCIENCE_CHUNK({n}, "{generation}", ', rows, ");\n")
+    contents["messages.js"] = _script("window.CONSCIENCE_MESSAGES = ", index, ";\n")
+    contents["data.js"] = _script("window.CONSCIENCE = ", data, ";\n")
 
     folder = Path(folder)
     if folder.is_symlink():

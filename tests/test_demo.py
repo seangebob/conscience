@@ -240,7 +240,10 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
     assert told == q("SELECT count(*) FROM claims")[0][0] > 0
     # and the explorer: every message, and every citation found among them
     index = json.loads((page / "messages.js").read_text()[len("window.CONSCIENCE_MESSAGES = "):].rstrip()[:-1])
-    rows = json.loads((page / "messages-0000.js").read_text()[len("window.CONSCIENCE_CHUNK(0, "):].rstrip()[:-2])
+    chunk = __import__("re").fullmatch(r'window\.CONSCIENCE_CHUNK\(0, "(\w+)", (.*)\);\n',
+                                         (page / "messages-0000.js").read_text(), flags=16)   # re.DOTALL
+    rows = json.loads(chunk[2])
+    assert chunk[1] == index["generation"] == data["generation"]
     assert index["total"] == len(rows) == counts["messages"]
     cites = [c["id"] for n in data["nodes"] for s in n["narration"].values() for x in s for c in x["cites"]]
     assert cites and all(rows[index["cited"][str(i)]][0] == i for i in cites)

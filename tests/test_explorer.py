@@ -11,6 +11,7 @@ message history is read a chunk and drawn a page at a time.
 import json
 import os
 import random
+import re
 import shutil
 import sqlite3
 import stat
@@ -165,6 +166,14 @@ def read_script(path: Path, head: str):
     return json.loads(raw[len(head):].rstrip().rstrip(";").rstrip(")"))
 
 
+def read_chunk(path: Path) -> tuple[int, str, list]:
+    """(number, generation, rows) from a messages-NNNN.js."""
+    raw = path.read_text()
+    m = re.fullmatch(r'window\.CONSCIENCE_CHUNK\((\d+), "(\w+)", (.*)\);\n', raw, flags=re.DOTALL)
+    assert raw.isascii() and m, raw[:80]
+    return int(m[1]), m[2], json.loads(m[3])
+
+
 def test_without_the_flag_no_message_is_written(mixed, tmp_path):
     folder = tmp_path / "visual"
     counts = visual.write(mixed, folder)
@@ -179,7 +188,7 @@ def test_with_the_flag_every_message_is_written_owner_only(mixed, tmp_path):
     counts = visual.write(mixed, folder, messages=True)
     assert counts["explorer"] == 10
     index = read_script(folder / "messages.js", "window.CONSCIENCE_MESSAGES = ")
-    chunk = read_script(folder / "messages-0000.js", "window.CONSCIENCE_CHUNK(0, ")
+    _, _, chunk = read_chunk(folder / "messages-0000.js")
     assert index["total"] == len(chunk) == 10
     assert "yes!\nsee you there 🎉" in [r[TEXT] for r in chunk]            # escaped, then read back
     assert stat.S_IMODE(folder.stat().st_mode) == 0o700
@@ -246,6 +255,21 @@ def test_every_citation_names_its_message_and_where_it_is(narrated):
     for c in cites:
         assert every[index["cited"][str(c["id"])]][ID] == c["id"]
         assert " ".join(text[c["id"]].split()) == c["text"]
+
+
+def test_every_file_of_an_export_names_one_generation(mixed, tmp_path, monkeypatch):
+    folder = tmp_path / "visual"
+    monkeypatch.setattr(explore, "CHUNK", 3)
+    seen = []
+    for _ in range(2):
+        visual.write(mixed, folder, messages=True)
+        data = read_script(folder / "data.js", "window.CONSCIENCE = ")
+        index = read_script(folder / "messages.js", "window.CONSCIENCE_MESSAGES = ")
+        chunks = [read_chunk(p) for p in sorted(folder.glob("messages-*.js"))]
+        assert [n for n, _, _ in chunks] == list(range(index["chunks"]))
+        assert {g for _, g, _ in chunks} == {index["generation"]} == {data["generation"]}
+        seen.append(index["generation"])
+    assert seen[0] != seen[1]                                   # each export a generation of its own
 
 
 # -- the page, run in Node -------------------------------------------------------
@@ -442,13 +466,16 @@ def large(folder: Path, n: int = 300_000) -> dict:
     for name in visual.FILES:
         shutil.copy(visual.PAGE / name, folder / name)
     (folder / "data.js").write_bytes(visual._script("window.CONSCIENCE = ", {
-        "weeks": 0, "origin": None, "start": None, "window": 8, "nodes": [], "edges": []}, ";\n"))
+        "weeks": 0, "origin": None, "start": None, "window": 8, "nodes": [], "edges": [],
+        "generation": "large"}, ";\n"))
     index = {"chunk": explore.CHUNK, "chunks": -(-len(messages) // explore.CHUNK), "total": len(messages),
-             "people": people, "conversations": convos, "cited": {}, "fold": explore.fold_table()}
+             "people": people, "conversations": convos, "cited": {}, "fold": explore.fold_table(),
+             "generation": "large"}
     (folder / "messages.js").write_bytes(visual._script("window.CONSCIENCE_MESSAGES = ", index, ";\n"))
     for k in range(index["chunks"]):
         rows_ = messages[k * explore.CHUNK:(k + 1) * explore.CHUNK]
-        (folder / explore.chunk_name(k)).write_bytes(visual._script(f"window.CONSCIENCE_CHUNK({k}, ", rows_, ");\n"))
+        (folder / explore.chunk_name(k)).write_bytes(
+            visual._script(f'window.CONSCIENCE_CHUNK({k}, "large", ', rows_, ");\n"))
     return {"messages": messages, "convos": convos}
 
 
@@ -499,3 +526,100 @@ def test_the_export_of_300000_messages_takes_seconds(tmp_path):
     took = time.perf_counter() - started
     assert index["total"] == 300_000 and len(chunks) == 60
     assert took < 30, took
+
+
+# -- a page left open while the page is written again ------------------------------
+
+def written_again(conn, folder: Path, between, **again) -> None:
+    """The page as a browser holds it when it was opened from one export and
+    the page was then written again under it: the first export's data.js and
+    messages.js, already read, over the second's files."""
+    visual.write(conn, folder, messages=True)
+    opened = {name: (folder / name).read_bytes() for name in ("data.js", "messages.js")}
+    between(conn)
+    visual.write(conn, folder, **again)
+    for name, body in opened.items():
+        (folder / name).write_bytes(body)
+
+
+def newer_conversation(conn):
+    """A new chat, newer than every other: it sorts first, so every message
+    after it moves along, and an old index's places name other messages."""
+    (raw,) = conn.execute("SELECT raw FROM handles WHERE is_self = 0 ORDER BY id LIMIT 1").fetchone()
+    chat = add_chat(conn, [raw], kind="direct", source_id="newer")
+    for i in range(6):
+        add_message(conn, sender=raw, counterpart=raw, chat_id=chat, ts=2_000_000_000 + i, text=f"newer {i}")
+    conn.commit()
+
+
+STALE = "written again since it was opened"
+
+
+@needs_node
+def test_a_citation_on_a_page_written_again_opens_nothing_and_says_reload(narrated, tmp_path):
+    folder = tmp_path / "visual"
+    written_again(narrated, folder, newer_conversation, messages=True)
+    data = export.build(narrated)
+    person = next(n for n in data["nodes"] if any(n["narration"].values()))
+    seen = page(folder, SHOWN + f"""
+        const node = page.nodes().find(g => g.children[0].textContent.startsWith({json.dumps(person["label"] + ":")}));
+        node.dispatch("click");
+        page.ids.panel.querySelectorAll("button.cite")[0].dispatch("click");
+        page.ids.panel.querySelectorAll("button.open-in").find(b => b.textContent.includes("conversation")).dispatch("click");
+        await page.settle();
+        return {{ shown: shown(), status: page.ids["ex-status"].textContent, read: page.scriptsRead,
+                 errors: page.errors }};
+    """)
+    assert seen["errors"] == []
+    assert seen["shown"] == [] and STALE in seen["status"] and "Reload" in seen["status"]
+    assert seen["read"] == ["messages-0000.js"]              # read, and refused
+
+
+@needs_node
+def test_a_search_on_a_page_written_again_draws_nothing_of_the_new_export(mixed, tmp_path, monkeypatch):
+    monkeypatch.setattr(explore, "CHUNK", 3)
+    folder = tmp_path / "visual"
+    written_again(mixed, folder, newer_conversation, messages=True)
+    seen = page(folder, SHOWN + ask(grep="e") + """
+        const first = { shown: shown(), status: page.ids["ex-status"].textContent };
+        page.context.window.EXPLORER.openConvo(page.context.window.EXPLORER.convos[0]); await page.settle();
+        return { first, then: { shown: shown(), status: page.ids["ex-status"].textContent }, errors: page.errors };
+    """)
+    assert seen["errors"] == []
+    for view in (seen["first"], seen["then"]):
+        assert view["shown"] == [] and STALE in view["status"]
+
+
+@needs_node
+def test_a_page_whose_messages_were_taken_out_says_reload(mixed, tmp_path):
+    folder = tmp_path / "visual"
+    written_again(mixed, folder, lambda conn: None)              # again, without --messages
+    assert not list(folder.glob("messages-*.js"))
+    seen = page(folder, SHOWN + ask(grep="dinner") + "return { shown: shown(), status: page.ids['ex-status'].textContent };")
+    assert seen["shown"] == [] and STALE in seen["status"]
+
+
+@needs_node
+def test_a_page_reloaded_while_it_is_written_says_reload(mixed, tmp_path):
+    """data.js from one export, messages.js from the next: the index is not
+    the graph's, so its citations cannot be trusted to name its messages."""
+    folder = tmp_path / "visual"
+    visual.write(mixed, folder, messages=True)
+    old = (folder / "data.js").read_bytes()
+    visual.write(mixed, folder, messages=True)
+    (folder / "data.js").write_bytes(old)
+    seen = page(folder, """
+        page.ids["to-messages"].dispatch("click"); await page.settle();
+        return { status: page.ids["ex-status"].textContent, read: page.scriptsRead };
+    """)
+    assert STALE in seen["status"] and seen["read"] == []
+
+
+@needs_node
+def test_the_same_export_reads_as_before(mixed, tmp_path, monkeypatch):
+    """Nothing written again: every chunk is its own and is read."""
+    monkeypatch.setattr(explore, "CHUNK", 3)
+    folder = tmp_path / "visual"
+    visual.write(mixed, folder, messages=True)
+    seen = page(folder, SHOWN + ask(grep="e") + "return { shown: shown(), status: page.ids['ex-status'].textContent };")
+    assert seen["shown"] and STALE not in seen["status"]

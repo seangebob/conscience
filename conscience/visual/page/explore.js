@@ -55,7 +55,18 @@ window.EXPLORER = (() => {
   const people = new Map((INDEX ? INDEX.people : []).map(([id, name, kind, self, keys]) =>
     [id, { id, name, kind, self, keys, find: [squash(name || ""), ...keys.map(fold)] }]));
   const convos = INDEX ? INDEX.conversations : [];
-  window.CONSCIENCE_CHUNK = (n, rows) => { chunks[n] = rows; };
+
+  // Which export this page is. Writing the page again replaces the chunks
+  // under an open page, and its index no longer describes them: a chunk of
+  // another generation is never read, and the page asks to be reloaded.
+  const GENERATION = INDEX ? INDEX.generation : null;
+  const STALE = "This page was written again since it was opened, so its messages have changed."
+    + " Reload the page to read them.";
+  let stale = Boolean(INDEX && window.CONSCIENCE && window.CONSCIENCE.generation !== GENERATION);
+  window.CONSCIENCE_CHUNK = (n, generation, rows) => {
+    if (generation === GENERATION && !stale) chunks[n] = rows;
+    else stale = true;
+  };
 
   function row(off) { return chunks[Math.floor(off / C)][off % C]; }
   function foldedText(off) {
@@ -66,13 +77,17 @@ window.EXPLORER = (() => {
   }
 
   function load(n) {
+    if (stale) return Promise.reject(new Error(STALE));
     if (chunks[n]) return Promise.resolve();
     if (!loading.has(n)) {
       const name = "messages-" + String(n).padStart(4, "0") + ".js";
       loading.set(n, new Promise((resolve, reject) => {
         const script = el("script");
-        script.addEventListener("load", () => chunks[n] ? resolve() : reject(new Error(name + " held no messages")));
-        script.addEventListener("error", () => { loading.delete(n); reject(new Error("could not read " + name)); });
+        const fail = error => { loading.delete(n); reject(error); };
+        script.addEventListener("load", () => chunks[n] ? resolve()
+          : fail(new Error(stale ? STALE : name + " held no messages")));
+        // A chunk gone (written again with fewer, or without --messages) is stale too.
+        script.addEventListener("error", () => fail(new Error(STALE)));
         script.src = name;
         document.head.append(script);
       }));
@@ -275,6 +290,7 @@ window.EXPLORER = (() => {
     const f = filters();
     ui.messages.replaceChildren();
     ui.pages.replaceChildren();
+    if (stale) { ui.status.textContent = STALE; return; }
     if (!state.convo && state.person === null && !filtering(f)) {
       ui.status.textContent = "Pick a conversation, find a person, or search every message above.";
       return;
@@ -286,7 +302,7 @@ window.EXPLORER = (() => {
         if (token === run) ui.status.textContent = `Searching… ${Math.round(100 * done / Math.max(total, 1))}%`;
       });
     } catch (error) {
-      if (token === run) ui.status.textContent = `${error.message}. Write the page again with \`conscience visual --messages\`.`;
+      if (token === run) ui.status.textContent = error.message;
       return;
     }
     if (token !== run || !view) return;
@@ -295,7 +311,12 @@ window.EXPLORER = (() => {
       const mine = ++run;
       const offsets = [];
       for (let i = state.at; i < Math.min(state.at + PAGE, view.size); i++) offsets.push(view.at(i));
-      if (offsets.length) await loadSpan(Math.min(...offsets), Math.max(...offsets) + 1);
+      try {
+        if (offsets.length) await loadSpan(Math.min(...offsets), Math.max(...offsets) + 1);
+      } catch (error) {
+        if (mine === run) { ui.messages.replaceChildren(); ui.pages.replaceChildren(); ui.status.textContent = error.message; }
+        return;
+      }
       if (mine !== run) return;
       ui.messages.replaceChildren(...offsets.map(off => message(off, !state.convo)));
       nav(view, draw);
@@ -321,7 +342,9 @@ window.EXPLORER = (() => {
   function show() {
     ui.section.hidden = false; ui.graph.hidden = true; ui.timeline.hidden = true; ui.legend.hidden = true;
     ui.toMessages.setAttribute("aria-pressed", "true"); ui.toGraph.setAttribute("aria-pressed", "false");
-    if (!INDEX) {
+    if (stale) {
+      ui.status.textContent = STALE;
+    } else if (!INDEX) {
       ui.status.textContent = "The messages are not in this page. Write it with `conscience visual --messages`"
         + " to search and read every message here; that puts your whole history in this folder.";
     }
@@ -350,7 +373,7 @@ window.EXPLORER = (() => {
   // and after it on the page. `off` is its place, when the caller knows it.
   function openMessage(id, off) {
     show();
-    if (!INDEX) return Promise.resolve(false);
+    if (!INDEX || stale) return Promise.resolve(false);
     if (off === undefined) off = INDEX.cited[String(id)];
     if (off === undefined) return Promise.resolve(false);
     const c = convoAt(off);
@@ -378,6 +401,6 @@ window.EXPLORER = (() => {
     if (!INDEX) ui.toMessages.title = "Write the page with `conscience visual --messages` to read every message here";
   }
 
-  return { available: Boolean(INDEX), show, showGraph, openPerson, openConvo, openMessage, redraw,
+  return { available: Boolean(INDEX), stale: () => stale, show, showGraph, openPerson, openConvo, openMessage, redraw,
            fold, convos, state, PAGE };
 })();
