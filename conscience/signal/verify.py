@@ -62,38 +62,46 @@ def check_series_are_zero_filled(conn) -> Finding:
 
 def check_series_match_m2(conn) -> Finding:
     """The weekly counts add up to the messages M2 attributed, no more and no fewer."""
-    off = _q(conn, """SELECT count(*) FROM relationships r
-        WHERE r.messages != (SELECT count(*) FROM person_messages pm
-                             WHERE pm.person_id = r.person_id AND pm.chat_kind = r.chat_kind)
-           OR (r.eligible = 1 AND r.messages != (
-                SELECT sum(w.messages) FROM relationship_weeks w
-                WHERE w.person_id = r.person_id AND w.chat_kind = r.chat_kind))""")
+    # Each side counted in one pass: asked per relationship, SQLite reads every
+    # message each time.
+    off = _q(conn, """WITH said AS MATERIALIZED (
+            SELECT person_id, chat_kind, count(*) AS n FROM person_messages GROUP BY 1, 2),
+        weekly AS MATERIALIZED (
+            SELECT person_id, chat_kind, sum(messages) AS n FROM relationship_weeks GROUP BY 1, 2)
+        SELECT count(*) FROM relationships r
+        LEFT JOIN said USING (person_id, chat_kind) LEFT JOIN weekly USING (person_id, chat_kind)
+        WHERE r.messages != coalesce(said.n, 0) OR (r.eligible = 1 AND r.messages != weekly.n)""")
     return Finding("series count M2's messages", off == 0,
                    "every week's counts add up" if not off
                    else f"{off} relationship(s) whose counts disagree with M2")
 
 
 def check_brackets_are_true(conn) -> Finding:
-    """Each bracketing message belongs to the relationship and sits on the right
-    side of the change — and a missing one really means nothing was said."""
-    wrong = _q(conn, """SELECT count(*) FROM changepoints c WHERE
-        (c.last_before IS NOT NULL AND NOT EXISTS (
-            SELECT 1 FROM person_messages pm WHERE pm.message_id = c.last_before
-            AND pm.person_id = c.person_id AND pm.chat_kind = c.chat_kind
-            AND pm.ts_unix < c.week_start))
-     OR (c.first_after IS NOT NULL AND NOT EXISTS (
-            SELECT 1 FROM person_messages pm WHERE pm.message_id = c.first_after
-            AND pm.person_id = c.person_id AND pm.chat_kind = c.chat_kind
-            AND pm.ts_unix >= c.week_start))
-     OR (c.last_before IS NULL AND EXISTS (
-            SELECT 1 FROM person_messages pm WHERE pm.person_id = c.person_id
-            AND pm.chat_kind = c.chat_kind AND pm.ts_unix < c.week_start))
-     OR (c.first_after IS NULL AND EXISTS (
-            SELECT 1 FROM person_messages pm WHERE pm.person_id = c.person_id
-            AND pm.chat_kind = c.chat_kind AND pm.ts_unix >= c.week_start))""")
+    """Each change cites the nearest message on either side of it, of that
+    relationship — and a missing one really means nothing was said. Messages
+    sent in the same second go by id.
+
+    Worked out here from the messages, not with the builder's code: every
+    change is compared with every message of its relationship, in one pass."""
+    changes: dict[tuple, list] = {}
+    for person_id, kind, date, last_before, first_after in conn.execute(
+            "SELECT person_id, chat_kind, week_start, last_before, first_after FROM changepoints"):
+        changes.setdefault((person_id, kind), []).append([date, None, None, last_before, first_after])
+    for person_id, kind, ts, message_id in conn.execute(
+            "SELECT person_id, chat_kind, ts_unix, message_id FROM person_messages") if changes else ():
+        said = (ts, message_id)
+        for change in changes.get((person_id, kind), ()):
+            if ts < change[0]:
+                if change[1] is None or said > change[1]:
+                    change[1] = said
+            elif change[2] is None or said < change[2]:
+                change[2] = said
+    wrong = sum((before and before[1], after and after[1]) != (last_before, first_after)
+                for found in changes.values()
+                for _, before, after, last_before, first_after in found)
     return Finding("changepoints are bracketed truthfully", wrong == 0,
                    "every bracket checks out" if not wrong
-                   else f"{wrong} changepoint(s) citing the wrong message, or none when one exists",
+                   else f"{wrong} changepoint(s) not citing the nearest message, or citing none when one exists",
                    "A bracket is how a change gets checked against the conversation")
 
 

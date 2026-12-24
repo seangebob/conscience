@@ -62,16 +62,84 @@ def transform(counts: np.ndarray, how: str = SIGNAL) -> np.ndarray:
 def detect(counts: np.ndarray, *, signal: str = SIGNAL, cost: str = COST,
            penalty: float = PENALTY, min_size: int = MIN_SIZE) -> list[int]:
     """Week indices where a new regime begins (never 0 or len)."""
-    import ruptures
-
     y = transform(counts, signal)
     # l2 is measured in the signal's own units, so its penalty is scaled by
     # the series' variance; rbf's kernel cost is already unit-free.
     scale = y.var() if cost == "l2" else 1.0
     if y.var() == 0 or len(y) < 2 * min_size:
         return []
+    pen = penalty * scale * math.log(len(y))
+    if cost == "l2":
+        return _pelt_l2(y, pen, min_size)
+    import ruptures
+
     algo = ruptures.Pelt(model=cost, min_size=min_size, jump=1).fit(y.reshape(-1, 1))
-    return algo.predict(pen=penalty * scale * math.log(len(y)))[:-1]
+    return algo.predict(pen=pen)[:-1]
+
+
+def _pelt_l2(y: np.ndarray, pen: float, min_size: int) -> list[int]:
+    """PELT with the l2 cost: ruptures' answer, break for break, without
+    measuring every candidate segment's variance from scratch.
+
+    Prefix sums of y and y² give a segment's cost in constant time, and every
+    candidate for one week is costed in a single array operation.
+
+    On/off weeks make ties: two different cuts of the same weeks can cost
+    exactly the same, and ruptures then keeps whichever its rounding left
+    smaller. Prefix sums round differently, so on their own they move a few
+    changepoints. Wherever a choice is closer than rounding can tell, it is
+    therefore made on ruptures' own arithmetic (`exact`). Most ties are cuts
+    inside one unbroken silence, whose cost needs no measuring: it is 0.
+    """
+    n = len(y)
+    sums, squares = np.r_[0.0, np.cumsum(y)], np.r_[0.0, np.cumsum(y * y)]
+    near = 1e-9 * (1 + squares[-1] + n * pen)       # far above rounding, far below a real gap
+    column = y.reshape(-1, 1)
+    # Where the unbroken run of 0s, or of 1s, up to each week began. Only those
+    # two: the variance of any other repeated value can round to more than 0.
+    run_start = [0] * (n + 1)
+    for t in range(2, n + 1):
+        same = y[t - 1] == y[t - 2] and y[t - 1] in (0.0, 1.0)
+        run_start[t] = run_start[t - 1] if same else t - 1
+    total = np.full(n + 1, np.inf)                  # cheapest cost of the first t weeks
+    exact_total = np.full(n + 1, np.inf)            # the same, summed as ruptures does
+    total[0] = exact_total[0] = 0.0
+    came_from = [0] * (n + 1)
+
+    def exact(starts: np.ndarray, end: int) -> np.ndarray:
+        """The cost of the first `end` weeks, cut last at each of `starts`, on
+        ruptures' arithmetic."""
+        cost = np.zeros(len(starts))
+        for i in np.flatnonzero(starts < run_start[end]):
+            start = int(starts[i])
+            cost[i] = column[start:end].var(axis=0).sum() * (end - start)
+        return exact_total[starts] + (cost + pen)
+
+    candidates = np.array([0])
+    for end in range(min_size, n + 1):
+        if end >= 2 * min_size:
+            candidates = np.append(candidates, end - min_size)
+        s = sums[end] - sums[candidates]
+        costs = (total[candidates] + squares[end] - squares[candidates]
+                 - s * s / (end - candidates) + pen)
+        tied = np.flatnonzero(costs <= costs.min() + near)
+        tied_costs = exact(candidates[tied], end)
+        best = tied[tied_costs.argmin()]
+        total[end], exact_total[end] = costs[best], tied_costs.min()
+        came_from[end] = int(candidates[best])
+        # A candidate dearer than the best by more than one penalty never wins again.
+        spare = total[end] + pen - costs
+        keep = spare >= 0
+        close = np.flatnonzero(np.abs(spare) <= near)
+        if len(close):
+            keep[close] = exact(candidates[close], end) <= exact_total[end] + pen
+        candidates = candidates[keep]
+    breaks = []
+    end = came_from[n]
+    while end:
+        breaks.append(end)
+        end = came_from[end]
+    return breaks[::-1]
 
 
 def _span(counts: np.ndarray, start: int, end: int, on: bool) -> "Segment":

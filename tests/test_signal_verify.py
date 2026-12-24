@@ -92,10 +92,27 @@ def test_weekly_counts_that_disagree_with_m2_fail(faded):
 def test_a_bracket_on_the_wrong_side_fails(faded):
     first = faded.execute("SELECT min(message_id) FROM person_messages").fetchone()[0]
     faded.execute("UPDATE changepoints SET last_before = ? WHERE kind = 'stop'", (first,))
-    assert findings(faded)["changepoints are bracketed truthfully"].ok, "still before: fine"
+    assert not findings(faded)["changepoints are bracketed truthfully"].ok, "before, but not the last"
     later = faded.execute("SELECT max(message_id) FROM person_messages").fetchone()[0]
     faded.execute("UPDATE changepoints SET last_before = ? WHERE kind = 'stop'", (later,))
     assert not findings(faded)["changepoints are bracketed truthfully"].ok
+
+
+def test_a_bracket_must_cite_the_nearest_message_on_each_side(mem):
+    """The right side is not enough: one message further off is the wrong evidence."""
+    talk(mem, ADA, range(20))
+    talk(mem, ADA, range(70, 100))
+    talk(mem, BOB, [110])
+    shaped(mem)
+    name = "changepoints are bracketed truthfully"
+    week, before, after = mem.execute("SELECT week, last_before, first_after FROM changepoints"
+                                      " WHERE kind = 'start' AND last_before IS NOT NULL").fetchone()
+    assert findings(mem)[name].ok
+    for column, right, wrong in (("last_before", before, before - 1), ("first_after", after, after + 1)):
+        mem.execute(f"UPDATE changepoints SET {column} = ? WHERE week = ?", (wrong, week))
+        assert not findings(mem)[name].ok, column
+        mem.execute(f"UPDATE changepoints SET {column} = ? WHERE week = ?", (right, week))
+    assert findings(mem)[name].ok
 
 
 def test_claiming_nothing_was_said_when_something_was_fails(mem):

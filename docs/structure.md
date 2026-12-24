@@ -113,6 +113,7 @@ scripts/
 ├── offline_demo.sh      the wifi-off run, ready to screen-record: offline check, demo, page
 ├── judge_trial.py       compare ways of asking the judge against your labels
 ├── bench_scaling.py     retrieval and graph runtime, old beside new, on synthetic histories
+├── bench_shape.py       shape runtime, old beside new, on variety.py's made-up histories
 ├── review_run.py        every prompt, sentence and judge question, in one file (text)
 ├── messages.py          read one person's messages, filtered (text)
 └── unread.sh            unread messages, without marking them read (text)

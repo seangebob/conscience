@@ -29,7 +29,7 @@ The tests and the demo use made-up data, and the only real history conscience ha
 
 ```sh
 uv run python scripts/variety.py --small    # every profile at a tenth of its size: about a minute
-uv run python scripts/variety.py            # full size: about 10 minutes, most of it the 300,000-message one
+uv run python scripts/variety.py            # full size: several minutes, most of it the 300,000-message one
 ```
 
 Everyone in them is made up: numbers are from ranges kept for fiction, emails are at example.com. Each run writes into a new temporary folder unless you pass `--dir PATH`. A profile's folder there is rebuilt each run, so the script refuses your real data folder, and any profile folder that holds files it didn't make, before writing anything.

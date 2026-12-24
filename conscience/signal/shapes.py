@@ -13,8 +13,10 @@ exactly the moment it was measured.
 """
 
 import sqlite3
+from bisect import bisect_right
 from collections import Counter
 from datetime import datetime, timezone
+from itertools import groupby
 
 import numpy as np
 
@@ -75,17 +77,43 @@ def _drop(conn: sqlite3.Connection) -> None:
     conn.execute("DROP TABLE IF EXISTS shapes")
 
 
-def _bracket(conn, person_id: int, kind: str, boundary: int) -> tuple[int | None, int | None]:
-    """The last message before `boundary` and the first at or after it."""
-    before = conn.execute(
-        "SELECT message_id FROM person_messages WHERE person_id = ? AND chat_kind = ?"
-        " AND ts_unix < ? ORDER BY ts_unix DESC, message_id DESC LIMIT 1",
-        (person_id, kind, boundary)).fetchone()
-    after = conn.execute(
-        "SELECT message_id FROM person_messages WHERE person_id = ? AND chat_kind = ?"
-        " AND ts_unix >= ? ORDER BY ts_unix, message_id LIMIT 1",
-        (person_id, kind, boundary)).fetchone()
-    return (before[0] if before else None), (after[0] if after else None)
+def _brackets(conn, changes: dict[tuple[int, str], list[int]]) -> dict[tuple[int, str, int], tuple]:
+    """For each relationship's change dates (in order), the last message before
+    each and the first at or after it: (person, kind, date) -> their ids, None
+    where there is none.
+
+    One pass over the messages, whatever the number of changes: asked one
+    person at a time, SQLite reads every message to find theirs."""
+    # The dates cut a relationship's messages into stretches. The two ends of
+    # each stretch, (ts, id), are all a bracket can need.
+    first = {key: [None] * (len(dates) + 1) for key, dates in changes.items()}
+    last = {key: [None] * (len(dates) + 1) for key, dates in changes.items()}
+    for person_id, kind, ts, message_id in conn.execute(
+            "SELECT person_id, chat_kind, ts_unix, message_id FROM person_messages") if changes else ():
+        key = (person_id, kind)
+        if key not in changes:
+            continue
+        stretch, said = bisect_right(changes[key], ts), (ts, message_id)
+        if first[key][stretch] is None or said < first[key][stretch]:
+            first[key][stretch] = said
+        if last[key][stretch] is None or said > last[key][stretch]:
+            last[key][stretch] = said
+    found = {}
+    for key, dates in changes.items():
+        for i, date in enumerate(dates):
+            before = next((m for m in reversed(last[key][:i + 1]) if m), None)
+            after = next((m for m in first[key][i + 1:] if m), None)
+            found[(*key, date)] = (before and before[1], after and after[1])
+    return found
+
+
+def _series(conn):
+    """Each relationship's weeks, [(week_start, messages), …], one relationship
+    in memory at a time."""
+    rows = conn.execute("SELECT person_id, chat_kind, week_start, messages FROM relationship_weeks"
+                        " ORDER BY person_id, chat_kind, week")
+    for key, weeks in groupby(rows, key=lambda row: (row[0], row[1])):
+        yield key, [(week_start, n) for _, _, week_start, n in weeks]
 
 
 def build_shapes(conn: sqlite3.Connection, *, manage_transaction: bool = True) -> dict:
@@ -98,16 +126,14 @@ def build_shapes(conn: sqlite3.Connection, *, manage_transaction: bool = True) -
         _drop(conn)
         for stmt in SCHEMA:
             conn.execute(stmt)
-        series: dict[tuple[int, str], list[tuple[int, int]]] = {}
-        for person_id, kind, week_start, n in conn.execute(
-            "SELECT w.person_id, w.chat_kind, w.week_start, w.messages FROM relationship_weeks w"
-            " ORDER BY w.person_id, w.chat_kind, w.week"
-        ):
-            series.setdefault((person_id, kind), []).append((week_start, n))
         direction = {(p, k): d for p, k, d in conn.execute(
             "SELECT person_id, chat_kind, direction_known FROM relationships WHERE eligible = 1")}
 
-        for (person_id, kind), weeks in series.items():
+        relationships = 0
+        changes: dict[tuple[int, str], list[int]] = {}
+        found = []
+        for (person_id, kind), weeks in _series(conn):
+            relationships += 1
             weeks = weeks[:-1]   # the current week is unfinished
             x = np.array([n for _, n in weeks])
             shape, why, segs = shape_of(x, label=lambda w, weeks=weeks: _month(weeks[w][0]))
@@ -119,16 +145,17 @@ def build_shapes(conn: sqlite3.Connection, *, manage_transaction: bool = True) -
                 (person_id, kind, shape, why, pattern, len(x), direction.get((person_id, kind))))
             for prev, seg in zip(segs, segs[1:]):
                 start = weeks[seg.start][0]
-                last_before, first_after = _bracket(conn, person_id, kind, start)
-                conn.execute(
-                    "INSERT INTO changepoints (person_id, chat_kind, week, week_start, kind,"
-                    " rate_before, rate_after, active_before, active_after,"
-                    " last_before, first_after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    (person_id, kind, seg.start, start, "start" if seg.on else "stop",
-                     prev.rate, seg.rate, prev.active_rate, seg.active_rate,
-                     last_before, first_after))
-                counts["changepoints"] += 1
-        report = _report(conn, counts, len(series))
+                changes.setdefault((person_id, kind), []).append(start)
+                found.append((person_id, kind, seg.start, start, "start" if seg.on else "stop",
+                              prev.rate, seg.rate, prev.active_rate, seg.active_rate))
+        brackets = _brackets(conn, changes)
+        conn.executemany(
+            "INSERT INTO changepoints (person_id, chat_kind, week, week_start, kind,"
+            " rate_before, rate_after, active_before, active_after,"
+            " last_before, first_after) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(*change, *brackets[(change[0], change[1], change[3])]) for change in found])
+        counts["changepoints"] = len(found)
+        report = _report(conn, counts, relationships)
         if manage_transaction:
             conn.execute("COMMIT")
     except BaseException:

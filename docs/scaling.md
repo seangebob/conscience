@@ -45,3 +45,28 @@ Python 3.14.6, arm64, SQLite 3.50.4. Times in seconds; every row checked old == 
 | 50 | 200,000 | 1,225 | 1.338 | 0.232 | 79.9 | 19.1 |
 
 Co-presence edges for one room. MB is peak memory traced while building, measured in a separate run from the time.
+
+# Shapes on long histories
+
+Runtime of `conscience shape`, before and after the detector and the message lookups were rewritten, on the made-up histories of [testing.md](testing.md). Reproduce with:
+
+    uv run python scripts/bench_shape.py
+
+Recorded 2026-12-23 on an Apple M5, with no other heavy job running. Before it reports a row, the script checks that the old and new code wrote the same shapes, changepoints and evidence. "Old" is kept in `tests/test_shape_scaling.py`.
+
+Python 3.13.14, arm64. Times in seconds; every row checked old == new first.
+
+| profile | messages | weeks | relationships | changepoints | detect old | detect new | evidence old | evidence new | build old | build new | faster | weekly counts | verify |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| typical | 49,966 | 313 | 157 | 265 | 15.55 | 0.62 | 2.14 | 0.03 | 17.74 | 0.69 | 26× | 0.10 | 0.04 |
+| large | 300,013 | 521 | 609 | 1,259 | 163.37 | 4.49 | 73.04 | 0.16 | 236.79 | 4.94 | 48× | 0.88 | 0.29 |
+| old-mac | 19,965 | 625 | 71 | 159 | 26.08 | 0.62 | 0.54 | 0.01 | 26.67 | 0.67 | 40× | 0.07 | 0.02 |
+
+`detect` finds the changepoints, `evidence` finds the messages either side of each, and `build` is both plus classifying and storing. `weekly counts` and `verify` are the rest of the step, with the new code only.
+
+What changed:
+
+- **Detector.** ruptures' PELT measured the variance of every candidate segment from its weeks, for every week. Prefix sums now give each segment's cost in constant time, and all of a week's candidates are costed in one array operation. The penalty, minimum segment and classification rules are the same.
+- **Ties.** In on/off weeks, two different cuts can cost exactly the same, and ruptures keeps whichever its rounding left smaller. Prefix sums alone chose differently on 4 of 2,400 regular made-up series. Choices too close to call are therefore made on ruptures' own arithmetic. With that, 6,000 made-up series, most of them regular enough to tie, gave no difference.
+- **Evidence.** The messages either side of a change took two queries each, and SQLite read every message for each query. All of them now come from one pass. Verification's weekly-count check read every message once per relationship, and now does so once.
+- **Memory.** Relationships are read one at a time, not all at once.
