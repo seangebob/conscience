@@ -63,14 +63,15 @@ def check_series_are_zero_filled(conn) -> Finding:
 def check_series_match_m2(conn) -> Finding:
     """The weekly counts add up to the messages M2 attributed, no more and no fewer."""
     # Each side counted in one pass: asked per relationship, SQLite reads every
-    # message each time.
+    # message each time. No rows at all is a count of 0, not a NULL that
+    # compares as neither equal nor different.
     off = _q(conn, """WITH said AS MATERIALIZED (
             SELECT person_id, chat_kind, count(*) AS n FROM person_messages GROUP BY 1, 2),
         weekly AS MATERIALIZED (
             SELECT person_id, chat_kind, sum(messages) AS n FROM relationship_weeks GROUP BY 1, 2)
         SELECT count(*) FROM relationships r
         LEFT JOIN said USING (person_id, chat_kind) LEFT JOIN weekly USING (person_id, chat_kind)
-        WHERE r.messages != coalesce(said.n, 0) OR (r.eligible = 1 AND r.messages != weekly.n)""")
+        WHERE r.messages != coalesce(said.n, 0) OR (r.eligible = 1 AND r.messages != coalesce(weekly.n, 0))""")
     return Finding("series count M2's messages", off == 0,
                    "every week's counts add up" if not off
                    else f"{off} relationship(s) whose counts disagree with M2")

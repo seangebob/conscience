@@ -89,6 +89,12 @@ def test_weekly_counts_that_disagree_with_m2_fail(faded):
     assert not findings(faded)["series count M2's messages"].ok
 
 
+def test_a_relationship_with_no_weeks_at_all_fails(faded):
+    """Its shape is still there, and no other series is short: only the count can tell."""
+    faded.execute("DELETE FROM relationship_weeks")
+    assert not findings(faded)["series count M2's messages"].ok
+
+
 def test_a_bracket_on_the_wrong_side_fails(faded):
     first = faded.execute("SELECT min(message_id) FROM person_messages").fetchone()[0]
     faded.execute("UPDATE changepoints SET last_before = ? WHERE kind = 'stop'", (first,))
