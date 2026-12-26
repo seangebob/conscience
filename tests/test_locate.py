@@ -16,23 +16,30 @@ from tests.fixtures.story import places
 ADA, ME = "+16135550123", "+16135550199"
 CHECK = "every place has a position or a reason"
 
+
+def entry(*fields, alternates=()):
+    return Entry(*fields, alternates)
+
+
 ENTRIES = [
-    Entry(6167865, "city", "Toronto", 43.70, -79.42, "CA", "08", 2_600_000, ("Tarana", "多伦多")),
-    Entry(6077243, "city", "Montréal", 45.51, -73.59, "CA", "10", 1_600_000, ("Montreal",)),
-    Entry(2643743, "city", "London", 51.51, -0.13, "GB", "ENG", 8_900_000),
-    Entry(6058560, "city", "London", 42.98, -81.23, "CA", "08", 380_000),
-    Entry(1880252, "city", "Singapore", 1.29, 103.85, "SG", "", 5_600_000),
-    Entry(1880251, "country", "Singapore", 1.37, 103.80, "SG", "", 5_600_000),
-    Entry(6176823, "city", "Waterloo", 43.47, -80.52, "CA", "08", 100_000),
-    Entry(4671654, "city", "Austin", 30.27, -97.74, "US", "TX", 960_000, ("Waterloo",)),
-    Entry(5128638, "region", "New York", 43.00, -75.50, "US", "NY", 19_000_000),
-    Entry(5128581, "city", "New York City", 40.71, -74.01, "US", "NY", 8_800_000, ("New York",)),
-    Entry(5368361, "city", "Los Angeles", 34.05, -118.24, "US", "CA", 3_900_000),
-    Entry(5391959, "city", "San Francisco", 37.77, -122.42, "US", "CA", 860_000),
-    Entry(4140963, "city", "Washington", 38.90, -77.04, "US", "DC", 600_000),
-    Entry(2635167, "country", "United Kingdom", 54.76, -2.70, "GB", "", 66_000_000),
-    Entry(6252001, "country", "United States", 39.76, -98.50, "US", "", 327_000_000),
-    Entry(6324729, "city", "St. John's", 47.56, -52.71, "CA", "05", 100_000),
+    entry(6167865, "city", "Toronto", 43.70, -79.42, "CA", "08", 2_600_000, alternates=("Tarana", "多伦多")),
+    entry(6077243, "city", "Montréal", 45.51, -73.59, "CA", "10", 1_600_000, alternates=("Montreal",)),
+    entry(2643743, "city", "London", 51.51, -0.13, "GB", "ENG", 8_900_000),
+    entry(6058560, "city", "London", 42.98, -81.23, "CA", "08", 380_000),
+    entry(1880252, "city", "Singapore", 1.29, 103.85, "SG", "", 5_600_000),
+    entry(1880251, "country", "Singapore", 1.37, 103.80, "SG", "", 5_600_000),
+    entry(6176823, "city", "Waterloo", 43.47, -80.52, "CA", "08", 100_000),
+    entry(4671654, "city", "Austin", 30.27, -97.74, "US", "TX", 960_000, alternates=("Waterloo",)),
+    entry(4996248, "city", "Holland", 42.79, -86.11, "US", "MI", 33_742),
+    entry(2750405, "country", "The Netherlands", 52.25, 5.75, "NL", "", 17_000_000, alternates=("Holland",)),
+    entry(5128638, "region", "New York", 43.00, -75.50, "US", "NY", 19_000_000),
+    entry(5128581, "city", "New York City", 40.71, -74.01, "US", "NY", 8_800_000, alternates=("New York",)),
+    entry(5368361, "city", "Los Angeles", 34.05, -118.24, "US", "CA", 3_900_000),
+    entry(5391959, "city", "San Francisco", 37.77, -122.42, "US", "CA", 860_000),
+    entry(4140963, "city", "Washington", 38.90, -77.04, "US", "DC", 600_000),
+    entry(2635167, "country", "United Kingdom", 54.76, -2.70, "GB", "", 66_000_000),
+    entry(6252001, "country", "United States", 39.76, -98.50, "US", "", 327_000_000),
+    entry(6324729, "city", "St. John's", 47.56, -52.71, "CA", "05", 100_000),
 ]
 
 
@@ -47,7 +54,7 @@ def index():
     ("waterloo", 6176823),              # Austin's old name doesn't count against it
     ("singapore", 1880252),             # the country and the city are one place; the city's point
     ("new york", 5128581), ("ny", 5128581), ("la", 5368361), ("sf", 5391959), ("dc", 4140963),
-    ("uk", 2635167), ("us", 6252001), ("u.s", 6252001),
+    ("uk", 2635167), ("us", 6252001), ("usa", 6252001), ("u.s", 6252001),
 ])
 def test_a_name_that_means_one_place_is_placed(index, name, wanted):
     status, _, entry = locate.locate(name, "GPE", index)
@@ -56,6 +63,7 @@ def test_a_name_that_means_one_place_is_placed(index, name, wanted):
 
 @pytest.mark.parametrize("name, label, status, matches", [
     ("london", "GPE", "ambiguous", 2),  # never the larger one
+    ("holland", "GPE", "ambiguous", 2),  # a town, and another name for a far larger place
     ("atlantis", "GPE", "not_in_list", 0),
     ("the airport", "FAC", "a_building", 0),
     ("toronto", "FAC", "a_building", 0),

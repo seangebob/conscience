@@ -9,11 +9,12 @@ from collections import Counter, defaultdict
 from conscience.graph import gazetteer
 
 SAME_PLACE_KM = 50   # matches this close are one place: Singapore the country and the city
+MUCH_LARGER = 10     # a place this many times larger, also called this, puts the name in doubt
 
 # Names the list doesn't settle by itself -> geonameid. "new york" alone would match only the state.
 KNOWN = {
     "ny": 5128581, "new york": 5128581, "la": 5368361, "sf": 5391959, "dc": 4140963,
-    "uk": 2635167, "us": 6252001,
+    "uk": 2635167, "us": 6252001, "usa": 6252001,
 }
 TOO_LARGE = {"eu"}
 
@@ -70,11 +71,17 @@ class Index:
                 self.other[key(name)][e.geonameid] = e
 
     def matches(self, name: str) -> list:
-        # Other names count only when nothing is called this: "waterloo" is also one for Austin.
+        # Other names count when nothing is called this, or when a far larger place is: "holland" is
+        # a town in Michigan and the Netherlands, but "waterloo" is hardly ever Austin.
         k = key(name)
         if not k:
             return []
-        return list((self.own.get(k) or self.other.get(k) or {}).values())
+        own, other = self.own.get(k, {}), self.other.get(k, {})
+        if not own:
+            return list(other.values())
+        largest = max(e.population for e in own.values())
+        return list({**own, **{i: e for i, e in other.items()
+                               if e.population >= MUCH_LARGER * max(largest, 1)}}.values())
 
 
 def locate(name: str, label: str, index: Index) -> tuple[str, int, object | None]:
