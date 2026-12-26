@@ -5,7 +5,7 @@ Written 2026-12-23. This lists what is wrong or missing today, and how to fix ea
 | # | Section | Size | Depends on | Status |
 |---|---|---|---|---|
 | 1 | [Back up, take a fresh copy, rebuild](#1-back-up-take-a-fresh-copy-rebuild-run-every-step) | small | nothing | **done 2026-12-25** |
-| 2 | [`doctor` and Ollama's port](#2-doctor-and-ollamas-port) | small | nothing |  |
+| 2 | [`doctor` and Ollama's port](#2-doctor-and-ollamas-port) | small | nothing | **done** (#33) |
 | 3 | [What the checker needs](#3-what-the-checker-needs) | large | 1 |  |
 | 4 | [`conscience start`](#4-conscience-start-usable-by-someone-who-isnt-the-owner) | medium | 2 |  |
 | 5 | [Clear messages for common failures](#5-clear-messages-for-common-failures) | medium | 4 (alongside) |  |

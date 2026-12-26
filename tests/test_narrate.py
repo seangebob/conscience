@@ -483,7 +483,7 @@ def server(stand_in, monkeypatch):
 
 def test_the_client_asks_the_pinned_model_with_the_pinned_options(server):
     reply = llm.Ollama(server).generate("system text", "user text", seed=7)
-    assert _Ollama.confirmed == [server]      # confirmed private before it was asked
+    assert _Ollama.confirmed == [server] * 2      # confirmed private at the start, and for the request
     assert reply == Reply("You planned a trip together. [1]", "stop", 321, 12, reply.seconds)
     sent, = _Ollama.chats
     assert sent["model"] == llm.MODEL and sent["stream"] is False
@@ -626,6 +626,32 @@ def test_the_real_check_refuses_the_stand_in_and_sends_it_nothing(stand_in):
     with pytest.raises(llm.NotPrivate, match=f"pid {os.getpid()}, .*is not `ollama serve`"):
         llm.Ollama(stand_in)
     assert _Ollama.chats == []
+
+
+def test_a_server_that_takes_the_port_mid_run_is_sent_nothing(stand_in, monkeypatch):
+    """A run lasts minutes. The owner's server was there when it started; by the
+    next request something else (here, this test process) has the port."""
+    real = llm.listeners
+    monkeypatch.setattr(llm, "listeners", lambda port: [own()])
+    model = llm.Ollama(stand_in)
+    model.generate("system", "the first prompt", seed=1)
+    monkeypatch.setattr(llm, "listeners", real)
+    with pytest.raises(llm.NotPrivate):
+        model.generate("system", "the second prompt", seed=2)
+    assert len(_Ollama.chats) == 1
+
+
+@pytest.mark.parametrize("models", [[], [{"name": llm.MODEL, "digest": "another build"}]],
+                         ids=["model missing", "another build"])
+def test_not_private_is_said_before_anything_about_the_model(stand_in, monkeypatch, models):
+    """Told only to pull the model, the owner would pull it into the wrong server."""
+    from conscience import doctor
+
+    _Ollama.tags = {"models": models}
+    monkeypatch.setattr(llm, "HOST", stand_in)
+    with pytest.raises(llm.NotPrivate):
+        llm.Ollama()
+    assert not doctor.check_local_model().advisory
 
 
 def test_narrate_refuses_a_server_not_confirmed_private_before_sending(stand_in, monkeypatch,
