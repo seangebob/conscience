@@ -117,8 +117,8 @@ def test_too_little_text_read_can_be_seen(built, ran):
     said = "- text read, % (98 or more expected): "
     assert f"{said}100.0" in run()[1]
     with closing(sqlite3.connect(built / "memory.db")) as conn, conn:
-        conn.execute("UPDATE ingest_runs SET report = json_set(report, '$.text_coverage', 0.9132)")
-    assert f"{said}91.3" in run()[1]
+        conn.execute("UPDATE ingest_runs SET report = json_set(report, '$.text_coverage', 0.9796)")
+    assert f"{said}97.96" in run()[1]
 
 
 def test_every_layer_is_checked(first):

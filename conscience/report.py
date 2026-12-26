@@ -28,7 +28,7 @@ COUNTS = {
     "messages with no readable text": "SELECT count(*) FROM messages WHERE text IS NULL",
     # `ingest` fails below 98%, and nothing else in the report would say so.
     "text read, % (98 or more expected)":
-        "SELECT round(100 * json_extract(report, '$.text_coverage'), 1) FROM ingest_runs"
+        "SELECT round(100 * json_extract(report, '$.text_coverage'), 2) FROM ingest_runs"
         " ORDER BY rowid DESC LIMIT 1",
     "messages without a chat": "SELECT count(*) FROM messages WHERE chat_id IS NULL",
     "years from first to last":
