@@ -200,7 +200,7 @@ Gives each kept place a position, or the reason it has none. A wrong pick looks 
 | Threshold | Value | Why |
 |---|---|---|
 | `SAME_PLACE_KM` | `50` | Judgement. Wide enough for a country and its only city: Singapore's two entries are 10 km apart, Luxembourg's 16. The province and city of Quebec are 580 km apart and stay ambiguous. |
-| `MUCH_LARGER` | `10` | Times the population. Judgement for the factor: at 10, 277 of the list's 35,300 names are caught, "Holland" among them. |
+| `MUCH_LARGER` | `10` | Times the population. Judgement for the factor: at 10, 257 of the list's 36,100 names are caught, "Holland" among them. |
 
 ### `conscience/graph/verify.py`
 Checks that cited messages exist, that weights match M2, that every recorded loss is a gap, and that every place has a position or a reason it has none.
@@ -479,6 +479,7 @@ Downloads the place list the same way. Everyone gets the same whole file, so the
 Cuts GeoNames' public files down to the place list. Only needed to publish a new one: it downloads 630 MB, and GeoNames changes daily, so a new build has a new hash.
 
 - Cities come from GeoNames' list of those over 15,000 people. Countries and regions come from its own lists of each, but those have no coordinates, so their positions are taken from the full dump. The build stops if any country or region has none.
+- A smaller town is added when a listed city goes by its name and isn't far larger. Without it that city looks like the only place the name can mean: "Truro" was placed in England, never Nova Scotia. This adds 4,520 towns. Before it, 1,471 city names were placed with certainty although a comparable town had been left out; now none are.
 - Countries and regions go by their everyday names. The dump says "Republic of Singapore", which is kept as another name.
 - Links, postcodes, airport codes and names marked historic are left out, because they make real names match the wrong place. So "Bombay" isn't found.
 - The same source files always give the same bytes, so the hash can be checked by anyone who has them.
@@ -486,6 +487,8 @@ Cuts GeoNames' public files down to the place list. Only needed to publish a new
 | Threshold | Value | Why |
 |---|---|---|
 | `MIN_ALTERNATE` | `3` | Shorter other names in plain letters are codes, such as "ON" and "IN", that are also everyday words. The few people use are in `locate.py`. |
+| `RIVAL` | `10` | A town is added if the city sharing its name is at most this many times larger. Judgement, the same factor as `MUCH_LARGER`. |
+| `MIN_RIVAL` | `1_000` | People. Judgement: a smaller place could still be meant, and would be missed. |
 
 ### `scripts/netlog.py`
 Watches a run from outside with macOS's own tools, since the network guard can't see native libraries. If the recording itself didn't work, the result is "inconclusive", never "pass". `--control` makes one deliberate outside attempt, to prove it would be seen.

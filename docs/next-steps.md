@@ -287,7 +287,8 @@ Everything has been measured on one history: one Mac, 51 contacts, Canadian phon
 
 - **Countries and regions come from GeoNames' full dump.** `countryInfo` and `admin1CodesASCII` have no coordinates. Regions had to come with this section: from cities alone, "Ontario" has one match, in California.
 - **The list is in `~/Library/Caches/conscience/places`,** beside the embedding model, not in the data folder.
-- **Many common names are ambiguous for now,** and have no position: London, Paris, Ontario and Georgia, but also Ottawa, Vancouver, Boston and Los Angeles, because smaller places share the name. About 2,300 of the list's 35,300 names belong to more than one place. Section 8 is what puts them on the map, so until then "done" below is met by a stated reason, not by coordinates.
+- **Many common names are ambiguous for now,** and have no position: London, Paris, Ontario and Georgia, but also Ottawa, Vancouver, Boston and Los Angeles, because smaller places share the name. About 4,150 of the list's 36,100 names belong to more than one place. Section 8 is what puts them on the map, so until then "done" below is met by a stated reason, not by coordinates.
+- **Some towns under 15,000 people are in the list too.** Without them a name could look certain and be wrong: "Elmira" would be in New York, never Ontario.
 - **Names GeoNames marks historic aren't found,** such as "Bombay".
 
 The plan as it was written:

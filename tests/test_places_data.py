@@ -55,6 +55,13 @@ def test_the_short_names_settled_by_hand_are_the_right_places():
         "usa": ("United States", "US")}
 
 
+@pytest.mark.parametrize("name", ["Elmira", "Truro", "Bathurst"])
+def test_a_small_town_keeps_a_city_s_name_from_looking_certain(name):
+    # In Canada each is a town under 15,000, and the city of that name is in another country.
+    assert "CA" in {e.country for e in found(name)}
+    assert locate.locate(name.lower(), "GPE", locate.Index(gazetteer.load(FIXTURE)))[0] == locate.AMBIGUOUS
+
+
 def test_every_row_is_complete():
     for e in gazetteer.load(FIXTURE):
         assert e.kind in gazetteer.KINDS and e.name and len(e.country) == 2
@@ -194,6 +201,21 @@ def test_the_build_keeps_cities_regions_and_countries(source, tmp_path, capsys):
 def test_only_names_people_use_today_are_kept(source, tmp_path):
     names = built(source(), tmp_path / "places.tsv.gz")["Smalltown"].alternates
     assert set(names) == {"Smallton", "東京", "Pétiteville", "SMT"}
+
+
+def test_a_town_is_added_when_it_rivals_a_listed_city(source, tmp_path):
+    rows = [r for r in source.everything if not r.startswith("30\t")] + [
+        geoname("30", "Smalltown", "PPL", population="20000"),
+        geoname("70", "Smalltown", "PPL", "US", population="2000"),      # a tenth: a rival
+        geoname("71", "Smalltown", "PPL", "GB", population="1999"),      # less: not one
+        geoname("72", "Smallton", "PPL", "AU", population="3000"),       # Smalltown's other name
+        geoname("73", "Upper Smallton", "PPL", "NZ", population="1000"), # another name for 72, below
+        geoname("74", "Nowhere Else", "PPL", "NZ", population="9000"),   # nothing listed is called this
+        geoname("75", "Smalltown", "PPLQ", "FR", population="9000")]     # abandoned
+    names = [other_name("30", "en", "Smallton"), other_name("72", "en", "Upper Smallton")]
+    out = tmp_path / "places.tsv.gz"
+    built(source(everything=rows, names=names), out)
+    assert {e.geonameid for e in gazetteer.load(out)} == {10, 20, 30, 60, 70, 72, 73}
 
 
 def test_the_same_files_build_the_same_bytes(source, tmp_path):

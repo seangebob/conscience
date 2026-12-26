@@ -14,6 +14,7 @@ NAMES = {
     "Ontario", "Georgia", "Quebec", "Québec", "Singapore", "New York", "New York City",
     "Los Angeles", "Los Ángeles", "San Francisco", "Washington", "United Kingdom", "United States",
     "Canada", "Japan", "England", "Tokyo", "Holland", "The Netherlands", "Austin", "New Britain",
+    "Elmira", "Truro", "Bathurst",
 }
 
 

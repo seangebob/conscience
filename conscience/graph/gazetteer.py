@@ -8,8 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 NAME = "places-2026-12-26.tsv.gz"
-SIZE = 3_680_408
-SHA256 = "07e12506021814cd74a5b55f4443964eae87242111cdd21df2969497c433c436"
+SIZE = 3_869_273
+SHA256 = "545971b1e5e8b59fdfbbf579c2ab9b87c466518561c9389057f60a7fa738696d"
 URL = f"https://github.com/seangebob/conscience/releases/download/places/{NAME}"
 
 # Beside the embedding model, not in the data folder: it is not personal, and the demo, which has a

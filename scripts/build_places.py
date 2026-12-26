@@ -12,6 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from conscience.graph.gazetteer import COLUMNS  # noqa: E402
+from conscience.graph.locate import key  # noqa: E402
 
 DUMP = "https://download.geonames.org/export/dump"
 SOURCES = ("cities15000.zip", "countryInfo.txt", "admin1CodesASCII.txt", "allCountries.zip",
@@ -24,6 +25,10 @@ ABANDONED = {"PPLH", "PPLQ", "PPLW", "PPLCH"}
 NOT_NAMES = {"link", "wkdt", "post", "iata", "icao", "faac", "tcid", "unlc", "phon", "piny", "fr_1793"}
 # Shorter ones in plain letters are codes ("ON", "IN") that are also everyday words.
 MIN_ALTERNATE = 3
+# A town too small for the list is added if a listed city goes by its name and is at most this many
+# times larger. Without it, that city would look like the only place the name can mean.
+RIVAL = 10
+MIN_RIVAL = 1_000               # people
 
 
 def fetch(folder: Path) -> None:
@@ -61,14 +66,20 @@ def wanted(folder: Path) -> tuple[dict[bytes, str], dict[bytes, str]]:
     return kinds, everyday
 
 
-def places(folder: Path, kinds: dict[bytes, str],
-           everyday: dict[bytes, str]) -> tuple[dict[bytes, list[str]], dict[bytes, str]]:
-    # {geonameid: its columns, without alternates} and {geonameid: its name in the dump}, from the
-    # full dump: the lists of countries and regions have no coordinates.
-    out, formal, skipped = {}, {}, set()
+def places(folder: Path, kinds: dict[bytes, str], everyday: dict[bytes, str]
+           ) -> tuple[dict[bytes, list[str]], dict[bytes, str], dict[bytes, list[str]]]:
+    # {geonameid: its columns, without alternates}, {geonameid: its name in the dump}, and the same
+    # columns for the towns left out. From the full dump: the lists of countries and regions have no
+    # coordinates.
+    out, formal, skipped, small = {}, {}, set(), {}
     for line in _lines(folder, "allCountries.zip"):
         number = line[:line.index(b"\t")]
         if number not in kinds:
+            # Most of the dump's 13 million rows end here: decode only towns of 1,000 or more.
+            if b"\tP\tPPL" in line and len(line.split(b"\t", 15)[14]) >= len(str(MIN_RIVAL)):
+                f = line.decode().split("\t")
+                if f[7] not in ABANDONED:
+                    small[number] = [f[0], "city", f[1], f[4], f[5], f[8], f[10], f[14]]
             continue
         f = line.decode().rstrip("\n").split("\t")
         if kinds[number] == "city" and f[7] in ABANDONED:
@@ -81,7 +92,35 @@ def places(folder: Path, kinds: dict[bytes, str],
     if missing or bad:
         raise SystemExit(f"build_places: no coordinates for {_say(missing | set(bad), kinds)}."
                          " Nothing was written.")
-    return out, formal
+    return out, formal, small
+
+
+def rivals(small: dict[bytes, list[str]], rows: dict[bytes, list[str]],
+           names: dict[bytes, list[str]]) -> dict[bytes, list[str]]:
+    # The towns to add because a listed city of comparable size goes by their name. As in locate.py,
+    # a city's other names count only if no city has the name as its own.
+    keys = {number: key(row[2]) for number, row in small.items()}
+    own: dict[str, int] = {}
+    other: dict[str, int] = {}
+
+    def count(number: bytes, row: list[str]) -> None:
+        for sizes, each in ((own, [row[2]]), (other, names.get(number, ()))):
+            for k in map(key, each):
+                sizes[k] = max(sizes.get(k, 0), int(row[7]))
+
+    for number, row in rows.items():
+        if row[1] == "city":
+            count(number, row)
+    out: dict[bytes, list[str]] = {}
+    while True:                     # an added town brings names of its own, which can have rivals
+        new = {number: small[number] for number, k in keys.items() if number not in out
+               and (k in own or k in other)
+               and int(small[number][7]) * RIVAL >= own.get(k, other.get(k, 0))}
+        if not new:
+            return out
+        out |= new
+        for number, row in new.items():
+            count(number, row)
 
 
 def _say(numbers, kinds) -> str:
@@ -126,12 +165,15 @@ def main(argv=None) -> int:
     parser.add_argument("--out", type=Path, required=True, help="the list to write, ending in .tsv.gz")
     args = parser.parse_args(argv)
     fetch(args.source)
-    rows, formal = places(args.source, *wanted(args.source))
-    names = alternates(args.source, rows, formal)
+    rows, formal, small = places(args.source, *wanted(args.source))
+    names = alternates(args.source, rows | small, formal)
+    added = rivals(small, rows, names)
+    rows |= added
     size, sha = write(rows, names, args.out)
     for kind, n in sorted(Counter(row[1] for row in rows.values()).items()):
         print(f"{kind:<10}{n:>8,}")
-    print(f"{'other names':<10}{sum(map(len, names.values())):>8,}")
+    print(f"small towns   {len(added):,}, among the cities")
+    print(f"other names   {sum(len(names.get(number, ())) for number in rows):,}")
     print(f"\nwrote {args.out}\nFor conscience/graph/gazetteer.py:\n"
           f'NAME = "{args.out.name}"\nSIZE = {size:_}\nSHA256 = "{sha}"')
     return 0
