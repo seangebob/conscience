@@ -421,11 +421,15 @@ def cmd_places(n: int, rejected: bool) -> int:
         return 1
     day = lambda ts: datetime.fromtimestamp(ts).strftime("%Y-%m-%d")  # noqa: E731
     where_is = {}
-    if mem.execute("SELECT 1 FROM sqlite_master WHERE name = 'place_coords'").fetchone():
-        where_is = {place: f"{lat:.2f}, {lon:.2f} {country}" if lat is not None
-                    else status.replace("_", " ")
-                    for place, status, lat, lon, country in mem.execute(
-                        "SELECT place, status, lat, lon, country FROM place_coords")}
+    tables = {t for (t,) in mem.execute("SELECT name FROM sqlite_master")}
+    if {"place_coords", "place_options"} <= tables:
+        how = {"evidence": "  (worked out)", "owner": "  (you chose)"}
+        where_is = {place: (described or f"{lat:.2f}, {lon:.2f}") + how.get(chosen_by, "")
+                    if lat is not None else status.replace("_", " ")
+                    for place, status, lat, lon, chosen_by, described in mem.execute(
+                        "SELECT c.place, c.status, c.lat, c.lon, c.chosen_by, o.described"
+                        " FROM place_coords c LEFT JOIN place_options o"
+                        " ON o.place = c.place AND o.geonameid = c.geonameid")}
     print(f"{'place':<28} {'kind':<5} {'says':>5} {'msgs':>5} {'who':>4}  {'span':<22}  on the map")
     for name, label, mentions, messages, people, caps, first, last, why in rows:
         note = f"  [dropped: {why}]" if why else f"  {where_is.get(name, 'not looked up')}"
@@ -435,6 +439,9 @@ def cmd_places(n: int, rejected: bool) -> int:
     print(f"\n{kept} place(s) kept: {MIN_MENTIONS}+ mentions, written with a capital at least"
           " once, used at least once as somewhere you go, not a name in your contacts,"
           " and not an ordinary word.")
+    if any("(worked out)" in where for where in where_is.values()):
+        print("(worked out): the name could be more than one place, and this one fits best. If it is"
+              " wrong: `uv run python -m conscience places --change NAME`.")
     print("Is each one a real location? The bar for M3.2 is 70%. "
           "Add --rejected to see what the filter threw away, and why.")
     return 0

@@ -68,7 +68,7 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    uv run python -m conscience places --ambiguous       # asks about each one (shows message text)
    uv run python -m conscience places --change london   # decide one again
    ```
-   Your answers are kept in `places.toml` in the data folder and survive every rebuild. Answering changes only positions, never the summaries.
+   `places` shows where each one is, and marks those it settled itself as "(worked out)": check them, since a guess can be wrong. Your answers are kept in `places.toml` in the data folder and survive every rebuild. Answering changes only positions, never the summaries.
 
    Places come from a local spaCy model and are filtered hard: of 175 raw candidates here, 7 survive. Judging whether they are real means reading them, so run this yourself:
    ```sh

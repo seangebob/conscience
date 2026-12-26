@@ -150,7 +150,8 @@ def test_the_places_command_shows_where_each_one_is(mem, monkeypatch, capsys):
     build.build_graph(mem, entries=ENTRIES)
     monkeypatch.setattr("conscience.db.open_memory", lambda path: mem)
     assert cli.cmd_places(40, False) == 0
-    assert "43.70, -79.42 CA" in capsys.readouterr().out
+    printed = capsys.readouterr().out
+    assert "  Toronto" in printed and "(worked out)" not in printed
 
 
 def test_looking_up_again_changes_only_the_positions(mem, monkeypatch):
