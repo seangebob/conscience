@@ -1,5 +1,6 @@
 # What each name most likely means to an owner living in each place, or `ask` when nobody could be
-# sure. Written before the scoring was. `tune` rows set its numbers; `held` rows only score it.
+# sure. Written before the scoring was. `tune` rows set its numbers. `held` rows scored
+# it first and found one flaw, now fixed, so `fresh` rows were written before the fix was scored.
 group	name	Ontario	England	Texas	Australia	India
 tune	london	ask	GB	GB	GB	GB
 tune	kingston	ask	ask	ask	ask	ask
@@ -72,3 +73,42 @@ held	belfast	GB	GB	GB	GB	GB
 held	reading	ask	GB	ask	GB	ask
 held	brighton	ask	GB	ask	ask	GB
 held	hobart	AU	AU	AU	AU	AU
+fresh	calcutta	IN	IN	IN	IN	IN
+fresh	madras	IN	IN	IN	IN	IN
+fresh	canton	ask	ask	ask	ask	ask
+fresh	salem	ask	ask	ask	ask	IN
+fresh	troy	ask	ask	ask	ask	ask
+fresh	venice	IT	IT	ask	IT	IT
+fresh	vienna	AT	AT	AT	AT	AT
+fresh	lima	PE	PE	PE	PE	PE
+fresh	toledo	ask	ask	US.OH	ask	ask
+fresh	merida	MX.31	ask	MX.31	ask	ask
+fresh	leon	ask	ask	ask	ask	ask
+fresh	cleveland	US.OH	US.OH	US.OH	US.OH	US.OH
+fresh	charleston	ask	ask	ask	ask	ask
+fresh	rochester	US.NY	ask	ask	ask	ask
+fresh	buffalo	US.NY	US.NY	US.NY	US.NY	US.NY
+fresh	jacksonville	US.FL	US.FL	US.FL	US.FL	US.FL
+fresh	aurora	ask	ask	ask	ask	ask
+fresh	pasadena	ask	ask	US.TX	ask	ask
+fresh	glendale	ask	ask	ask	ask	ask
+fresh	wellington	NZ	NZ	ask	NZ	ask
+fresh	christchurch	NZ	ask	NZ	NZ	NZ
+fresh	nelson	ask	ask	ask	NZ	ask
+fresh	hastings	ask	GB	ask	ask	ask
+fresh	gibraltar	GI	GI	GI	GI	GI
+fresh	limerick	IE	IE	IE	IE	IE
+fresh	mecca	SA	SA	SA	SA	SA
+fresh	chester	ask	GB	ask	GB	ask
+fresh	derby	GB	GB	ask	GB	GB
+fresh	stratford	CA.08	ask	ask	ask	ask
+fresh	scarborough	ask	GB	ask	ask	ask
+fresh	st johns	CA.05	CA.05	ask	CA.05	ask
+fresh	saint john	CA.04	ask	ask	ask	ask
+fresh	delta	CA.02	ask	ask	ask	ask
+fresh	trinidad	TT	TT	TT	TT	TT
+fresh	lagos	NG	ask	NG	NG	NG
+fresh	dover	ask	GB	ask	GB	ask
+fresh	preston	GB	GB	ask	ask	GB
+fresh	bradford	ask	GB	ask	GB	GB
+fresh	norwich	ask	GB	ask	GB	GB
