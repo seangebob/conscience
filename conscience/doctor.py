@@ -138,6 +138,27 @@ def contacts_dbs() -> list[Path]:
     return found
 
 
+def no_contacts_database() -> bool:
+    """True only when every folder that could hold one was listed and none does.
+
+    Without Full Disk Access the folders can't be listed, and `contacts_dbs` finds
+    nothing in them either: that is not known to be empty, so it is False.
+    """
+    def listed(folder: Path) -> list[Path]:
+        try:
+            return list(folder.iterdir())
+        except (FileNotFoundError, NotADirectoryError):
+            return []
+
+    try:
+        listed(ADDRESSBOOK_DIR)
+        for account in listed(ADDRESSBOOK_DIR / "Sources"):
+            listed(account)
+    except OSError:
+        return False
+    return not contacts_dbs()
+
+
 def check_contacts_access() -> Check:
     candidates = contacts_dbs()
     readable = [p for p in candidates if _readable_db(p)[0]]
