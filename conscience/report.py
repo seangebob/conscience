@@ -13,7 +13,7 @@ import time
 from contextlib import closing
 from pathlib import Path
 
-from conscience import db, doctor, start, unfinished
+from conscience import db, doctor, start, unfinished, visual
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAME = re.compile(r'^\s*File "(?P<path>[^"]+)", line (?P<line>\d+), in (?P<func>[\w<>.]+)\s*$')
@@ -235,7 +235,6 @@ def _steps(rebuild: bool, with_model: bool, logs: Path, line) -> dict | None:
         model_step = step in start.SUMMARIES
         if step == "visual":
             written = (db.DATA_DIR / "visual" / "index.html").exists()
-            # Not rewritten: that would drop the messages a `visual --messages` page holds.
             state = "not built" if not written else "out of date" if ran or old else "current"
             wanted = rebuild or not written
             blocked = failed and failed["step"] in start.BUILD       # it doesn't need the summaries
@@ -251,7 +250,9 @@ def _steps(rebuild: bool, with_model: bool, logs: Path, line) -> dict | None:
                 old.add(step)
             line(f"| {step} | {'not finished' if state == 'unfinished' else state} | - | - |")
             continue
-        r = run_step(step, db.DATA_DIR, logs)
+        # A page written with every message keeps them; one without is never given them.
+        keep = step == "visual" and visual.has_explorer(db.DATA_DIR / "visual")
+        r = run_step(step, db.DATA_DIR, logs, ("--messages",) if keep else ())
         line(f"| {step} | {'failed' if r['exit'] else 'passed'} | {r['seconds']:.1f} | {r['MB']:.0f} |")
         if r["exit"]:
             failed = failed or r

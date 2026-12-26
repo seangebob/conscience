@@ -19,6 +19,18 @@ class UnsafeDestination(OSError):
     pass
 
 
+def has_explorer(folder: Path) -> bool:
+    # Whether the page in `folder` was written with every message (`--messages`).
+    try:
+        return (Path(folder) / "messages.js").read_bytes() != _explorer_index(None)
+    except OSError:
+        return False
+
+
+def _explorer_index(index: dict | None) -> bytes:
+    return _script("window.CONSCIENCE_MESSAGES = ", index, ";\n")
+
+
 def write(conn, folder: Path, messages: bool = False) -> dict:
     # Write the page into `folder`; returns counts only. It holds message text, so links are refused
     # and every write goes through the opened folder.
@@ -35,7 +47,7 @@ def write(conn, folder: Path, messages: bool = False) -> dict:
     # Chunks before their index, so a page reloaded mid-export finds them all.
     for n, rows in enumerate(chunks):
         contents[explore.chunk_name(n)] = _script(f'window.CONSCIENCE_CHUNK({n}, "{generation}", ', rows, ");\n")
-    contents["messages.js"] = _script("window.CONSCIENCE_MESSAGES = ", index, ";\n")
+    contents["messages.js"] = _explorer_index(index)
     contents["data.js"] = _script("window.CONSCIENCE = ", data, ";\n")
 
     folder = Path(folder)
