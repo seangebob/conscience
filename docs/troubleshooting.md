@@ -18,7 +18,7 @@ macOS applies Full Disk Access only to an app started after it was switched on. 
 If the app was restarted and there's still no access, the switch is probably on for another app. A terminal inside VS Code is VS Code, not Terminal. `start` names the app to switch on; add it with **+** if it isn't listed.
 
 ### No Contacts on this Mac (`no-contacts`)
-Messages can be read, but this Mac has no Contacts database, so people show as phone numbers and emails. `start` says so and carries on. If you keep contacts, open the Contacts app once, which is when it makes its database, and run `start` again. (A Contacts database that exists but can't be read is a missing Full Disk Access, above.)
+Messages can be read, but this Mac has no Contacts database, so people show as phone numbers and emails. `start` says so and carries on, and `doctor` and `report` count it as a warning, not a failure. If you keep contacts, open the Contacts app once, which is when it makes its database, and run `start` again. (A Contacts database that exists but can't be read is a missing Full Disk Access, above.)
 
 ### No Messages history on this Mac (`no-messages`)
 There's no message database to read, so Full Disk Access isn't what's missing. Open Messages, sign in, let your conversations arrive, and run `start` again.

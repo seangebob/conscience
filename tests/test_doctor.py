@@ -77,6 +77,40 @@ def test_contacts_check_requires_readability_not_existence(doctor):
     assert doctor.check_contacts_access().ok
 
 
+@pytest.mark.parametrize("folder", ["empty", "missing", "accounts without one"])
+def test_no_contacts_database_is_a_warning_not_a_failure(doctor, folder):
+    # `start` goes on without one, so `doctor` must not fail on it.
+    from io import StringIO
+
+    book = doctor.ADDRESSBOOK_DIR
+    if folder == "missing":
+        book.rmdir()
+    elif folder == "accounts without one":
+        (book / "Sources" / "an-account").mkdir(parents=True)
+    check, out = doctor.check_contacts_access(), StringIO()
+    assert not check.ok and check.advisory
+    assert doctor.report([check], stream=out) is True
+    assert "warn  Contacts databases readable" in out.getvalue()
+    assert "open the Contacts app once" in out.getvalue()
+
+
+@pytest.mark.parametrize("locked", ["database", "folder", "accounts", "one account"])
+def test_contacts_that_are_there_but_locked_are_still_a_failure(doctor, locked):
+    book = doctor.ADDRESSBOOK_DIR
+    account = book / "Sources" / "an-account"
+    where = account if locked in ("accounts", "one account") else book
+    db = make_db(where / "AddressBook-v22.abcddb", "ZABCDRECORD")
+    path = {"database": db, "folder": book, "accounts": book / "Sources", "one account": account}[locked]
+    mode = path.stat().st_mode
+    path.chmod(0)
+    try:
+        check = doctor.check_contacts_access()
+    finally:
+        path.chmod(mode)
+    assert not check.ok and not check.advisory
+    assert "Full Disk Access" in check.fix
+
+
 def test_contacts_check_finds_per_account_databases(doctor):
     book = Path(os.environ["CONSCIENCE_ADDRESSBOOK_DIR"])
     make_db(book / "Sources" / "UUID-1" / "AddressBook-v22.abcddb", "ZABCDRECORD")

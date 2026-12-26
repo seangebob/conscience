@@ -186,8 +186,11 @@ def no_contacts_database() -> bool:
 
 
 def check_contacts_access() -> Check:
+    # No database is a warning, as `start` goes on without one. One that can't be read, or a folder
+    # that can't be listed, is a failure.
     from conscience import failures
 
+    absent = no_contacts_database()
     candidates = contacts_dbs()
     readable = [p for p in candidates if _readable_db(p)[0]]
     if readable:
@@ -200,10 +203,11 @@ def check_contacts_access() -> Check:
         "Contacts databases readable",
         bool(readable),
         detail,
-        failures.no_contacts().fix if not candidates and no_contacts_database() else
+        failures.no_contacts().fix if absent else
         "Covered by the same Full Disk Access grant as above (the separate "
         "Contacts permission governs the Contacts API, not these files).\n"
         "       Without it, M2 has no names and the graph shows raw phone numbers.",
+        advisory=absent,
     )
 
 
