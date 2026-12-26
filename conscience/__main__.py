@@ -35,7 +35,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from conscience import doctor, netguard
+from conscience import doctor, failures, netguard
 from conscience.db import SyncedLocationError
 from conscience.narrate.llm import ModelUnavailable
 from conscience.ground import ClaimsChanged
@@ -349,6 +349,11 @@ def cmd_narrate(person: str | None = None) -> int:
         return 0 if display.show_person(mem, person) else 1
 
     model = llm.Ollama()     # checked before anything is asked
+    from conscience.start import SUMMARY_RAM_GB, ram_gb
+
+    ram = ram_gb()
+    if ram and ram < SUMMARY_RAM_GB:
+        print(f"conscience: {failures.little_memory(ram, SUMMARY_RAM_GB)}", file=sys.stderr)
     mem = open_memory(MEMORY_DB)
     tick = lambda i, n: print(f"  asking about relationship {i} of {n}…",  # noqa: E731
                               file=sys.stderr, flush=True)
@@ -601,6 +606,12 @@ def main(argv=None) -> int:
 
     netguard.install()  # every code path in this process is offline from here on
 
+    import platform
+
+    if platform.machine() != "arm64":
+        print(f"conscience: {failures.intel(platform.machine())}", file=sys.stderr)
+        return 1
+
     if args.command == "doctor":
         if args.open_settings:
             subprocess.run(["open", doctor.FDA_PANE], check=False)
@@ -637,6 +648,9 @@ def main(argv=None) -> int:
             return cmd_people(args.n)
         if args.command == "spot-check":
             return cmd_spot_check(args.n, args.seed)
+    except netguard.NetworkBlocked as error:
+        print(f"conscience: {failures.network_blocked(str(error))}", file=sys.stderr)
+        return 1
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
             OverridesError, ModelMissing, ModelUnavailable, ClaimsChanged) as error:
         if (isinstance(error, sqlite3.OperationalError)

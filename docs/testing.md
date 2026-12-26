@@ -1,7 +1,7 @@
 # Testing
 
 ```sh
-uv run pytest -m quick    # 120 tests, about 7 seconds: every stage and every privacy guarantee
+uv run pytest -m quick    # 121 tests, about 7 seconds: every stage and every privacy guarantee
 uv run pytest             # the full suite, about 2 minutes
 ```
 The quick set needs neither model. Running fewer tests changes nothing about how conscience runs; the full set is what catches a regression.

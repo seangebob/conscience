@@ -17,7 +17,7 @@ import pytest
 
 from conscience import __main__ as cli
 from conscience import db as memdb
-from conscience import doctor, start
+from conscience import doctor, failures, start
 from conscience.demo import history
 from conscience.narrate import llm
 from conscience.retrieve import model
@@ -51,7 +51,7 @@ def point_at(folder, monkeypatch):
 
 
 def no_model(*_args, **_kwargs):
-    raise llm.ModelUnavailable("no local model server at http://127.0.0.1:11434 (URLError).")
+    raise llm.ModelUnavailable(str(failures.model_not_running(llm.HOST, llm.SETUP)))
 
 
 @pytest.fixture
@@ -106,7 +106,7 @@ def test_without_the_model_only_the_summaries_are_skipped(demo, capsys):
     code, out = run(capsys)
     assert code == 0
     assert "== narrate\n" not in out and "== ground\n" not in out
-    assert "== narrate, ground: not written — the local model is not ready" in out
+    assert "== narrate, ground: skipped. No local model server is answering" in out
     assert "OLLAMA_NO_CLOUD=1 ollama serve" in out
     assert (demo / "visual" / "index.html").exists()
 
@@ -155,7 +155,7 @@ def test_a_failing_step_stops_the_run_and_keeps_what_was_built(demo, monkeypatch
 
 
 @pytest.mark.parametrize("change, says", [
-    (("delenv", "UV_OFFLINE"), "Set UV_OFFLINE=1"),
+    (("delenv", "UV_OFFLINE"), "export UV_OFFLINE=1"),
     (("machine", "x86_64"), "Apple Silicon"),
     (("mac_ver", "13.6"), "macOS 14 or later"),
 ], ids=["UV_OFFLINE unset", "Intel", "macOS 13"])

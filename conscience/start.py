@@ -22,9 +22,10 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import time
 from pathlib import Path
 
-from conscience import db, doctor, unfinished
+from conscience import db, doctor, failures, unfinished
 
 BUILD = ("ingest", "resolve", "graph", "shape", "retrieve")
 SUMMARIES = ("narrate", "ground")
@@ -35,6 +36,9 @@ MIN_MACOS = 14
 SUMMARY_RAM_GB = 16
 BASE_SPACE = 400 * 2**20          # the models, the environment and an empty build
 SPACE_PER_MESSAGE = 4 * 2**10     # the snapshot and memory.db, measured on the owner's history
+# When `start` last opened the Full Disk Access pane: so the next run can tell an app
+# not restarted since from one restarted that still has no access (the wrong app).
+ASKED = ".access-asked"
 
 
 class Stop(Exception):
@@ -58,17 +62,13 @@ def ram_gb() -> float:
 def preflight() -> None:
     """Stop on what no later step can work around."""
     if platform.machine() != "arm64":
-        raise Stop("conscience needs a Mac with Apple Silicon: ONNX Runtime has no build for"
-                   f" Intel macOS (this Python reports {platform.machine()}). If this is an"
-                   " Apple Silicon Mac, the Python running it is an Intel build, under Rosetta.")
+        raise Stop(str(failures.intel(platform.machine())))
     version = platform.mac_ver()[0]
     major = int(version.split(".")[0]) if version.split(".")[0].isdigit() else 0
     if major < MIN_MACOS:
-        raise Stop(f"conscience needs macOS {MIN_MACOS} or later; this Mac has"
-                   f" {version or 'an unknown version'}.")
-    if os.environ.get("UV_OFFLINE", "").lower() not in ("1", "true"):
-        raise Stop("Set UV_OFFLINE=1 first, or uv may connect to check its downloads:\n"
-                   "  export UV_OFFLINE=1\n  uv run python -m conscience start")
+        raise Stop(str(failures.old_macos(version, MIN_MACOS)))
+    if not offline():
+        raise Stop(str(failures.not_offline()))
     local = doctor.check_data_dir_local()
     if not local.ok:
         raise Stop(f"{local.detail}\n  {local.fix}")
@@ -77,39 +77,53 @@ def preflight() -> None:
         raise Stop(f"The embedding model is not set up ({model.detail}).\n  {model.fix}")
 
 
+def offline() -> bool:
+    return os.environ.get("UV_OFFLINE", "").lower() in ("1", "true")
+
+
 def is_demo() -> bool:
     from conscience.demo.history import MARKER
 
     return (db.DATA_DIR / MARKER).exists()
 
 
-def access(open_pane=None, out=None) -> None:
+def access(open_pane=None) -> str | None:
     """Full Disk Access can't be asked for: open the pane, say what to switch on, stop.
 
-    A Mac with no Contacts database has nothing more to unlock, so it goes on without.
-    One with no Messages database has nothing to build from: it stops, and says that."""
-    app = doctor.responsible_app()
+    A Mac with no Contacts database has nothing more to unlock, so it goes on and
+    returns that warning. One with no Messages database has nothing to build from:
+    it stops, and says that. Run again without access, it says which of two things
+    went wrong: the app has been running since before the pane was opened (not
+    restarted), or it started after and still has none (switched on for another app)."""
+    app, pid = doctor.responsible_process()
+    asked = db.DATA_DIR / ASKED
     messages, contacts = doctor.check_messages_access(app), doctor.check_contacts_access()
-    if messages.ok and contacts.ok:
-        return
-    if messages.ok and doctor.no_contacts_database():
-        say("  No Contacts database on this Mac: names may be missing, and people shown by"
-            " phone number or email.", out)
-        return
+    if messages.ok and (contacts.ok or doctor.no_contacts_database()):
+        asked.unlink(missing_ok=True)
+        return None if contacts.ok else str(failures.no_contacts())
     if doctor.no_messages_database():
-        raise Stop(
-            f"There is no Messages history on this Mac: no chat.db in {doctor.MESSAGES_DIR}."
-            " Full Disk Access is not what is missing.\n"
-            "  Open Messages, sign in, and let your conversations arrive. Then run"
-            " `uv run python -m conscience start` again.")
-    (open_pane or _open_pane)()
-    raise Stop(
-        f'conscience needs Full Disk Access to read Messages and Contacts.'
-        f' System Settings is open at Privacy & Security › Full Disk Access.\n'
-        f'  1. Switch on "{app}".\n'
-        f'  2. Choose Quit & Reopen when macOS asks (or quit {app} with ⌘Q and open it again):'
-        f' macOS gives access only to an app started after it was switched on.\n'
-        f'  3. Run `uv run python -m conscience start` again.')
+        raise Stop(str(failures.no_messages(str(doctor.MESSAGES_DIR))))
+    began = doctor.process_started(pid) if pid else None
+    when = _asked_at(asked)
+    if when is None or began is None:
+        failure = failures.no_access(app)
+    elif began < when:
+        failure = failures.not_restarted(app)
+    else:
+        failure = failures.wrong_app(app)
+    if failure.key != "not-restarted":        # switched on already: the pane would be noise
+        (open_pane or _open_pane)()
+    if when is None:
+        db.DATA_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+        asked.write_text(f"{time.time():.0f}\n")
+    raise Stop(str(failure))
+
+
+def _asked_at(path: Path) -> float | None:
+    try:
+        return float(path.read_text().strip())
+    except (OSError, ValueError):
+        return None
 
 
 def _open_pane() -> None:
@@ -138,18 +152,17 @@ def space() -> None:
 # --- the summaries ---------------------------------------------------------------------
 
 def summaries_problem(no_narrate: bool) -> str | None:
-    """None when narrate and ground can run; otherwise one line on why not, and what to do."""
+    """None when narrate and ground can run; otherwise why not, and what to do."""
     from conscience.narrate import llm
 
     if no_narrate:
-        return "skipped, as asked (--no-narrate)"
+        return "left out, as asked (--no-narrate)."
     try:
         llm.Ollama()
     except llm.NotPrivate as error:
-        return f"not written — {error.reason}. {error.fix}"
+        return f"{error.reason[:1].upper()}{error.reason[1:]}. {error.fix}."
     except llm.ModelUnavailable as error:
-        return ("not written — the local model is not ready: " + str(error).split("\n")[0].rstrip(".")
-                + f". To have them: {llm.SETUP} (docs/setup.md, step 9)")
+        return " ".join(str(error).split())
     return None
 
 
@@ -194,6 +207,10 @@ def count(sql: str) -> int:
         return 0
 
 
+# A layer that is there but out of date, and what changed under it.
+STALE = {"ingest": "Your copy of Messages", "resolve": "Contacts, or your corrections in overrides.toml,"}
+
+
 def run_step(step: str) -> int:
     from conscience import __main__ as cli
 
@@ -225,6 +242,7 @@ def summary_step(step: str) -> str | None:
 def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = True,
           out=None, open_pane=None) -> int:
     from conscience import __main__ as cli
+    from conscience.__main__ import BUILDS
 
     out = out or sys.stdout
     try:
@@ -235,8 +253,7 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
         problem = summaries_problem(no_narrate)
         ram = ram_gb()
         if problem is None and ram and ram < SUMMARY_RAM_GB:
-            say(f"  This Mac has {ram:.0f} GB of memory; summaries need about {SUMMARY_RAM_GB} GB"
-                " and may fail.", out)
+            say(f"  {failures.little_memory(ram, SUMMARY_RAM_GB)}", out)
         say("  Summaries: " + ("will be written by the local model on this Mac" if problem is None
                                else problem), out)
 
@@ -249,7 +266,9 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
             if refresh:
                 say("  A made-up history: there are no messages to copy again.", out)
         else:
-            access(open_pane, out)
+            warning = access(open_pane)
+            if warning:
+                say(f"  {warning}", out)
             if refresh or not snapshot.ok:
                 space()
                 say("\n== copying your messages and contacts (read-only)", out)
@@ -261,14 +280,15 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
         say(f"  Copy of your messages: {snapshot.detail}", out)
         fresh = doctor.check_snapshot_fresh()
         if not demo and not fresh.ok:
-            say("  Messages has changed since this copy was taken:"
-                " `conscience start --refresh` takes a new one.", out)
+            say(f"  {failures.copy_stale()}", out)
 
         ran: set[str] = set()
         for step in BUILD:
             if current(step, ran):
                 say(f"\n== {step}: current, skipped", out)
                 continue
+            if step in STALE and not ran and present(BUILDS[step]):
+                say(f"\n  {failures.build_stale(STALE[step])}", out)
             say(f"\n== {step}", out)
             code = cli.tracked(step, lambda: run_step(step))
             if code != 0:
@@ -277,9 +297,13 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
                     " fixed.", out)
                 return code
             ran.add(step)
+            if step == "ingest":
+                messages = count("SELECT count(*) FROM messages")
+                if messages < failures.LITTLE_HISTORY:
+                    say(f"\n  {failures.little_history(messages)}", out)
         failed = None
         if problem is not None:
-            say(f"\n== narrate, ground: {problem}", out)
+            say(f"\n== narrate, ground: skipped. {problem}", out)
         else:
             for step in SUMMARIES:
                 say(f"\n== {step}", out)
@@ -288,12 +312,7 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
                     ran.add(step)
                     continue
                 failed = step
-                left = ("Summaries already written are kept; any new ones have not been checked."
-                        if step == "narrate" else
-                        "The summaries are written, but have not been checked.")
-                say(f"\n  `{step}` failed ({why}). {left} The page doesn't need them. To finish"
-                    " them, run `uv run python -m conscience start` again with the local model"
-                    " running.", out)
+                say(f"\n  {failures.summary_failed(step, why)}", out)
                 break
 
         suggestions = count("SELECT count(*) FROM merge_suggestions")

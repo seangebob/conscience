@@ -32,6 +32,8 @@ import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
+from conscience import failures
+
 HOST = "http://127.0.0.1:11434"
 # Re-pinned 2026-11-28 from qwen2.5:7b to the build the owner installed. No
 # narration had been written by the old pin, so no number changes meaning.
@@ -143,8 +145,11 @@ def private_problem(found: list[Listener], uid: int) -> tuple[str, str] | None:
             return (f"the server on the model's port (pid {p.pid}) belongs to another user,"
                     " so its settings can't be read",
                     f"Ask them to stop it, and {RUN_PRIVATELY}")
-        if os.path.basename(p.executable) != "ollama" or "serve" not in p.command.split()[1:2]:
-            name = os.path.basename(p.executable) or "unknown"
+        name = os.path.basename(p.executable) or "unknown"
+        if name != "ollama":
+            return (f"something other than Ollama is using the model's port: pid {p.pid},"
+                    f" `{name}`, which is not `ollama serve`", stop)
+        if "serve" not in p.command.split()[1:2]:
             return (f"the process on the model's port (pid {p.pid}, `{name}`) is not"
                     " `ollama serve`", stop)
         match = NO_CLOUD.search(p.environment)
@@ -201,9 +206,7 @@ class Ollama:
         try:
             tags = _call(host, "/api/tags", timeout=5)
         except (urllib.error.URLError, OSError) as error:
-            raise ModelUnavailable(
-                f"no local model server at {host} ({error.__class__.__name__}).\n"
-                f"          Set it up once — the only step that downloads: {SETUP}") from None
+            raise ModelUnavailable(str(failures.model_not_running(host, SETUP))) from None
         # Looked up after it answers, so "nothing there" keeps its own message, and
         # before what it has installed is judged: a server that isn't private is
         # the first thing to say. Listing its models sent nothing of the owner's.
@@ -211,7 +214,7 @@ class Ollama:
         found = {m.get("name"): str(m.get("digest", "")).removeprefix("sha256:")
                  for m in tags.get("models", [])}
         if MODEL not in found:
-            raise ModelUnavailable(f"{MODEL} is not installed. Run once: ollama pull {MODEL}")
+            raise ModelUnavailable(str(failures.model_not_pulled(MODEL)))
         if found[MODEL] != DIGEST:
             raise ModelUnavailable(
                 f"{MODEL} here is build {found[MODEL][:12]}, not the pinned {DIGEST[:12]}."

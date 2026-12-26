@@ -33,7 +33,7 @@ export UV_OFFLINE=1                     # from here on, uv makes no connections 
 uv run python -m conscience start       # access, a copy of your messages, every step, the page
 ```
 
-The first time, `start` opens System Settings at Full Disk Access and stops: macOS has no way for an app to ask for it. Switch on the app it names, choose Quit & Reopen, and run `start` again. From then on it copies your messages and contacts (read-only), builds each step, writes the summaries if the local model is running (setup step 9), and opens the page. Run again, it rebuilds only what is out of date; `--refresh` takes a new copy of your messages first, `--no-narrate` leaves the summaries out.
+The first time, `start` opens System Settings at Full Disk Access and stops: macOS has no way for an app to ask for it. Switch on the app it names, choose Quit & Reopen, and run `start` again. From then on it copies your messages and contacts (read-only), builds each step, writes the summaries if the local model is running (setup step 9), and opens the page. If it stops, it says why and what to do ([docs/troubleshooting.md](docs/troubleshooting.md)). Run again, it rebuilds only what is out of date; `--refresh` takes a new copy of your messages first, `--no-narrate` leaves the summaries out.
 
 The steps it runs, one at a time, as [docs/setup.md](docs/setup.md) describes them:
 
@@ -72,6 +72,7 @@ Nothing leaves your machine. Setup downloads the dependencies and two models onc
 ## Docs
 
 - [setup.md](docs/setup.md): every step on your own messages, in full
+- [troubleshooting.md](docs/troubleshooting.md): every message `start` and `doctor` can give, and what to do
 - [results.md](docs/results.md): does the narrator make things up, measured
 - [privacy.md](docs/privacy.md): how "nothing leaves your machine" is enforced and checked
 - [engineering.md](docs/engineering.md): the hard parts of reading Apple's message database

@@ -8,7 +8,7 @@ Written 2026-12-23. This lists what is wrong or missing today, and how to fix ea
 | 2 | [`doctor` and Ollama's port](#2-doctor-and-ollamas-port) | small | nothing | **done** (#33) |
 | 3 | [What the checker needs](#3-what-the-checker-needs) | large | 1 |  |
 | 4 | [`conscience start`](#4-conscience-start-usable-by-someone-who-isnt-the-owner) | medium | 2 | **built** (#34); not yet run on a Mac new to it |
-| 5 | [Clear messages for common failures](#5-clear-messages-for-common-failures) | medium | 4 (alongside) |  |
+| 5 | [Clear messages for common failures](#5-clear-messages-for-common-failures) | medium | 4 (alongside) | **built** (#35), all but partial history |
 | 6 | [Testers](#6-testers) | medium | 4, 5 |  |
 | 7 | [Offline place lookup](#7-offline-place-lookup) | medium | nothing |  |
 | 8 | [Ambiguous place names](#8-ambiguous-place-names) | medium | 7 |  |
