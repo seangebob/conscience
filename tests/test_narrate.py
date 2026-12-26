@@ -1,5 +1,8 @@
 """M6: the prompt, the parser, and the rule that nothing uncited is ever kept."""
 
+import io
+import os
+
 import pytest
 
 from conscience.narrate.parse import MALFORMED, PREAMBLE, UNCITED, UNKNOWN, Sentence, parse
@@ -458,7 +461,8 @@ class _Server(HTTPServer):
 
 
 @pytest.fixture
-def server():
+def stand_in():
+    """A stand-in server, in this process: answering like Ollama, but not `ollama serve`."""
     _Ollama.tags = {"models": [{"name": llm.MODEL, "digest": llm.DIGEST}]}
     _Ollama.chats = []
     httpd = _Server(("127.0.0.1", 0), _Ollama)
@@ -469,8 +473,17 @@ def server():
     httpd.shutdown()
 
 
+@pytest.fixture
+def server(stand_in, monkeypatch):
+    """The stand-in, taken as private: these tests are about what is asked of it."""
+    _Ollama.confirmed = []
+    monkeypatch.setattr(llm, "confirm_private", _Ollama.confirmed.append)
+    return stand_in
+
+
 def test_the_client_asks_the_pinned_model_with_the_pinned_options(server):
     reply = llm.Ollama(server).generate("system text", "user text", seed=7)
+    assert _Ollama.confirmed == [server]      # confirmed private before it was asked
     assert reply == Reply("You planned a trip together. [1]", "stop", 321, 12, reply.seconds)
     sent, = _Ollama.chats
     assert sent["model"] == llm.MODEL and sent["stream"] is False
@@ -513,6 +526,128 @@ def test_a_configured_proxy_is_never_used_for_the_local_model(server, monkeypatc
     monkeypatch.setenv("http_proxy", "http://10.255.255.1:9")
     llm.Ollama(server).generate("s", "u", seed=1)      # the guard would block a proxy hop
     assert len(_Ollama.chats) == 1
+
+
+# --- only a server confirmed private is used -----------------------------------------
+
+ME = os.getuid()
+APP_PARENT = "/Applications/Ollama.app/Contents/MacOS/Ollama"
+
+
+def own(**changes) -> llm.Listener:
+    """The owner's own `ollama serve`, started as setup says."""
+    return llm.Listener(**{"pid": 4242, "uid": ME, "executable": "ollama",
+                           "command": "ollama serve", "parent": "-zsh",
+                           "environment": " TERM=xterm-256color OLLAMA_NO_CLOUD=1 HOME=/Users/o",
+                           **changes})
+
+
+def test_the_owners_own_ollama_serve_with_its_cloud_off_is_private():
+    assert llm.private_problem([own()], ME) is None
+    # The `ollama` on PATH may be the app's own program, linked from /usr/local/bin:
+    # run by the owner from a terminal, it is still the owner's server.
+    linked = own(executable="/usr/local/bin/ollama", command="/usr/local/bin/ollama serve")
+    assert llm.private_problem([linked], ME) is None
+    assert llm.private_problem([own(environment=" OLLAMA_NO_CLOUD=true")], ME) is None
+
+
+@pytest.mark.parametrize("listener, says", [
+    # As found on 2026-12-22: the app's server, cloud on.
+    (own(parent=APP_PARENT, environment=" OLLAMA_NO_CLOUD=0"), "the Ollama app's"),
+    # The app checks for updates on its own, whatever its server was started with.
+    (own(parent=APP_PARENT), "the Ollama app's"),
+    (own(environment=" TERM=xterm-256color HOME=/Users/o"), "without OLLAMA_NO_CLOUD=1"),
+    (own(environment=" MY_OLLAMA_NO_CLOUD=1"), "without OLLAMA_NO_CLOUD=1"),
+    (own(environment=" OLLAMA_NO_CLOUD=0"), "OLLAMA_NO_CLOUD=0, not 1"),
+    (own(environment=" OLLAMA_NO_CLOUD="), "OLLAMA_NO_CLOUD=, not 1"),
+    (own(uid=ME + 1, environment=""), "belongs to another user"),
+    (own(executable="python3", command="python3 -m http.server 11434"), "is not `ollama serve`"),
+    (own(command="ollama runner --model x"), "is not `ollama serve`"),
+], ids=["app, cloud on", "app, cloud off", "no variable", "another variable", "set to 0",
+        "set empty", "another user", "not ollama", "not serve"])
+def test_a_server_not_confirmed_private_is_refused_with_what_to_do(listener, says):
+    reason, fix = llm.private_problem([listener], ME)
+    assert says in reason
+    assert "OLLAMA_NO_CLOUD=1 ollama serve" in fix
+    if listener.parent == APP_PARENT:
+        assert "pkill -x Ollama" in fix           # `quit app "Ollama"` was refused once
+
+
+def test_every_process_on_the_port_must_be_private():
+    assert llm.private_problem([own(), own(pid=5, environment="")], ME)[0].startswith(
+        "the Ollama server (pid 5)")
+
+
+def test_a_server_whose_process_cannot_be_found_is_not_taken_as_private():
+    reason, _ = llm.private_problem([], ME)
+    assert "nothing confirms it is private" in reason
+
+
+def test_the_listener_is_read_from_lsof_and_ps(monkeypatch):
+    """Recorded output, shaped as macOS prints it: lsof -F gives a p line and a
+    u line per process; ps -E puts the environment after the command."""
+    asked = []
+    out = {
+        ("lsof",): "p25385\nu501\nf3\nf4\np777\nu0\nf5\n",
+        ("comm=", "25385"): "/Applications/Ollama.app/Contents/Resources/ollama\n",
+        ("command=", "25385"): "/Applications/Ollama.app/Contents/Resources/ollama serve\n",
+        ("-E", "25385"): ("/Applications/Ollama.app/Contents/Resources/ollama serve"
+                          " OLLAMA_NO_CLOUD=0 HOME=/Users/o\n"),
+        ("ppid=", "25385"): "  25380\n",
+        ("comm=", "25380"): APP_PARENT + "\n",
+        ("comm=", "777"): "ollama\n",
+        ("command=", "777"): "ollama serve\n",
+        ("-E", "777"): "ollama serve\n",          # another user's: nothing after the command
+        ("ppid=", "777"): "1\n",
+        ("comm=", "1"): "/sbin/launchd\n",
+    }
+
+    def run(*argv):
+        asked.append(argv)
+        if argv[0] == llm.LSOF:
+            assert "-iTCP:11434" in argv and "-nP" in argv     # no DNS, no port names
+            return out[("lsof",)]
+        assert argv[0] == llm.PS
+        key = ("-E" if "-E" in argv else argv[argv.index("-o") + 1], argv[-1])
+        return out[key]
+
+    monkeypatch.setattr(llm, "_run", run)
+    app, other = llm.listeners(11434)
+    assert app == llm.Listener(25385, 501, "/Applications/Ollama.app/Contents/Resources/ollama",
+                               "/Applications/Ollama.app/Contents/Resources/ollama serve",
+                               APP_PARENT, " OLLAMA_NO_CLOUD=0 HOME=/Users/o")
+    assert (other.uid, other.environment, other.parent) == (0, "", "/sbin/launchd")
+    assert all(a[0] in (llm.LSOF, llm.PS) for a in asked)
+
+
+def test_the_real_check_refuses_the_stand_in_and_sends_it_nothing(stand_in):
+    """No patching: lsof and ps find this test process on the port, which is
+    not `ollama serve`, so nothing is ever asked of it."""
+    with pytest.raises(llm.NotPrivate, match=f"pid {os.getpid()}, .*is not `ollama serve`"):
+        llm.Ollama(stand_in)
+    assert _Ollama.chats == []
+
+
+def test_narrate_refuses_a_server_not_confirmed_private_before_sending(stand_in, monkeypatch,
+                                                                     capsys):
+    from conscience.__main__ import main
+
+    monkeypatch.setattr(llm, "HOST", stand_in)
+    assert main(["narrate"]) == 1
+    err = capsys.readouterr().err
+    assert "refusing the local model server" in err and "nothing of yours was sent" in err
+    assert _Ollama.chats == []
+
+
+def test_doctor_fails_not_warns_on_a_server_not_confirmed_private(stand_in, monkeypatch):
+    from conscience import doctor
+
+    monkeypatch.setattr(llm, "HOST", stand_in)
+    check = doctor.check_local_model()
+    assert (check.ok, check.advisory) == (False, False)
+    assert "is not `ollama serve`" in check.detail
+    assert "OLLAMA_NO_CLOUD=1 ollama serve" in check.fix
+    assert not doctor.report([check], stream=io.StringIO())
 
 
 # --- the checks catch what they claim to -----------------------------------------------
