@@ -26,6 +26,10 @@ READ_FIRST = ("conscience report: read this before you send it. It should hold o
 COUNTS = {
     "messages": "SELECT count(*) FROM messages",
     "messages with no readable text": "SELECT count(*) FROM messages WHERE text IS NULL",
+    # `ingest` fails below 98%, and nothing else in the report would say so.
+    "text read, % (98 or more expected)":
+        "SELECT round(100 * json_extract(report, '$.text_coverage'), 1) FROM ingest_runs"
+        " ORDER BY rowid DESC LIMIT 1",
     "messages without a chat": "SELECT count(*) FROM messages WHERE chat_id IS NULL",
     "years from first to last":
         "SELECT CAST(round((max(ts_unix) - min(ts_unix)) / 31557600.0) AS INTEGER) FROM messages",
@@ -186,7 +190,7 @@ def private_words() -> set[str]:
                     continue
                 for (value,) in conn.execute(f"SELECT {column} FROM {table}"):
                     if value:
-                        words |= {value, value.split(":", 1)[-1]} | (set(value.split()) if parts else set())
+                        words |= {value, value.split(":", 1)[-1]} | ({*value.split(), *re.findall(r"\w+", value)} if parts else set())
     return {w for w in words if len(w) >= (3 if w.isascii() else 2)}      # 王伟 is a whole name
 
 
@@ -226,26 +230,35 @@ def _steps(rebuild: bool, with_model: bool, logs: Path, line) -> dict | None:
     from conscience.__main__ import REQUIRES
 
     ran, failed = set(), None
+    old = set()                               # not to be built on: out of date, or just failed
     for step in (*start.PIPELINE, "visual"):
         model_step = step in start.SUMMARIES
         if step == "visual":
             written = (db.DATA_DIR / "visual" / "index.html").exists()
             # Not rewritten: that would drop the messages a `visual --messages` page holds.
-            state = "not built" if not written else "out of date" if ran else "current"
+            state = "not built" if not written else "out of date" if ran or old else "current"
             wanted = rebuild or not written
+            blocked = failed and failed["step"] in start.BUILD       # it doesn't need the summaries
         else:
             state = _state(step)
+            if state == "current" and old & set(REQUIRES[step]):
+                state = "out of date"
+            blocked = failed
             wanted = (with_model if model_step else
                       rebuild or state in ("not built", "unfinished") or bool(ran & set(REQUIRES[step])))
-        if failed or not wanted:
+        if blocked or not wanted:
+            if state == "out of date":
+                old.add(step)
             line(f"| {step} | {'not finished' if state == 'unfinished' else state} | - | - |")
             continue
         r = run_step(step, db.DATA_DIR, logs)
         line(f"| {step} | {'failed' if r['exit'] else 'passed'} | {r['seconds']:.1f} | {r['MB']:.0f} |")
         if r["exit"]:
-            failed = r                        # later steps need this one
+            failed = failed or r
+            old.add(step)
         else:
             ran.add(step)
+            (db.DATA_DIR / f"report-{step}.log").unlink(missing_ok=True)     # it can hold names
     return failed
 
 

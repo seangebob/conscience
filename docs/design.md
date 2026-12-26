@@ -81,10 +81,10 @@ macOS has no way to ask for Full Disk Access, so `start` opens the settings pane
 ### `conscience/report.py`
 What a tester sends back: counts, step results and check names. [testers.md](testers.md) is the tester's side of it.
 
-- It runs only steps that are missing or didn't finish, and those built on them. A step that is out of date is marked and left alone, because rebuilding clears the summaries. `--rebuild` runs every step, for timings.
+- It runs only steps that are missing or didn't finish, and those built on them. A step that is out of date is marked, along with everything built on it, and left alone, because rebuilding clears the summaries. `--rebuild` runs every step, for timings.
 - The page is written only if there is none, and never with every message. An existing page isn't rewritten, since that would drop the messages from one made with `visual --messages`.
 - `doctor`'s checks are given by name only: their details hold folder paths and error text. `verify`'s details are written as counts, so they are shown.
-- A failed step gives the kind of error and where in the code, never the message, which can quote a phone number. The full log stays in the data folder, private to the owner.
+- A failed step gives the kind of error and where in the code, never the message, which can quote a phone number. The full log stays in the data folder, private to the owner, until a report runs that step and it passes.
 - Text that varies is also searched for every name, handle and place in `memory.db`, and left out if it holds one. This is a safety net for a mistake in a later check, not the main protection. The report's fixed words aren't searched: Macs come with an "Apple Inc." contact, which would hide the chip's name.
 - Names match as written, so "Will" doesn't hide "will". Places match in any case, because they are stored in lowercase. Names in scripts without spaces between words match anywhere in the text.
 

@@ -1,6 +1,7 @@
 # `conscience report`: what a tester can send. Made-up histories only.
 
 import contextlib
+import json
 import re
 import shutil
 import sqlite3
@@ -111,6 +112,15 @@ def test_the_counts_are_the_database_s(first):
         "- relationships summarized: -", "- sentences kept: -", "- sentences refused: -"}
 
 
+def test_too_little_text_read_can_be_seen(built, ran):
+    # `ingest` fails on this without an error, and no layer's checks report it.
+    said = "- text read, % (98 or more expected): "
+    assert f"{said}100.0" in run()[1]
+    with closing(sqlite3.connect(built / "memory.db")) as conn, conn:
+        conn.execute("UPDATE ingest_runs SET report = json_set(report, '$.text_coverage', 0.9132)")
+    assert f"{said}91.3" in run()[1]
+
+
 def test_every_layer_is_checked(first):
     layers = [line for line in section(first.text, "verify") if not line.startswith(" ")]
     assert len(layers) == len(cli.verify_layers()) == 6
@@ -135,8 +145,23 @@ def test_a_second_report_runs_nothing(built, ran):
 def test_an_out_of_date_step_is_marked_and_not_run(built, ran):
     (built / "overrides.toml").write_text("# a correction, as the owner would add one\n")
     code, text = run()
-    assert ran == [] and results(text)["resolve"] == "out of date"
+    assert ran == [] and results(text) == {
+        "ingest": "current", **dict.fromkeys(("resolve", "graph", "shape", "retrieve"), "out of date"),
+        "narrate": "not built", "ground": "not built", "visual": "out of date"}
     assert code == 0                              # worth knowing, not a failure
+
+
+def test_a_new_copy_puts_everything_built_from_the_last_one_out_of_date(built, ran):
+    manifest = built / "snapshots" / "manifest.json"
+    (built / "snapshots" / "chat.db").chmod(0o600)
+    with closing(sqlite3.connect(built / "snapshots" / "chat.db")) as conn, conn:
+        conn.execute("CREATE TABLE written_since (x)")
+    taken = json.loads(manifest.read_text())
+    taken["chat_db"]["sha256"] = memdb.file_sha256(built / "snapshots" / "chat.db")
+    manifest.write_text(json.dumps(taken))
+    text = run()[1]
+    assert ran == []
+    assert {results(text)[s] for s in (*start.BUILD, "visual")} == {"out of date"}
 
 
 def test_an_unfinished_step_runs_again_with_those_built_on_it(built, ran):
@@ -323,6 +348,15 @@ def test_a_two_character_name_is_in_the_net(built):
         assert report.screened(line, net) == report.LEFT_OUT
 
 
+@pytest.mark.parametrize("name, part", [("Weiss, Jonah", "Weiss"), ("Maya (work)", "work"),
+                                        ("Mary-Jane O'Neil", "Neil"), ("Mary-Jane O'Neil", "Mary")])
+def test_a_part_of_a_name_is_in_the_net_without_its_punctuation(built, name, part):
+    with closing(sqlite3.connect(built / "memory.db")) as conn, conn:
+        conn.execute("UPDATE persons SET name = ? WHERE name = ?", (name, somebody(built)))
+    net = report._pattern(report.private_words())
+    assert report.screened(f"found {part} here", net) == report.LEFT_OUT
+
+
 def test_the_net_takes_whole_words_only():
     net = report._pattern({"Sam"})
     assert report.screened("Sam: 3", net) == report.LEFT_OUT
@@ -361,6 +395,26 @@ def _failing_with(log_text):
         log.write_text(log_text)
         return {"step": step, "exit": 1, "seconds": 0.0, "MB": 1.0, "log": log}
     return failing
+
+
+def test_a_step_that_passes_takes_its_old_log_away(built, ran):
+    for step in ("resolve", "graph"):
+        (built / f"report-{step}.log").write_text(NAME)
+    assert unfinished.track("graph", lambda: 1) == 1
+    run()
+    assert not (built / "report-graph.log").exists()
+    assert (built / "report-resolve.log").exists()        # not run, so nothing says it is fixed
+
+
+def test_the_page_is_written_even_if_the_summaries_fail(built, monkeypatch):
+    shutil.rmtree(built / "visual")
+    real = report.run_step
+    broken = _failing_with("no traceback\n")
+    monkeypatch.setattr(report, "run_step", lambda step, *a: (broken if step == "narrate" else real)(step, *a))
+    code, text = run(with_model=True)
+    assert code == 1 and "`narrate` failed:" in text
+    assert results(text)["ground"] == "not built" and results(text)["visual"] == "passed"
+    assert (built / "visual" / "index.html").exists()
 
 
 def test_a_failure_without_a_traceback_shows_none_of_its_output(built, monkeypatch):
