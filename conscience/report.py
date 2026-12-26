@@ -37,6 +37,9 @@ COUNTS = {
     "people with a name": "SELECT count(*) FROM persons WHERE kind = 'person' AND name IS NOT NULL",
     "possible matches to confirm": "SELECT count(*) FROM merge_suggestions",
     "places": "SELECT count(*) FROM place_candidates WHERE kept = 1",
+    "places on the map": "SELECT count(*) FROM place_coords WHERE status = 'placed'",
+    "places that could be more than one":
+        "SELECT count(*) FROM place_coords WHERE status = 'ambiguous'",
     "edges": "SELECT count(*) FROM edges",
     **{f"shapes, {shape}": f"SELECT count(*) FROM shapes WHERE shape = '{shape}'"
        for shape in ("steady", "faded", "new", "reawakened", "seasonal")},

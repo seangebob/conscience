@@ -19,6 +19,7 @@ Where everything lives. For how the pieces fit together, see [architecture.md](a
 
 ~/Library/Caches/conscience/                 nothing personal
 ├── models/                                the embedding model, fetched once
+├── places/                                the list of the world's places, fetched once
 ├── planted-judgements.db                  the judge's answers about the planted sentences
 └── netlog/                                each scripts/netlog.py run: the run's connections only
 ```
@@ -57,6 +58,8 @@ conscience/
 │   ├── schema.py            tables and the rules that keep the graph honest
 │   ├── build.py             people and edges
 │   ├── ner.py               places, found with spaCy and filtered hard
+│   ├── gazetteer.py         the pinned list of the world's places, and its reader
+│   ├── locate.py            where each place is, or why that isn't known
 │   └── verify.py
 │
 ├── signal/              M4, how each relationship's pace changed
@@ -112,7 +115,9 @@ conscience/
 
 scripts/
 ├── snapshot.sh          copy chat.db and Contacts, read-only, with a manifest
-├── fetch_model.py       the one download: the embedding model, hash-checked
+├── fetch_model.py       downloads the embedding model once, hash-checked
+├── fetch_places.py      downloads the place list once, hash-checked
+├── build_places.py      makes a new place list from GeoNames' files; only for a release
 ├── demo.py              build the demo history and run every step on it
 ├── variety.py           run every step on each of variety.py's made-up histories
 ├── planted.py           score the checker on the planted sentences

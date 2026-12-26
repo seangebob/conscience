@@ -197,6 +197,7 @@ def extract_places(conn: sqlite3.Connection, nlp=None, *,
         conn.execute("BEGIN IMMEDIATE")
     try:
         drop_selections(conn)   # M5 anchors windows to these places
+        conn.execute("DROP TABLE IF EXISTS place_coords")
         conn.execute("DROP TABLE IF EXISTS place_mentions")
         conn.execute("DROP TABLE IF EXISTS place_candidates")
         for stmt in SCHEMA:

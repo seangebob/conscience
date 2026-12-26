@@ -56,6 +56,13 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    ```
    People, the places they name, and edges between them — every edge carrying the message IDs behind it. Direct conversations and shared group chats are different edge types, never added together. Where the source lost your side of a conversation, the graph records a gap rather than an absent edge, so silence in the data never reads as silence between people. Counts only.
 
+   To put places on the map, fetch the list of the world's cities, regions and countries, once:
+   ```sh
+   uv run python scripts/fetch_places.py           # 3.9 MB, checked against a pinned hash
+   uv run python -m conscience places --locate     # if you had already run `graph`
+   ```
+   The lookup happens on your Mac: the names in your messages are never sent anywhere. A name that could be more than one place, such as London, is marked as ambiguous and not guessed. Without the list everything else still works, and places have no position.
+
    Places come from a local spaCy model and are filtered hard: of 175 raw candidates here, 7 survive. Judging whether they are real means reading them, so run this yourself:
    ```sh
    uv run python -m conscience places              # what was kept
@@ -78,7 +85,7 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    The detector was tuned on synthetic series matched to your data's statistics rather than on your relationships themselves: 86% balanced accuracy on 500 held-out series, and it has never called a relationship seasonal that was not.
 8. Find the moments worth narrating (M5):
    ```sh
-   uv run python scripts/fetch_model.py      # once: the only step that downloads
+   uv run python scripts/fetch_model.py      # once: a download
    uv run python -m conscience retrieve
    ```
    The fetch installs a small local embedding model (all-MiniLM-L6-v2, 90 MB) at a pinned revision, checked against pinned hashes. It downloads two public files and sends nothing about you. `retrieve` then cuts every conversation into windows of a few messages and embeds each one on your CPU, a few thousand windows in seconds. Embeddings are cached by what a window says, so a re-run, even after `ingest` and `resolve`, only embeds windows that new messages landed in.

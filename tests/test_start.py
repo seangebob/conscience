@@ -461,6 +461,35 @@ def test_a_messages_folder_that_cannot_be_listed_still_asks_for_access(live, cap
     assert code == 1 and opened == [1] and "Switch on" in out
 
 
+def test_a_list_fetched_after_the_graph_is_used_without_rebuilding_it(demo, monkeypatch, capsys):
+    from conscience.graph import gazetteer
+
+    assert run(capsys)[0] == 0
+    entry = gazetteer.Entry(6167865, "city", "Toronto", 43.7, -79.42, "CA", "08", 2_600_000, ())
+    monkeypatch.setattr(gazetteer, "problems", lambda: [])
+    monkeypatch.setattr(gazetteer, "load", lambda: [entry])
+    code, out = run(capsys)
+    assert code == 0 and "== graph: current, skipped" in out
+    assert "places on the map               1" in out and "toronto" not in out.lower()
+    assert "== places" not in run(capsys)[1]         # once is enough
+
+
+def test_a_summary_step_run_by_hand_counts_as_finished(demo, monkeypatch, capsys):
+    from conscience import unfinished
+
+    monkeypatch.setattr(llm, "Ollama", StandInModel)
+    monkeypatch.setattr("conscience.netguard.install", lambda: None)
+    for step in (*start.BUILD, "narrate"):
+        assert cli.main([step]) == 0, step
+    assert unfinished.steps() == {"ground"}           # its sentences are new
+    assert cli.main(["ground"]) == 0
+    assert unfinished.steps() == set()
+    monkeypatch.setattr(llm, "Ollama", no_model)
+    assert cli.main(["narrate"]) == 1                 # never began, so nothing was spoiled
+    assert unfinished.steps() == set()
+    capsys.readouterr()
+
+
 # --- the message explorer ----------------------------------------------------------------------
 
 def test_start_keeps_the_message_explorer_and_never_adds_it(demo, capsys):

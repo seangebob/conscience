@@ -4,6 +4,7 @@ import sqlite3
 
 # Children first: an edge points at nodes, a gap points at a node.
 GRAPH_OBJECTS = [
+    ("table", "place_coords"),
     ("table", "edges"),
     ("table", "graph_gaps"),
     ("table", "nodes"),

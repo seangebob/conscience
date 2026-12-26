@@ -407,6 +407,18 @@ def check_embedding_model() -> Check:
     return Check("Embedding model (M5)", True, f"{model.MODEL_ID}, hashes match")
 
 
+def check_place_list() -> Check:
+    # M3's place list. Advisory: without it, places are kept but have no position.
+    from conscience.graph import gazetteer
+
+    found = gazetteer.problems()
+    if found:
+        return Check("Place list (M3)", False, "; ".join(found),
+                     f"Run `{gazetteer.FETCH}` once: it downloads a public list and sends nothing"
+                     " about you", advisory=True)
+    return Check("Place list (M3)", True, "present, hash matches")
+
+
 def check_local_model() -> Check:
     # M6's model. Advisory if missing, but a server that answers and isn't confirmed private fails.
     from conscience.narrate import llm
@@ -438,6 +450,7 @@ def run_checks() -> list[Check]:
         check_memory_db_current(),
         check_resolution_current(),
         check_embedding_model(),
+        check_place_list(),
         check_local_model(),
     ]
 

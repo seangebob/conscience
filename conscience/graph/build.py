@@ -8,7 +8,7 @@ from bisect import bisect_left
 from collections import Counter, defaultdict
 from itertools import chain
 
-from conscience.graph import drop_graph
+from conscience.graph import drop_graph, locate
 from conscience.graph.schema import EVIDENCE_SAMPLE, SCHEMA
 from conscience.resolve.people import PERSON, UNATTRIBUTED_WINDOW
 
@@ -249,8 +249,10 @@ def _gaps(conn: sqlite3.Connection, nodes: dict[int, int]) -> int:
     return written
 
 
-def build_graph(conn: sqlite3.Connection, *, manage_transaction: bool = True) -> dict:
-    # Rebuild nodes, edges and gaps from the resolved people.
+def build_graph(conn: sqlite3.Connection, *, manage_transaction: bool = True,
+                entries=None) -> dict:
+    # Rebuild nodes, edges and gaps from the resolved people. `entries` replaces the place list, for
+    # tests.
     counts: Counter = Counter()
     if manage_transaction:
         conn.isolation_level = None
@@ -268,7 +270,8 @@ def build_graph(conn: sqlite3.Connection, *, manage_transaction: bool = True) ->
         counts["place_nodes"], counts["mentions"] = _place_nodes_and_mentions(
             conn, nodes, self_person[0] if self_person else None)
         counts["gaps"] = _gaps(conn, nodes)
-        report = _report(conn, counts)
+        located = locate.locate_places(conn, entries)
+        report = {**_report(conn, counts), "located": located}
         if manage_transaction:
             conn.execute("COMMIT")
     except BaseException:
@@ -324,4 +327,5 @@ def format_report(report: dict) -> str:
         " organizations are not in the graph at all)",
         f"recorded gaps              {report['gaps']:>6,}"
         "   (your side of the relationship was lost — not an absence of contact)",
+        *locate.format_counts(report["located"]),
     ])

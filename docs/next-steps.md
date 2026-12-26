@@ -10,7 +10,7 @@ Written 2026-12-23. This lists what is wrong or missing today, and how to fix ea
 | 4 | [`conscience start`](#4-conscience-start-usable-by-someone-who-isnt-the-owner) | medium | 2 | **built** (#34); not yet run on a Mac new to it |
 | 5 | [Clear messages for common failures](#5-clear-messages-for-common-failures) | medium | 4 (alongside) | **built** (#35), all but partial history |
 | 6 | [Testers](#6-testers) | medium | 4, 5 | the report and guide are **built** (#37); no testers yet |
-| 7 | [Offline place lookup](#7-offline-place-lookup) | medium | nothing |  |
+| 7 | [Offline place lookup](#7-offline-place-lookup) | medium | nothing | **built** (#38); ambiguous names wait for section 8 |
 | 8 | [Ambiguous place names](#8-ambiguous-place-names) | medium | 7 |  |
 | 9 | [The globe in `conscience visual`](#9-the-globe-in-conscience-visual) | large | 7, 8 |  |
 
@@ -282,6 +282,16 @@ Everything has been measured on one history: one Mac, 51 contacts, Canadian phon
 ---
 
 ## 7. Offline place lookup
+
+**Built**, with these changes from the plan below:
+
+- **Countries and regions come from GeoNames' full dump.** `countryInfo` and `admin1CodesASCII` have no coordinates. Regions had to come with this section: from cities alone, "Ontario" has one match, in California.
+- **The list is in `~/Library/Caches/conscience/places`,** beside the embedding model, not in the data folder.
+- **Many common names are ambiguous for now,** and have no position: London, Paris, Ontario and Georgia, but also Ottawa, Vancouver, Boston and Los Angeles, because smaller places share the name. About 4,400 of the list's 36,400 names belong to more than one place. Section 8 is what puts them on the map, so until then "done" below is met by a stated reason, not by coordinates.
+- **Some towns under 15,000 people are in the list too.** Without them a name could look certain and be wrong: "Elmira" would be in New York, never Ontario.
+- **Names GeoNames marks historic aren't found,** such as "Bombay".
+
+The plan as it was written:
 
 ### Problem
 

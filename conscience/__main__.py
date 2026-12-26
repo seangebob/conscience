@@ -12,7 +12,9 @@ from pathlib import Path
 
 from conscience import doctor, failures, netguard
 from conscience.db import SyncedLocationError
+from conscience.narrate import llm
 from conscience.narrate.llm import ModelUnavailable
+from conscience.graph.gazetteer import PlacesMissing
 from conscience.ground import ClaimsChanged
 from conscience.resolve.overrides import OverridesError
 from conscience.retrieve.model import ModelMissing
@@ -378,6 +380,15 @@ def cmd_visual(open_it: bool, messages: bool = False) -> int:
     return 0
 
 
+def cmd_locate() -> int:
+    # Counts only.
+    from conscience.db import MEMORY_DB, open_memory
+    from conscience.graph import locate
+
+    print("\n".join(locate.format_counts(locate.look_up_again(open_memory(MEMORY_DB)))))
+    return 0
+
+
 def cmd_places(n: int, rejected: bool) -> int:
     # Prints text pulled out of your messages, so it is for your own terminal.
     from conscience.db import MEMORY_DB, open_memory
@@ -393,9 +404,15 @@ def cmd_places(n: int, rejected: bool) -> int:
         print("No places extracted yet. Run `uv run python -m conscience graph` first.")
         return 1
     day = lambda ts: datetime.fromtimestamp(ts).strftime("%Y-%m-%d")  # noqa: E731
-    print(f"{'place':<28} {'kind':<5} {'says':>5} {'msgs':>5} {'who':>4}  span")
+    where_is = {}
+    if mem.execute("SELECT 1 FROM sqlite_master WHERE name = 'place_coords'").fetchone():
+        where_is = {place: f"{lat:.2f}, {lon:.2f} {country}" if lat is not None
+                    else status.replace("_", " ")
+                    for place, status, lat, lon, country in mem.execute(
+                        "SELECT place, status, lat, lon, country FROM place_coords")}
+    print(f"{'place':<28} {'kind':<5} {'says':>5} {'msgs':>5} {'who':>4}  {'span':<22}  on the map")
     for name, label, mentions, messages, people, caps, first, last, why in rows:
-        note = f"   [dropped: {why}]" if why else ""
+        note = f"  [dropped: {why}]" if why else f"  {where_is.get(name, 'not looked up')}"
         print(f"{name[:28]:<28} {label:<5} {mentions:>5} {messages:>5} {people:>4}  "
               f"{day(first)}..{day(last)}{note}")
     kept = mem.execute("SELECT count(*) FROM place_candidates WHERE kept = 1").fetchone()[0]
@@ -566,6 +583,8 @@ def main(argv=None) -> int:
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
+    pl.add_argument("--locate", action="store_true",
+                    help="look every place up in the place list again (counts only)")
     g = sub.add_parser("suggestions", help="merge candidates for handles Contacts cannot link")
     g.add_argument("--write", action="store_true", help="write an overrides template if none exists")
     ppl = sub.add_parser("people", help="who you talk to, most messages first")
@@ -609,14 +628,20 @@ def main(argv=None) -> int:
         if args.command == "retrieve":
             return cmd_retrieve(args.person) if args.person else tracked("retrieve", cmd_retrieve)
         if args.command == "narrate":
-            return cmd_narrate(args.person)
+            if args.person:
+                return cmd_narrate(args.person)
+            llm.Ollama()        # no model, nothing touched: what is there is still finished
+            return tracked("narrate", cmd_narrate)
         if args.command == "ground":
-            return cmd_ground(args.label, args.examples, args.n, args.labelled, args.only,
-                              args.require_model)
+            if args.label or args.labelled or args.examples:
+                return cmd_ground(args.label, args.examples, args.n, args.labelled, args.only)
+            if args.require_model:
+                llm.Ollama()
+            return tracked("ground", lambda: cmd_ground(require_model=args.require_model))
         if args.command == "visual":
             return cmd_visual(args.open, args.messages)
         if args.command == "places":
-            return cmd_places(args.n, args.rejected)
+            return cmd_locate() if args.locate else cmd_places(args.n, args.rejected)
         if args.command == "suggestions":
             return cmd_suggestions(args.write)
         if args.command == "people":
@@ -628,7 +653,7 @@ def main(argv=None) -> int:
         print(f"conscience: {failures.network_blocked(str(error))}", file=sys.stderr)
         return 1
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
-            OverridesError, ModelMissing, ModelUnavailable, ClaimsChanged) as error:
+            OverridesError, ModelMissing, PlacesMissing, ModelUnavailable, ClaimsChanged) as error:
         _trace()
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):
