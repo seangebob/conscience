@@ -10,6 +10,7 @@ from conscience.graph import gazetteer
 
 SAME_PLACE_KM = 50   # matches this close are one place: Singapore the country and the city
 MUCH_LARGER = 10     # a place this many times larger, also called this, puts the name in doubt
+SMALL_TOWN = 15_000  # below this, any larger place also called this does
 
 # Names the list doesn't settle by itself -> geonameid. "new york" alone would match only the state.
 KNOWN = {
@@ -73,7 +74,8 @@ class Index:
 
     def matches(self, name: str) -> list:
         # Other names count when nothing is called this, or when a far larger place is: "holland" is
-        # a town in Michigan and the Netherlands, but "waterloo" is hardly ever Austin.
+        # a town in Michigan and the Netherlands, but "waterloo" is hardly ever Austin. A small town
+        # is in the list to put a name in doubt, never to win it: "bruges" is also one in France.
         k = key(name)
         if not k:
             return []
@@ -81,8 +83,9 @@ class Index:
         if not own:
             return list(other.values())
         largest = max(e.population for e in own.values())
+        factor = 1 if largest < SMALL_TOWN else MUCH_LARGER
         return list({**own, **{i: e for i, e in other.items()
-                               if e.population >= MUCH_LARGER * max(largest, 1)}}.values())
+                               if e.population >= factor * max(largest, 1)}}.values())
 
 
 def locate(name: str, label: str, index: Index) -> tuple[str, int, object | None]:

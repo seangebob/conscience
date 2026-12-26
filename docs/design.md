@@ -201,6 +201,7 @@ Gives each kept place a position, or the reason it has none. A wrong pick looks 
 |---|---|---|
 | `SAME_PLACE_KM` | `50` | Judgement. Wide enough for a country and its only city: Singapore's two entries are 10 km apart, Luxembourg's 16. The province and city of Quebec are 580 km apart and stay ambiguous. |
 | `MUCH_LARGER` | `10` | Times the population. Judgement for the factor: at 10, 253 of the list's 36,400 names are caught, "Holland" among them. |
+| `SMALL_TOWN` | `15_000` | People. The size below which a town is in the list only to put a name in doubt. Without it, 408 names moved to a small town: "Bruges" went to one in France. |
 
 ### `conscience/graph/verify.py`
 Checks that cited messages exist, that weights match M2, that every recorded loss is a gap, and that every place has a position or a reason it has none.

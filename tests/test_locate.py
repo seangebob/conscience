@@ -32,6 +32,8 @@ ENTRIES = [
     entry(4671654, "city", "Austin", 30.27, -97.74, "US", "TX", 960_000, alternates=("Waterloo",)),
     entry(4996248, "city", "Holland", 42.79, -86.11, "US", "MI", 33_742),
     entry(2750405, "country", "The Netherlands", 52.25, 5.75, "NL", "", 17_000_000, alternates=("Holland",)),
+    entry(3029748, "city", "Bruges", 44.88, -0.61, "FR", "75", 12_650),
+    entry(2800931, "city", "Brugge", 51.21, 3.22, "BE", "VLG", 118_000, alternates=("Bruges",)),
     entry(5128638, "region", "New York", 43.00, -75.50, "US", "NY", 19_000_000),
     entry(5128581, "city", "New York City", 40.71, -74.01, "US", "NY", 8_800_000, alternates=("New York",)),
     entry(5368361, "city", "Los Angeles", 34.05, -118.24, "US", "CA", 3_900_000),
@@ -64,6 +66,7 @@ def test_a_name_that_means_one_place_is_placed(index, name, wanted):
 @pytest.mark.parametrize("name, label, status, matches", [
     ("london", "GPE", "ambiguous", 2),  # never the larger one
     ("holland", "GPE", "ambiguous", 2),  # a town, and another name for a far larger place
+    ("bruges", "GPE", "ambiguous", 2),   # a small town never wins a name from a larger place
     ("atlantis", "GPE", "not_in_list", 0),
     ("the airport", "FAC", "a_building", 0),
     ("toronto", "FAC", "a_building", 0),
