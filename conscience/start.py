@@ -9,10 +9,10 @@ builds nothing the second time.
 It prints counts only, like every step it runs. Its own lines name the app
 that needs access and the data folder, never a person or a message.
 
-A layer counts as current when its table is there and nothing below it was
-rebuilt in this run; `ingest` and `resolve` also compare their inputs, as
-`doctor` does. Every rebuild of a layer clears the layers above it, so a
-layer still present was built on what is below it now.
+A layer counts as current when its table is there, its last run succeeded, and
+nothing below it was rebuilt since; `ingest` and `resolve` also compare their
+inputs, as `doctor` does. The table alone is not enough: a step can write it and
+then fail its own checks (conscience/unfinished.py).
 """
 
 import os
@@ -23,7 +23,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-from conscience import db, doctor
+from conscience import db, doctor, unfinished
 
 BUILD = ("ingest", "resolve", "graph", "shape", "retrieve")
 SUMMARIES = ("narrate", "ground")
@@ -82,11 +82,17 @@ def is_demo() -> bool:
     return (db.DATA_DIR / MARKER).exists()
 
 
-def access(open_pane=None) -> None:
-    """Full Disk Access can't be asked for: open the pane, say what to switch on, stop."""
+def access(open_pane=None, out=None) -> None:
+    """Full Disk Access can't be asked for: open the pane, say what to switch on, stop.
+
+    A Mac with no Contacts database has nothing more to unlock, so it goes on without."""
     app = doctor.responsible_app()
     messages, contacts = doctor.check_messages_access(app), doctor.check_contacts_access()
     if messages.ok and contacts.ok:
+        return
+    if messages.ok and doctor.no_contacts_database():
+        say("  No Contacts database on this Mac: names may be missing, and people shown by"
+            " phone number or email.", out)
         return
     (open_pane or _open_pane)()
     raise Stop(
@@ -161,6 +167,8 @@ def current(step: str, ran: set[str]) -> bool:
 
     if any(earlier in ran for earlier in REQUIRES[step]) or not present(BUILDS[step]):
         return False
+    if step in unfinished.steps():
+        return False                  # it wrote its table, and then failed or was stopped
     if step == "ingest":
         return doctor.check_memory_db_current().ok
     if step == "resolve":
@@ -214,7 +222,7 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
             if refresh:
                 say("  A made-up history: there are no messages to copy again.", out)
         else:
-            access(open_pane)
+            access(open_pane, out)
             if refresh or not snapshot.ok:
                 space()
                 say("\n== copying your messages and contacts (read-only)", out)
@@ -236,7 +244,7 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
                 say(f"\n== {step}: current, skipped", out)
                 continue
             say(f"\n== {step}", out)
-            code = run_step(step)
+            code = cli.tracked(step, lambda: run_step(step))
             if code != 0:
                 say(f"\nconscience start: `{step}` failed (exit {code}). What was built before"
                     " it is kept; run `uv run python -m conscience start` again once it is"

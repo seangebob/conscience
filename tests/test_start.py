@@ -13,6 +13,7 @@ import sys
 
 import pytest
 
+from conscience import __main__ as cli
 from conscience import db as memdb
 from conscience import doctor, start
 from conscience.demo import history
@@ -239,3 +240,126 @@ def run_cli_once(folder) -> tuple[int, str]:
                            "--no-narrate", "--no-open"], capture_output=True, text=True,
                           timeout=300)
     return done.returncode, done.stdout + done.stderr
+
+
+# --- a step that wrote its output and then failed ----------------------------------------------
+
+def test_ingest_that_fails_its_coverage_check_is_not_skipped_next_time(demo, monkeypatch, capsys):
+    """`ingest` commits its tables, then checks how much text it could read. The tables, and
+    the snapshot they record, are what a good run leaves too: only the exit code differs."""
+    from conscience.ingest import pipeline
+
+    real = pipeline.ingest
+    monkeypatch.setattr(pipeline, "ingest",
+                        lambda *a, **kw: {**real(*a, **kw), "text_coverage": 0.5})
+    assert run(capsys)[0] == 1
+    assert start.present("messages") and doctor.check_memory_db_current().ok
+    code, out = run(capsys)                       # still failing: still stopped by it
+    assert code == 1 and "== ingest\n" in out and "`ingest` failed" in out
+    assert "== resolve" not in out
+    monkeypatch.setattr(pipeline, "ingest", real)
+    code, out = run(capsys)
+    assert code == 0 and "== ingest\n" in out, out
+    assert "nothing rebuilt" in run(capsys)[1]    # and once it has passed, it is current
+
+
+@pytest.mark.parametrize("how", ["returns an error", "is interrupted"])
+@pytest.mark.parametrize("step", start.BUILD)
+def test_a_step_that_writes_its_output_and_then_fails_runs_again(demo, monkeypatch, capsys,
+                                                                 step, how):
+    real = start.run_step
+
+    def fails_after_writing(name):
+        code = real(name)
+        if name != step:
+            return code
+        if how == "is interrupted":
+            raise KeyboardInterrupt
+        return 1
+
+    monkeypatch.setattr(start, "run_step", fails_after_writing)
+    if how == "is interrupted":
+        with pytest.raises(KeyboardInterrupt):
+            run(capsys)
+        capsys.readouterr()
+    else:
+        assert run(capsys)[0] == 1
+    assert start.present(cli.BUILDS[step])        # its output is there, and is not trusted
+    monkeypatch.setattr(start, "run_step", real)
+    code, out = run(capsys)
+    assert code == 0 and f"== {step}\n" in out, out
+    for earlier in cli.REQUIRES[step]:
+        assert f"== {earlier}: current, skipped" in out
+
+
+def test_a_step_run_by_hand_that_failed_is_not_skipped_either(demo, monkeypatch, capsys):
+    from conscience.signal import verify
+
+    assert run(capsys)[0] == 0
+    real = verify.report
+    monkeypatch.setattr(verify, "report", lambda findings: False)
+    assert cli.main(["shape"]) == 1
+    monkeypatch.setattr(verify, "report", real)
+    out = run(capsys)[1]
+    assert "== graph: current, skipped" in out and "== shape\n" in out and "== retrieve\n" in out
+
+
+def test_a_layer_rebuilt_by_hand_leaves_what_was_built_on_it_to_rebuild(demo, capsys):
+    """`graph` does not clear the picks made from the last graph."""
+    assert run(capsys)[0] == 0
+    assert cli.main(["graph"]) == 0
+    assert start.present("windows")
+    out = run(capsys)[1]
+    assert "== graph: current, skipped" in out and "== retrieve\n" in out
+
+
+def test_a_history_built_before_failures_were_recorded_is_not_rebuilt(demo, capsys):
+    """Rebuilding clears the summaries, which take hours: no record is not a failure."""
+    assert run(capsys)[0] == 0
+    conn = sqlite3.connect(demo / "memory.db")
+    conn.execute("DROP TABLE IF EXISTS unfinished_steps")
+    conn.commit()
+    conn.close()
+    assert "nothing rebuilt" in run(capsys)[1]
+
+
+# --- no Contacts database --------------------------------------------------------------------
+
+@pytest.mark.parametrize("folder", ["empty", "missing", "accounts without one"])
+def test_with_no_contacts_database_it_warns_and_builds(live, capsys, folder):
+    """There is nothing Full Disk Access would unlock: asking for it again would never end."""
+    data, _ = live
+    book = doctor.ADDRESSBOOK_DIR
+    (book / "AddressBook-v22.abcddb").unlink()
+    if folder == "missing":
+        book.rmdir()
+    elif folder == "accounts without one":
+        (book / "Sources" / "an-account").mkdir(parents=True)
+    code, out = run(capsys)                       # `run` fails the test if the pane opens
+    assert code == 0, out
+    assert "No Contacts database on this Mac" in out and "names may be missing" in out
+    assert "Full Disk Access" not in out
+    assert (data / "visual" / "index.html").exists()
+
+
+@pytest.mark.parametrize("locked", ["database", "folder", "accounts", "one account"])
+def test_contacts_that_are_there_but_locked_still_ask_for_access(live, capsys, locked):
+    """A folder that can't be listed looks empty: that is not the same as having no Contacts."""
+    data, _ = live
+    book = doctor.ADDRESSBOOK_DIR
+    path = {"database": book / "AddressBook-v22.abcddb", "folder": book,
+            "accounts": book / "Sources", "one account": book / "Sources" / "an-account"}[locked]
+    if locked in ("accounts", "one account"):
+        (book / "Sources" / "an-account").mkdir(parents=True)
+        (book / "AddressBook-v22.abcddb").rename(
+            book / "Sources" / "an-account" / "AddressBook-v22.abcddb")
+    mode = path.stat().st_mode
+    path.chmod(0o000)
+    opened = []
+    try:
+        code = start.start(open_page=False, open_pane=lambda: opened.append(1))
+    finally:
+        path.chmod(mode)
+    out = capsys.readouterr().out
+    assert code == 1 and opened == [1] and "Full Disk Access" in out
+    assert not (data / "snapshots").exists()

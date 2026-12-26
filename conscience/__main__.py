@@ -73,6 +73,14 @@ BUILDS = {"ingest": "messages", "resolve": "persons", "graph": "nodes", "shape":
           "ground": "claim_checks"}
 
 
+def tracked(step: str, run) -> int:
+    """Run one build step, recorded as unfinished until it succeeds, so that `start`
+    never takes the tables a failed one left for a finished layer."""
+    from conscience import unfinished
+
+    return unfinished.track(step, run, [s for s in REQUIRES if step in REQUIRES[s]])
+
+
 def first_missing(step: str) -> str:
     """The earliest of `step`'s prerequisites that has not run, else `step`.
 
@@ -601,17 +609,19 @@ def main(argv=None) -> int:
         if args.command == "start":
             return cmd_start(args)
         if args.command == "ingest":
-            return cmd_ingest()
+            return tracked("ingest", cmd_ingest)
         if args.command == "resolve":
-            return cmd_resolve(args.region)
+            return tracked("resolve", lambda: cmd_resolve(args.region))
         if args.command == "verify":
             return cmd_verify()
         if args.command == "graph":
-            return cmd_graph(not args.no_places)
+            return tracked("graph", lambda: cmd_graph(not args.no_places))
         if args.command == "shape":
-            return cmd_shape(args.show_list, args.person, args.n)
+            shape = lambda: cmd_shape(args.show_list, args.person, args.n)  # noqa: E731
+            # Showing what was built is not building it.
+            return shape() if args.show_list or args.person else tracked("shape", shape)
         if args.command == "retrieve":
-            return cmd_retrieve(args.person)
+            return cmd_retrieve(args.person) if args.person else tracked("retrieve", cmd_retrieve)
         if args.command == "narrate":
             return cmd_narrate(args.person)
         if args.command == "ground":

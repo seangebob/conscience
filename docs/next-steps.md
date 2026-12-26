@@ -178,13 +178,13 @@ Add a `start` subcommand to [conscience/__main__.py](../conscience/__main__.py) 
    - Stop with a clear message on an Intel Mac, a macOS version before 14, too little disk space (about 400 MB plus roughly 4 KB a message), or `UV_OFFLINE` not set.
    - Say up front whether summaries will be possible: 16 GB of RAM and the model installed.
 2. **Access.**
-   - Run `check_messages_access` and `check_contacts_access`. If either fails, name the app that needs access (`responsible_app()` already does this) and open the pane (`open 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'`, as `doctor --open-settings` does).
+   - Run `check_messages_access` and `check_contacts_access`. If Messages is readable and the Mac has no Contacts database, warn that names may be missing and go on. Otherwise, if either fails, name the app that needs access (`responsible_app()` already does this) and open the pane (`open 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'`, as `doctor --open-settings` does).
    - Then say exactly: *switch on "<app>", choose Quit & Reopen when macOS asks, then run `conscience start` again.*
    - Exit there. Don't poll: access won't appear until the app restarts. (The first-run mock-up showed "checking every 2 seconds". That is wrong and should be changed to this.)
 3. **Copy the messages.** Run `scripts/snapshot.sh` if there is no copy, or it's older than a set age. Show the message and contacts counts.
 4. **Build.**
    - Run `ingest`, `resolve`, `graph`, `shape`, `retrieve` in order. Skip any step whose output is already current, using the same tests `doctor` uses (`check_memory_db_current`, `check_resolution_current` and the per-layer state). Running it twice in a row does nothing the second time.
-   - Each step already runs in one transaction, so stopping part-way leaves the last good state.
+   - Output being there doesn't mean the step passed: `ingest`, `graph` and `shape` check what they wrote after committing it. Each step is recorded as unfinished until it returns 0, and an unfinished step is never skipped.
    - `scripts/demo.py` already runs every step in order; share its step runner, not a second copy.
 5. **People to confirm.** If `resolve` produced merge suggestions, say how many and point to `conscience suggestions`. Don't block on it.
 6. **Summaries.**
