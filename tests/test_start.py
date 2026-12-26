@@ -11,7 +11,7 @@ import pytest
 
 from conscience import __main__ as cli
 from conscience import db as memdb
-from conscience import doctor, failures, start
+from conscience import doctor, failures, start, visual
 from conscience.demo import history
 from conscience.narrate import llm
 from conscience.retrieve import model
@@ -459,3 +459,15 @@ def test_a_messages_folder_that_cannot_be_listed_still_asks_for_access(live, cap
         messages.chmod(0o700)
     out = capsys.readouterr().out
     assert code == 1 and opened == [1] and "Switch on" in out
+
+
+# --- the message explorer ----------------------------------------------------------------------
+
+def test_start_keeps_the_message_explorer_and_never_adds_it(demo, capsys):
+    page = demo / "visual"
+    assert run(capsys)[0] == 0 and not visual.has_explorer(page)
+    assert cli.cmd_visual(False, messages=True) == 0
+    chunks = sorted(p.name for p in page.glob("messages-*.js"))
+    assert run(capsys)[0] == 0
+    assert chunks and visual.has_explorer(page)
+    assert sorted(p.name for p in page.glob("messages-*.js")) == chunks
