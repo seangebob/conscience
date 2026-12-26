@@ -552,7 +552,6 @@ def test_ground_with_the_judge_prints_counts_only(story, tmp_path, monkeypatch, 
     assert "secretword" not in out.out + out.err and "dinner" not in out.out + out.err
 
 
-
 def test_ground_refuses_a_server_not_confirmed_private_and_records_nothing(
         story, stand_in, tmp_path, monkeypatch, capsys):
     """Without the model, ground falls back to similarity alone. A server that
@@ -573,6 +572,7 @@ def test_ground_refuses_a_server_not_confirmed_private_and_records_nothing(
     assert _Ollama.chats == []
     runs = story.execute("SELECT 1 FROM sqlite_master WHERE name = 'ground_runs'").fetchone()
     assert not runs or not story.execute("SELECT 1 FROM ground_runs").fetchone()
+
 
 # --- M7.3: the owner's labels ---------------------------------------------------------------
 

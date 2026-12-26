@@ -17,7 +17,9 @@ Installing Ollama and pulling the model are the owner's setup steps, like
 Answering on 127.0.0.1 is not enough: the Ollama app's server answers there
 too, and reaches ollama.com. So before anything is asked, the process
 listening on the port is looked up, and only a plain `ollama serve` of this
-user, started with OLLAMA_NO_CLOUD=1, is used (`confirm_private`).
+user, started with OLLAMA_NO_CLOUD=1, is used (`confirm_private`). It is looked
+up again before every request, since a run lasts long enough for another
+server to take the port.
 """
 
 import json
@@ -128,9 +130,10 @@ def private_problem(found: list[Listener], uid: int) -> tuple[str, str] | None:
     it could imitate the variable. That is the owner's own process: this guards
     against a server started the wrong way, not against one built to deceive."""
     if not found:
-        return ("a server answers on the model's port, but no process of yours is listening"
-                " there, so nothing confirms it is private",
-                f"It may be another user's, or forwarded from elsewhere: stop it, and {RUN_PRIVATELY}")
+        return ("no process of yours is listening on the model's port, so nothing confirms it"
+                " is private",
+                "Your server may have stopped, or the port may be another user's or forwarded"
+                f" from elsewhere: free the port, and {RUN_PRIVATELY}")
     for p in found:
         stop = f"Stop it (Ctrl-C in its terminal, or `kill {p.pid}`), and {RUN_PRIVATELY}"
         if APP in p.parent:
@@ -201,6 +204,10 @@ class Ollama:
             raise ModelUnavailable(
                 f"no local model server at {host} ({error.__class__.__name__}).\n"
                 f"          Set it up once — the only step that downloads: {SETUP}") from None
+        # Looked up after it answers, so "nothing there" keeps its own message, and
+        # before what it has installed is judged: a server that isn't private is
+        # the first thing to say. Listing its models sent nothing of the owner's.
+        confirm_private(host)
         found = {m.get("name"): str(m.get("digest", "")).removeprefix("sha256:")
                  for m in tags.get("models", [])}
         if MODEL not in found:
@@ -210,15 +217,15 @@ class Ollama:
                 f"{MODEL} here is build {found[MODEL][:12]}, not the pinned {DIGEST[:12]}."
                 " Every narration and M7's numbers are tied to the pinned build: pull that"
                 " one, or change the pin in conscience/narrate/llm.py on purpose.")
-        # Looked up after it answers, so "nothing there" keeps its own message;
-        # asking which models it has sends nothing of the owner's.
-        confirm_private(host)
 
     def generate(self, system: str, user: str, *, seed: int, think: bool = THINK,
                  num_predict: int | None = None) -> Reply:
         """`think` and `num_predict` are for M7's judge trials only; narration
         always asks with the pinned settings. Thinking spends tokens before the
         answer, so a trial that turns it on gives it room."""
+        # Again for every request: a run takes minutes, and if the server stops in
+        # that time the app's can take its port. A few hundredths of a second.
+        confirm_private(self.host)
         started = time.perf_counter()
         options = {**OPTIONS, "seed": seed}
         if num_predict:
