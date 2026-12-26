@@ -464,6 +464,8 @@ Checks that each verdict follows from its stored inputs and is about the sentenc
 ### `conscience/visual/export.py`
 Gathers what the page shows. Fading is worked out here, not in the browser, so tests can check it.
 
+Each place carries its position, or the reason it has none, and who named it. A name that could be more than one place is marked unsure and has no position.
+
 | Threshold | Value | Why |
 |---|---|---|
 | `ACTIVE_WINDOW` | `8` | Weeks. Long enough to bridge a quiet fortnight, short enough to show a fade. Judgement. |

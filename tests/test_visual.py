@@ -5,12 +5,15 @@ import json
 import re
 import sqlite3
 import stat
+from contextlib import closing
+from pathlib import Path
 
 import pytest
 
 from conscience import db as memdb
 from conscience import visual
 from conscience.demo import history
+from conscience.graph import gazetteer, locate
 from conscience.narrate.prompt import _clean
 from conscience.visual import export
 from tests.fixtures.story import story  # noqa: F401  (a fixture)
@@ -89,6 +92,77 @@ def test_every_node_and_edge_has_a_value_for_every_week(demo_db):
             assert e["activity"] == export.activity(other["direct"]), other["label"]
     assert {n["label"] for n in data["nodes"] if n["kind"] == "place"} == {
         "toronto", "montreal", "vancouver"}
+
+
+# -- the places --------------------------------------------------------------
+
+PLACE_LIST = Path(__file__).parent / "fixtures" / "places.tsv.gz"
+
+
+@pytest.fixture
+def located(demo_db, tmp_path):
+    # The demo looked up in the test place list, in a copy: the shared one has no list.
+    copy = tmp_path / "located.db"
+    copy.write_bytes((demo_db / "memory.db").read_bytes())
+    with closing(sqlite3.connect(copy)) as conn:
+        conn.execute("DROP TABLE place_coords")
+        locate.locate_places(conn, gazetteer.load(PLACE_LIST))
+        conn.commit()
+        yield conn
+
+
+@pytest.mark.parametrize("place, lat, lon", [("toronto", 43.65, -79.38), ("montreal", 45.50, -73.57)])
+def test_a_placed_place_carries_its_position(located, place, lat, lon):
+    found = node(export.build(located), place)
+    where = found["where"]
+    assert (where["status"], where["kind"], where["country"], where["by"]) == (
+        "placed", "city", "CA", "lookup")
+    assert abs(where["lat"] - lat) < 0.1 and abs(where["lon"] - lon) < 0.1
+    assert found["unsure"] is False
+
+
+def test_an_ambiguous_place_is_unsure_and_never_given_a_position(located):
+    located.execute("UPDATE place_coords SET status = 'ambiguous', geonameid = NULL, kind = NULL,"
+                    " lat = NULL, lon = NULL, country = NULL, admin1 = NULL, chosen_by = NULL"
+                    " WHERE place = 'vancouver'")
+    found = node(export.build(located), "vancouver")
+    assert found["unsure"] is True
+    assert found["where"] == {"status": "ambiguous", "lat": None, "lon": None, "kind": None,
+                              "country": None, "by": None}
+
+
+def test_a_place_with_no_position_is_still_there_with_the_reason(demo_db):
+    # The shared demo has no place list: every place says so, and none is dropped.
+    data = export.build(sqlite3.connect(demo_db / "memory.db"))
+    found = [n for n in data["nodes"] if n["kind"] == "place"]
+    assert len(found) == 3
+    assert {n["where"]["status"] for n in found} == {"no_list"}
+    assert not any(n["unsure"] for n in found)
+
+
+def test_a_database_from_before_the_lookup_still_builds(located):
+    located.execute("DROP TABLE place_coords")
+    found = [n for n in export.build(located)["nodes"] if n["kind"] == "place"]
+    assert len(found) == 3 and all(n["where"] is None and n["unsure"] is False for n in found)
+
+
+def test_a_place_says_who_named_it_and_how_often(located):
+    data = export.build(located)
+    people = {n["id"] for n in data["nodes"] if n["kind"] in ("person", "self")}
+    for place in (n for n in data["nodes"] if n["kind"] == "place"):
+        stored = {source: weight for source, weight in located.execute(
+            "SELECT source_id, weight FROM edges WHERE type = 'mentions' AND target_id = ?",
+            (place["id"],))}
+        named = place["named_by"]
+        assert stored and {n["id"]: n["count"] for n in named} == stored
+        assert stored.keys() <= people
+        assert [n["count"] for n in named] == sorted(stored.values(), reverse=True)
+        assert sum(stored.values()) == place["messages"]     # every mention has an author
+
+
+def test_only_places_carry_place_fields(located):
+    for n in export.build(located)["nodes"]:
+        assert ({"where", "unsure", "named_by"} <= n.keys()) == (n["kind"] == "place")
 
 
 def test_without_narrations_the_page_still_builds(demo_db):
