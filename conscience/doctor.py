@@ -133,6 +133,11 @@ def _readable_db(path: Path) -> tuple[bool, str]:
 
 
 def check_messages_access(app: str) -> Check:
+    from conscience import failures
+
+    if no_messages_database():        # nothing to grant access to: say what `start` says
+        none = failures.no_messages(str(MESSAGES_DIR))
+        return Check("Messages database readable", False, none.message, none.fix)
     try:
         ok, detail = _readable_db(MESSAGES_DIR / "chat.db")
     except PermissionError as e:
@@ -243,6 +248,8 @@ def check_snapshot_fresh() -> Check:
     the snapshot's creation time: both are truncated to whole seconds, so a
     fresh snapshot would otherwise look stale within its own first second.
     """
+    from conscience import failures
+
     manifest_path = SNAPSHOT_DIR / "manifest.json"
     if not manifest_path.exists():
         return Check("Snapshot up to date", False, "no snapshot yet", "Run ./scripts/snapshot.sh")
@@ -279,7 +286,7 @@ def check_snapshot_fresh() -> Check:
     return Check("Snapshot up to date", not stale,
                  f"snapshot is {age.days}d old; live data is "
                  + ("newer" if stale else "not newer"),
-                 "Re-run ./scripts/snapshot.sh to pick up newer messages",
+                 failures.copy_stale().fix,
                  advisory=True)
 
 

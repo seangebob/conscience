@@ -113,7 +113,7 @@ def access(open_pane=None) -> str | None:
         failure = failures.wrong_app(app)
     if failure.key != "not-restarted":        # switched on already: the pane would be noise
         (open_pane or _open_pane)()
-    if when is None:
+        # Every time it opens, not only the first: the next run compares with this one.
         db.DATA_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
         asked.write_text(f"{time.time():.0f}\n")
     raise Stop(str(failure))
@@ -217,7 +217,8 @@ def run_step(step: str) -> int:
     return {"ingest": cli.cmd_ingest, "resolve": lambda: cli.cmd_resolve(None),
             "graph": lambda: cli.cmd_graph(True),
             "shape": lambda: cli.cmd_shape(False, None, 40), "retrieve": cli.cmd_retrieve,
-            "narrate": cli.cmd_narrate, "ground": cli.cmd_ground}[step]()
+            "narrate": lambda: cli.cmd_narrate(warn_memory=False),   # said already
+            "ground": cli.cmd_ground}[step]()
 
 
 def summary_step(step: str) -> str | None:
@@ -287,7 +288,8 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
             if current(step, ran):
                 say(f"\n== {step}: current, skipped", out)
                 continue
-            if step in STALE and not ran and present(BUILDS[step]):
+            if (step in STALE and not ran and present(BUILDS[step])
+                    and step not in unfinished.steps()):    # failed last time: nothing changed
                 say(f"\n  {failures.build_stale(STALE[step])}", out)
             say(f"\n== {step}", out)
             code = cli.tracked(step, lambda: run_step(step))

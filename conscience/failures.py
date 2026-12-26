@@ -1,9 +1,10 @@
 """What can go wrong for someone running conscience, each said once, plainly.
 
 Every failure here has one message, saying what happened, and one fix, the
-thing to do next. `start`, the step that meets it, and `doctor` all print it
-from here, so the three never say different things. docs/troubleshooting.md
-is the same list for people, and a test keeps the two in step.
+thing to do next. `start` and the step that meets it print it from here, and
+`doctor` takes what it shares from here, though it words some as a check.
+docs/troubleshooting.md is the same list for people, and a test keeps the two
+in step.
 
 Messages name the app, the data folder, a count or a process: never a person
 or a message.
