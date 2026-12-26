@@ -138,22 +138,32 @@ def contacts_dbs() -> list[Path]:
     return found
 
 
+def _listed(folder: Path) -> list[Path]:
+    """What a folder holds, nothing if it isn't there. PermissionError if it can't be listed."""
+    try:
+        return list(folder.iterdir())
+    except (FileNotFoundError, NotADirectoryError):
+        return []
+
+
+def no_messages_database() -> bool:
+    """True only when the Messages folder was listed, or isn't there, and holds no chat.db."""
+    try:
+        return all(path.name != "chat.db" for path in _listed(MESSAGES_DIR))
+    except OSError:
+        return False
+
+
 def no_contacts_database() -> bool:
     """True only when every folder that could hold one was listed and none does.
 
     Without Full Disk Access the folders can't be listed, and `contacts_dbs` finds
     nothing in them either: that is not known to be empty, so it is False.
     """
-    def listed(folder: Path) -> list[Path]:
-        try:
-            return list(folder.iterdir())
-        except (FileNotFoundError, NotADirectoryError):
-            return []
-
     try:
-        listed(ADDRESSBOOK_DIR)
-        for account in listed(ADDRESSBOOK_DIR / "Sources"):
-            listed(account)
+        _listed(ADDRESSBOOK_DIR)
+        for account in _listed(ADDRESSBOOK_DIR / "Sources"):
+            _listed(account)
     except OSError:
         return False
     return not contacts_dbs()

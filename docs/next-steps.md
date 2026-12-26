@@ -178,7 +178,7 @@ Add a `start` subcommand to [conscience/__main__.py](../conscience/__main__.py) 
    - Stop with a clear message on an Intel Mac, a macOS version before 14, too little disk space (about 400 MB plus roughly 4 KB a message), or `UV_OFFLINE` not set.
    - Say up front whether summaries will be possible: 16 GB of RAM and the model installed.
 2. **Access.**
-   - Run `check_messages_access` and `check_contacts_access`. If Messages is readable and the Mac has no Contacts database, warn that names may be missing and go on. Otherwise, if either fails, name the app that needs access (`responsible_app()` already does this) and open the pane (`open 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'`, as `doctor --open-settings` does).
+   - Run `check_messages_access` and `check_contacts_access`. If Messages is readable and the Mac has no Contacts database, warn that names may be missing and go on. If there is no Messages database, say so and stop: access wouldn't help. Otherwise, if either fails, name the app that needs access (`responsible_app()` already does this) and open the pane (`open 'x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles'`, as `doctor --open-settings` does).
    - Then say exactly: *switch on "<app>", choose Quit & Reopen when macOS asks, then run `conscience start` again.*
    - Exit there. Don't poll: access won't appear until the app restarts. (The first-run mock-up showed "checking every 2 seconds". That is wrong and should be changed to this.)
 3. **Copy the messages.** Run `scripts/snapshot.sh` if there is no copy, or it's older than a set age. Show the message and contacts counts.
@@ -190,6 +190,7 @@ Add a `start` subcommand to [conscience/__main__.py](../conscience/__main__.py) 
 6. **Summaries.**
    - If the model check passes (section 2's version), run `narrate` and `ground`.
    - If not, skip them, say why in one line and how to set it up, and continue. The page works without them.
+   - If either fails partway, warn and continue to the page. Summaries already written are kept, and the next run finishes the rest.
 7. **Open the page:** `visual --open`.
 8. **Flags:**
    - `--no-narrate`
