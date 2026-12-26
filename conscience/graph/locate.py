@@ -41,7 +41,8 @@ SCHEMA = [f"""CREATE TABLE place_coords (
     lon        REAL CHECK (lon BETWEEN -180 AND 180),
     country    TEXT,
     admin1     TEXT,
-    chosen_by  TEXT CHECK (chosen_by IN ('lookup', 'owner')),
+    chosen_by  TEXT CHECK (chosen_by IN
+               ('lookup', 'evidence', 'owner')),   -- one match, choose.py, or places.toml
     CHECK ((status = '{PLACED}') = (geonameid IS NOT NULL AND kind IS NOT NULL
            AND lat IS NOT NULL AND lon IS NOT NULL AND chosen_by IS NOT NULL)),
     CHECK (status = '{PLACED}' OR (geonameid IS NULL AND lat IS NULL AND lon IS NULL))
@@ -54,7 +55,7 @@ SCHEMA = [f"""CREATE TABLE place_coords (
     described  TEXT NOT NULL,      -- "London, Ontario, Canada"
     kind       TEXT NOT NULL,
     population INTEGER NOT NULL,
-    score      REAL NOT NULL,
+    score      REAL,               -- NULL for one only offered, never weighed
     PRIMARY KEY (place, rank)
 )""",
     # What the lookup used, to tell when it should run again.
@@ -180,13 +181,21 @@ def locate_places(conn: sqlite3.Connection, entries=None) -> Counter:
             "INSERT INTO place_options VALUES (?, ?, ?, ?, ?, ?, ?)",
             [(name, n, r.entry.geonameid, index.described(r.entry), r.entry.kind,
               r.entry.population, r.score) for n, r in enumerate(options, 1)])
+        # Places it is only another name for, to offer and not to weigh: "sudbury" is Greater Sudbury.
+        weighed = {r.entry.geonameid for r in options}
+        extra = sorted((e for i, e in index.other.get(key(name), {}).items() if i not in weighed),
+                       key=lambda e: (-e.population, e.geonameid))
+        conn.executemany(
+            "INSERT INTO place_options VALUES (?, ?, ?, ?, ?, ?, NULL)",
+            [(name, n, e.geonameid, index.described(e), e.kind, e.population)
+             for n, e in enumerate(extra, len(options) + 1)])
     return counts
 
 
 def _decide(conn: sqlite3.Connection, found: dict, chosen: dict,
             index: Index) -> tuple[dict, dict]:
     # Settles names in `found`: the owner's choices first, since they are evidence for the rest.
-    # Returns who chose, where it was the owner, and each name's options in order.
+    # Returns how each was chosen, unless by one match, and each name's options in order.
     by = {}
     for name in found:
         if name in chosen:
@@ -207,7 +216,7 @@ def _decide(conn: sqlite3.Connection, found: dict, chosen: dict,
             continue
         pick, ranked[name] = choose.choose(name, options, known)
         if status == AMBIGUOUS and pick:
-            found[name] = PLACED, matches, pick
+            found[name], by[name] = (PLACED, matches, pick), "evidence"
     return by, ranked
 
 

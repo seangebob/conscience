@@ -228,7 +228,7 @@ So for someone in Toronto, "London" is asked about, with Ontario's offered first
 - **The first held-out run found a flaw:** "Odessa" went to Texas for everyone. The last row is the fair test of the fix.
 - **It asks about nearly half the names whose meaning is clear.** That is the price of `MARGIN`, and each costs one keypress.
 - **Four of the last row's five** put "Delta" in Nigeria's Delta state, which counts everyone living there. The numbers weren't changed for it, because that would have used up the last fair test.
-- **It can only weigh places in the list.** The list has no English counties, so "Surrey" has one match, in British Columbia, and is placed there even for someone in England. "Sudbury" doesn't offer Ontario's, which the list calls Greater Sudbury. `places --change` can set such a name aside, but can't add a place.
+- **It can only weigh places in the list.** The list has no English counties, so "Surrey" has one match, in British Columbia, and is placed there even for someone in England. "Sudbury" never weighs Ontario's, which the list calls Greater Sudbury, though it is offered last. `places --change` can set a wrong place aside, but can't add one the list doesn't have. `places` marks each place settled this way as "(worked out)", so the owner can check it.
 
 | Threshold | Value | Why |
 |---|---|---|

@@ -125,7 +125,35 @@ def test_evidence_that_settles_a_name_places_it(london, monkeypatch):
     monkeypatch.setattr(choose, "choose", lambda name, options, known: (
         options[0], [choose.Ranked(e, 0.0, ()) for e in options]))
     locate.look_up_again(london)
-    assert status(london)[0] == "placed" and status(london)[2] == "lookup"
+    assert status(london)[0] == "placed" and status(london)[2] == "evidence"
+
+
+def test_the_places_command_says_which_ones_were_worked_out(london, monkeypatch, capsys):
+    monkeypatch.setattr("conscience.db.open_memory", lambda path: london)
+    monkeypatch.setattr(choose, "choose", lambda name, options, known: (
+        options[0], [choose.Ranked(e, 0.0, ()) for e in options]))
+    locate.look_up_again(london)
+    assert cli.cmd_places(40, False) == 0
+    printed = capsys.readouterr().out
+    assert "London, United Kingdom  (worked out)" in printed and "places --change NAME" in printed
+    choices.save("london", ONTARIO)
+    locate.look_up_again(london)
+    cli.cmd_places(40, False)
+    assert "London, Ontario, Canada  (you chose)" in capsys.readouterr().out
+
+
+def test_a_place_it_is_only_another_name_for_is_offered_but_not_weighed(london, monkeypatch):
+    weighed = []
+    plain = choose.choose
+    monkeypatch.setattr(choose, "choose", lambda name, options, known: (
+        weighed.extend(options), plain(name, options, known))[1])
+    monkeypatch.setattr(gazetteer, "load", lambda: [
+        *PLACES, gazetteer.Entry(1, "city", "Greater London", 40.0, -80.0, "US", "OH", 30_000, ("London",))])
+    locate.look_up_again(london)
+    offered = london.execute("SELECT geonameid, score FROM place_options WHERE place = 'london'"
+                             " ORDER BY rank").fetchall()
+    assert tuple(offered[-1]) == (1, None) and len(offered) == 3
+    assert 1 not in {e.geonameid for e in weighed}
 
 
 def test_choosing_never_makes_resolve_out_of_date(folder):

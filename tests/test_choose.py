@@ -226,7 +226,7 @@ def test_the_graph_places_london_only_once_the_conversations_settle_it(
     found = lambda: tuple(mem.execute(  # noqa: E731
         "SELECT status, country, chosen_by FROM place_coords WHERE place = 'london'").fetchone())
     build.build_graph(mem, entries=entries)
-    assert found() == ("placed", "CA", "lookup")
+    assert found() == ("placed", "CA", "evidence")
     mem.execute("DELETE FROM place_mentions WHERE name = 'guelph' AND message_id != ?", guelph[:1])
     build.build_graph(mem, entries=entries)
     assert found() == ("ambiguous", None, None)
