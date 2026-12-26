@@ -25,8 +25,8 @@ ABANDONED = {"PPLH", "PPLQ", "PPLW", "PPLCH"}
 NOT_NAMES = {"link", "wkdt", "post", "iata", "icao", "faac", "tcid", "unlc", "phon", "piny", "fr_1793"}
 # Shorter ones in plain letters are codes ("ON", "IN") that are also everyday words.
 MIN_ALTERNATE = 3
-# A town too small for the list is added if a listed city goes by its name and is at most this many
-# times larger. Without it, that city would look like the only place the name can mean.
+# A town too small for the list is added if every listed place that goes by its name is at most this
+# many times larger. Without it, a listed city could look like the only place the name can mean.
 RIVAL = 10
 MIN_RIVAL = 1_000               # people
 
@@ -66,23 +66,30 @@ def wanted(folder: Path) -> tuple[dict[bytes, str], dict[bytes, str]]:
     return kinds, everyday
 
 
+def _is_note(name: str) -> bool:
+    # An editor's note left as a name: "Redford DUPLICATE OF https://www.geonames.org/…".
+    return "://" in name or "www." in name
+
+
 def places(folder: Path, kinds: dict[bytes, str], everyday: dict[bytes, str]
            ) -> tuple[dict[bytes, list[str]], dict[bytes, str], dict[bytes, list[str]]]:
     # {geonameid: its columns, without alternates}, {geonameid: its name in the dump}, and the same
     # columns for the towns left out. From the full dump: the lists of countries and regions have no
     # coordinates.
-    out, formal, skipped, small = {}, {}, set(), {}
+    out, formal, skipped, small, notes = {}, {}, set(), {}, 0
     for line in _lines(folder, "allCountries.zip"):
         number = line[:line.index(b"\t")]
         if number not in kinds:
             # Most of the dump's 13 million rows end here: decode only towns of 1,000 or more.
             if b"\tP\tPPL" in line and len(line.split(b"\t", 15)[14]) >= len(str(MIN_RIVAL)):
                 f = line.decode().split("\t")
-                if f[7] not in ABANDONED:
+                notes += _is_note(f[1])
+                if f[7] not in ABANDONED and not _is_note(f[1]):
                     small[number] = [f[0], "city", f[1], f[4], f[5], f[8], f[10], f[14]]
             continue
         f = line.decode().rstrip("\n").split("\t")
-        if kinds[number] == "city" and f[7] in ABANDONED:
+        if kinds[number] == "city" and (f[7] in ABANDONED or _is_note(f[1])):
+            notes += _is_note(f[1])
             skipped.add(number)
             continue
         formal[number] = f[1]
@@ -92,30 +99,38 @@ def places(folder: Path, kinds: dict[bytes, str], everyday: dict[bytes, str]
     if missing or bad:
         raise SystemExit(f"build_places: no coordinates for {_say(missing | set(bad), kinds)}."
                          " Nothing was written.")
+    print(f"left out      {notes:,}, with an editor's note for a name")
     return out, formal, small
 
 
 def rivals(small: dict[bytes, list[str]], rows: dict[bytes, list[str]],
            names: dict[bytes, list[str]]) -> dict[bytes, list[str]]:
-    # The towns to add because a listed city of comparable size goes by their name. As in locate.py,
-    # a city's other names count only if no city has the name as its own.
+    # The towns to add because the listed place that goes by their name is of comparable size. As in
+    # locate.py, other names count only if no place has the name as its own.
     keys = {number: key(row[2]) for number, row in small.items()}
-    own: dict[str, int] = {}
-    other: dict[str, int] = {}
+    # The largest place with each name: cities by own name, any place by own name, then the same by
+    # other names. The first that has the name decides, so a town is compared with the city of that
+    # name, not its region, but Cañada, a town of 1,183, is compared with Canada.
+    largest: list[dict[str, int]] = [{}, {}, {}, {}]
 
     def count(number: bytes, row: list[str]) -> None:
-        for sizes, each in ((own, [row[2]]), (other, names.get(number, ()))):
-            for k in map(key, each):
-                sizes[k] = max(sizes.get(k, 0), int(row[7]))
+        for first, each in ((0, [row[2]]), (2, names.get(number, ()))):
+            for sizes in largest[first if row[1] == "city" else first + 1:first + 2]:
+                for k in map(key, each):
+                    sizes[k] = max(sizes.get(k, 0), int(row[7]))
+
+    def compared_with(k: str) -> int | None:
+        return next((sizes[k] for sizes in largest if k in sizes), None)
 
     for number, row in rows.items():
-        if row[1] == "city":
-            count(number, row)
+        count(number, row)
     out: dict[bytes, list[str]] = {}
     while True:                     # an added town brings names of its own, which can have rivals
-        new = {number: small[number] for number, k in keys.items() if number not in out
-               and (k in own or k in other)
-               and int(small[number][7]) * RIVAL >= own.get(k, other.get(k, 0))}
+        new = {}
+        for number, k in keys.items():
+            size = None if number in out else compared_with(k)
+            if size is not None and int(small[number][7]) * RIVAL >= size:
+                new[number] = small[number]
         if not new:
             return out
         out |= new

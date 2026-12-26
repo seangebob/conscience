@@ -218,6 +218,41 @@ def test_a_town_is_added_when_it_rivals_a_listed_city(source, tmp_path):
     assert {e.geonameid for e in gazetteer.load(out)} == {10, 20, 30, 60, 70, 72, 73}
 
 
+def test_a_tiny_town_does_not_rival_a_country_or_region(source, tmp_path):
+    rows = [geoname("10", "Dominion of Canada", "PCLI", admin1="00", population="41000000")
+            if r.startswith("10\t") else r for r in source.everything]
+    rows = [geoname("20", "Province of Ontario", "ADM1", population="90000")
+            if r.startswith("20\t") else r for r in rows]
+    rows += [geoname("70", "Cañada", "PPL", "MX", population="1183"),
+             geoname("71", "Ontario", "PPL", "US", population="9000")]    # but this one could be meant
+    out = tmp_path / "places.tsv.gz"
+    built(source(everything=rows), out)
+    places = gazetteer.load(out)
+    assert {e.geonameid for e in places} == {10, 20, 30, 60, 71}
+    index = locate.Index(places)
+    assert locate.locate("canada", "GPE", index)[0] == locate.PLACED
+
+
+def test_a_town_is_compared_with_the_city_of_its_name_not_the_region(source, tmp_path):
+    rows = [geoname("20", "Smalltown Province", "ADM1", population="500000") if r.startswith("20\t")
+            else geoname("30", "Smalltown", "PPL", population="20000") if r.startswith("30\t")
+            else r for r in source.everything]
+    rows.append(geoname("70", "Smalltown", "PPL", "US", population="9000"))
+    folder = source(everything=rows)
+    (folder / "admin1CodesASCII.txt").write_text("CA.08\tSmalltown\tSmalltown\t20\n")
+    out = tmp_path / "places.tsv.gz"
+    built(folder, out)
+    assert 70 in {e.geonameid for e in gazetteer.load(out)}
+
+
+def test_an_editor_s_note_is_not_a_place(source, tmp_path, capsys):
+    note = "Redford DUPLICATE OF https://www.geonames.org/5006917/redford.html"
+    rows = [geoname("30", note, "PPL", population="20000") if r.startswith("30\t") else r
+            for r in source.everything]
+    assert note not in built(source(everything=rows), tmp_path / "places.tsv.gz")
+    assert "left out      1," in capsys.readouterr().out
+
+
 def test_the_same_files_build_the_same_bytes(source, tmp_path):
     one, two = tmp_path / "one.tsv.gz", tmp_path / "two.tsv.gz"
     built(source(), one)
