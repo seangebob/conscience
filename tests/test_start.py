@@ -471,3 +471,14 @@ def test_start_keeps_the_message_explorer_and_never_adds_it(demo, capsys):
     assert run(capsys)[0] == 0
     assert chunks and visual.has_explorer(page)
     assert sorted(p.name for p in page.glob("messages-*.js")) == chunks
+
+
+def test_start_never_adds_the_messages_on_a_damaged_index(demo, capsys):
+    page = demo / "visual"
+    assert run(capsys)[0] == 0
+    disabled = (page / "messages.js").read_bytes()
+    for damaged in (b"", disabled.replace(b"\n", b"\r\n"), disabled[:-3], b"window.CONSCIENCE_MESSAGES = {"):
+        (page / "messages.js").write_bytes(damaged)
+        assert run(capsys)[0] == 0
+        assert not list(page.glob("messages-*.js")), damaged
+        assert (page / "messages.js").read_bytes() == disabled
