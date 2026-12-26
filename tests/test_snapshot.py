@@ -1,4 +1,4 @@
-"""Run scripts/snapshot.sh against synthetic Messages/Contacts directories."""
+# Run scripts/snapshot.sh against synthetic Messages/Contacts directories.
 
 import json
 import os
@@ -16,11 +16,8 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "snapshot.sh"
 
 
 def make_wal_db(path: Path, table: str, rows: int, uncheckpointed: int):
-    """Create a WAL-mode DB with some rows left only in the -wal file.
-
-    Returns the open connection: closing it would checkpoint the WAL, and the
-    point is to mimic a live app holding the database open.
-    """
+    # A WAL-mode DB with rows left only in the -wal. Returns the open connection: closing it would
+    # checkpoint them.
     path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(path)
     conn.execute("PRAGMA journal_mode=WAL")
@@ -153,7 +150,7 @@ def test_missing_contacts_warns_but_succeeds(sources, tmp_path):
 
 
 def test_awkward_paths(sources, tmp_path):
-    """Quotes and spaces in paths must not break the sqlite dot-command or the JSON."""
+    # Quotes and spaces in paths must not break the sqlite dot-command or the JSON.
     messages, book, _ = sources
     weird = tmp_path / "Sean's \"odd\" dir"
     moved = weird / "Messages"
@@ -167,7 +164,7 @@ def test_awkward_paths(sources, tmp_path):
 
 
 def test_manifest_uses_timestamp_from_successful_retry(sources, tmp_path):
-    """A changed first attempt must not leave a fresh snapshot looking stale."""
+    # A changed first attempt must not leave a fresh snapshot looking stale.
     messages, book, data = sources
     wrapper_dir = tmp_path / "bin"
     wrapper_dir.mkdir()
@@ -197,12 +194,7 @@ fi
 
 
 def test_source_that_keeps_changing_is_refused(sources, tmp_path):
-    """If the app writes during every copy attempt, fail instead of snapshotting a torn pair.
-
-    A cp wrapper touches the source right after each copy, so every attempt is
-    guaranteed to see a changed file — timing-independent, unlike a background
-    writer thread, which races the copy and passes on fast machines.
-    """
+    # A cp wrapper changes the source after each copy: a torn copy must be refused.
     messages, book, data = sources
     wrapper_dir = tmp_path / "bin"
     wrapper_dir.mkdir()
@@ -233,7 +225,7 @@ def test_failed_run_keeps_previous_snapshot(sources, tmp_path):
 
 
 def _tree(root: Path) -> dict:
-    """Every path under root: its permissions, and a file's bytes."""
+    # Every path under root: its permissions, and a file's bytes.
     import stat as st
     return {str(p.relative_to(root)): (st.S_IMODE(p.stat().st_mode),
                                        p.read_bytes() if p.is_file() else None)
@@ -241,8 +233,7 @@ def _tree(root: Path) -> dict:
 
 
 def _failing_install(tmp_path, how: str) -> dict:
-    """A stand-in mv that fails, or kills the script, when the new snapshot is
-    being moved into place; every other mv is the real one."""
+    # A mv that fails, or kills the script, as the new snapshot is moved in.
     import shutil
     bin_ = tmp_path / "bin"
     bin_.mkdir()
@@ -258,9 +249,7 @@ exec "{real}" "$@"
 
 @pytest.mark.parametrize("how", ["fails", "killed"])
 def test_a_failed_install_puts_back_the_last_snapshot_as_it_was(sources, tmp_path, how):
-    """The new snapshot cannot be moved into place (or the script is stopped
-    just then): the last one is put back, every file and folder with the
-    permissions it had, not left writable."""
+    # If the new snapshot can't be moved into place, the last one goes back with its permissions.
     messages, book, data = sources
     assert run(messages, book, data).returncode == 0
     before = _tree(data / "snapshots")

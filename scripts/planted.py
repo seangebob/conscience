@@ -1,15 +1,5 @@
-"""Does the checker catch a made-up sentence? Measured on sentences planted on
-the demo history, whose truth is known before anything checks them.
-
-    uv run python scripts/planted.py                     # the judge as `ground` asks it
-    uv run python scripts/planted.py --variants current fair think
-    uv run python scripts/planted.py --no-judge          # similarity only: no model needed
-    uv run python scripts/planted.py --list              # every planted sentence, and its scene
-
-Made-up people only, so everything it prints can be shown. The judge's answers
-are cached in ~/Library/Caches/conscience; a re-run asks nothing it has asked.
-See conscience/demo/planted.py.
-"""
+# Measures whether the checker catches made-up sentences, planted on the demo history. `--no-judge`
+# needs no model.
 
 import argparse
 import sqlite3
@@ -26,7 +16,7 @@ DEFAULT_CACHE = Path.home() / "Library" / "Caches" / "conscience" / "planted-jud
 
 
 def main(argv=None, out=None, embedder=None, model=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description="Does the checker catch a made-up sentence? Measured on sentences planted on")
     parser.add_argument("--variants", nargs="+", choices=list(trial.VARIANTS), default=["current"])
     parser.add_argument("--no-judge", action="store_true", help="similarity only")
     parser.add_argument("--list", action="store_true", help="print each planted sentence")

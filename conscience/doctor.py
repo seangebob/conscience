@@ -1,8 +1,4 @@
-"""Preflight checks: can this machine run the pipeline, and is the data ready?
-
-Every check reports a fix, so a failure says what to do next rather than just
-what went wrong.
-"""
+# Preflight checks. Each failure comes with its fix.
 
 import json
 import os
@@ -42,16 +38,12 @@ class Check:
 
 
 def responsible_app(pid: int | None = None) -> str:
-    """The .app bundle TCC attributes this process to — the one to grant access.
-
-    Walks up the process tree to the outermost .app, since a shell started by
-    VS Code is granted access through VS Code, not through itself.
-    """
+    # The outermost .app this process runs inside: the one to give Full Disk Access.
     return responsible_process(pid)[0]
 
 
 def responsible_process(pid: int | None = None) -> tuple[str, int | None]:
-    """The app `responsible_app` names, and its process id when it was found."""
+    # The app `responsible_app` names, and its process id when it was found.
     pid = pid if pid is not None else os.getppid()
     app, app_pid = "", None
     for _ in range(24):  # bounded: pid 1 ends the walk, but never loop forever
@@ -80,7 +72,7 @@ def responsible_process(pid: int | None = None) -> tuple[str, int | None]:
 
 
 def process_started(pid: int) -> float | None:
-    """When a process started, in seconds since the epoch; None if it can't be read."""
+    # When a process started, in seconds since the epoch; None if it can't be read.
     try:
         out = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True,
                              text=True, timeout=5, env={**os.environ, "LC_ALL": "C"}).stdout
@@ -152,11 +144,8 @@ def check_messages_access(app: str) -> Check:
 
 
 def contacts_dbs() -> list[Path]:
-    """Candidate Contacts databases: one per account, plus a top-level one.
-
-    A path can be discoverable while still being unreadable, so callers must
-    open each one rather than trusting that it exists.
-    """
+    # Candidate Contacts databases. One listed here may still be unreadable, so callers must open
+    # it.
     found = []
     try:
         top = ADDRESSBOOK_DIR / "AddressBook-v22.abcddb"
@@ -169,7 +158,7 @@ def contacts_dbs() -> list[Path]:
 
 
 def _listed(folder: Path) -> list[Path]:
-    """What a folder holds, nothing if it isn't there. PermissionError if it can't be listed."""
+    # What a folder holds, nothing if it isn't there. PermissionError if it can't be listed.
     try:
         return list(folder.iterdir())
     except (FileNotFoundError, NotADirectoryError):
@@ -177,7 +166,7 @@ def _listed(folder: Path) -> list[Path]:
 
 
 def no_messages_database() -> bool:
-    """True only when the Messages folder was listed, or isn't there, and holds no chat.db."""
+    # True only when the Messages folder was listed, or isn't there, and holds no chat.db.
     try:
         return all(path.name != "chat.db" for path in _listed(MESSAGES_DIR))
     except OSError:
@@ -185,11 +174,8 @@ def no_messages_database() -> bool:
 
 
 def no_contacts_database() -> bool:
-    """True only when every folder that could hold one was listed and none does.
-
-    Without Full Disk Access the folders can't be listed, and `contacts_dbs` finds
-    nothing in them either: that is not known to be empty, so it is False.
-    """
+    # True only when every folder was listed and none holds one. A folder that can't be listed is
+    # not known to be empty.
     try:
         _listed(ADDRESSBOOK_DIR)
         for account in _listed(ADDRESSBOOK_DIR / "Sources"):
@@ -242,12 +228,8 @@ def check_snapshot() -> Check:
 
 
 def check_snapshot_fresh() -> Check:
-    """Is the live data newer than what the snapshot actually copied?
-
-    Compared against the source mtimes recorded in the manifest, not against
-    the snapshot's creation time: both are truncated to whole seconds, so a
-    fresh snapshot would otherwise look stale within its own first second.
-    """
+    # Is the live data newer than the copy? Compares source times in the manifest, not when the copy
+    # was made.
     from conscience import failures
 
     manifest_path = SNAPSHOT_DIR / "manifest.json"
@@ -280,9 +262,7 @@ def check_snapshot_fresh() -> Check:
     baseline = max(recorded) if recorded else created
     stale = max(live_mtimes) > baseline
     age = datetime.now(timezone.utc) - created
-    # Advisory: Messages writes to chat.db constantly (new messages, read
-    # receipts, sync bookkeeping), so a working setup is "stale" most of the
-    # time. An old snapshot is still a valid one to build on.
+    # Advisory: Messages writes constantly, so a working setup is "stale" most of the time.
     return Check("Snapshot up to date", not stale,
                  f"snapshot is {age.days}d old; live data is "
                  + ("newer" if stale else "not newer"),
@@ -291,12 +271,7 @@ def check_snapshot_fresh() -> Check:
 
 
 def check_memory_db_current() -> Check:
-    """Is memory.db built from the snapshot that is on disk now?
-
-    Re-snapshotting without re-ingesting leaves every later number describing
-    older data, and nothing else would say so: the tables are present, the
-    queries succeed, the answers are quietly out of date.
-    """
+    # Is memory.db built from the snapshot on disk now? Nothing else would say it is out of date.
     manifest_path = SNAPSHOT_DIR / "manifest.json"
     if not MEMORY_DB.exists():
         return Check("memory.db matches the snapshot", False, "not built yet",
@@ -318,8 +293,7 @@ def check_memory_db_current() -> Check:
     if row is None or row[0] is None:
         return Check("memory.db matches the snapshot", False, "no ingest recorded",
                      "Run `python -m conscience ingest`", advisory=True)
-    # The bytes on disk, not the manifest's word for them: the manifest and
-    # ingest_runs can agree while chat.db itself has been changed since.
+    # Hash the file itself: the manifest can agree while chat.db has changed.
     try:
         actual = file_sha256(CHAT_DB)
     except OSError as e:
@@ -349,7 +323,7 @@ def check_snapshot_readonly() -> Check:
 
 
 def check_resolution_current() -> Check:
-    """Contacts and corrections can change without a single message changing."""
+    # Contacts and corrections can change without a single message changing.
     from conscience.resolve.state import fingerprints
 
     name = "Resolution matches Contacts and overrides"
@@ -375,11 +349,7 @@ def check_resolution_current() -> Check:
 
 
 def check_snapshot_schema() -> Check:
-    """The snapshot must expose what the reader needs, before M1 depends on it.
-
-    The requirement list comes from the source itself, so this check cannot
-    pass a database that ingestion would then fail on.
-    """
+    # Does the snapshot have every table and column the reader needs?
     from conscience.sources.imessage import REQUIRED_SCHEMA, missing_schema
 
     if not CHAT_DB.exists():
@@ -403,7 +373,7 @@ def check_snapshot_schema() -> Check:
 
 
 def check_netguard() -> Check:
-    """Prove the guard blocks the outside world and still allows loopback."""
+    # Prove the guard blocks the outside world and still allows loopback.
     if not netguard.is_installed():
         return Check("Network guard active", False, "not installed",
                      "Run via `python -m conscience`, which installs it at startup")
@@ -426,12 +396,7 @@ def check_netguard() -> Check:
 
 
 def check_embedding_model() -> Check:
-    """M5's model: fetched once beforehand, because the pipeline never downloads.
-
-    Advisory — nothing before M5 needs it — but it is checked against its
-    pinned hashes, not just found, since a different file would make every
-    cached vector disagree with the ones computed after it.
-    """
+    # M5's model, checked against its pinned hashes. Advisory: nothing before M5 needs it.
     from conscience.retrieve import model
 
     found = model.problems()
@@ -443,13 +408,7 @@ def check_embedding_model() -> Check:
 
 
 def check_local_model() -> Check:
-    """M6's model, served by Ollama on this machine and pinned to one build.
-
-    Advisory: nothing before M6 needs it, and installing it is the owner's
-    call. Asking the server which models it has is a loopback request, which
-    the network guard allows. But a server that answers and is not confirmed
-    private fails: that is the privacy promise, not a setup step.
-    """
+    # M6's model. Advisory if missing, but a server that answers and isn't confirmed private fails.
     from conscience.narrate import llm
 
     try:

@@ -1,20 +1,5 @@
-"""M2.6: propose merges for handles Contacts cannot link — evidence only, never automatic.
-
-The 20 email handles here are Apple IDs belonging to people who also text from
-a phone. Nothing in the data links them: `person_centric_id` is empty, Contacts
-holds one email, and no email local-part resembles any contact name. So the
-only evidence left is behavioural, and behavioural evidence is weak.
-
-A wrong merge fuses two people into one node and is invisible afterwards: every
-frequency, ranking and edge weight is quietly wrong. So this module only ranks
-candidates and shows its working. Confirming one is a human act (M2.7).
-
-Signals, in order of how much they are worth:
-  disqualifier  both appear in the same group chat -> different people, dropped
-  same_group    one stopped posting in a group when the other started there
-  circle        they share the people they are in group chats with (Jaccard)
-  handoff       their activity windows do not overlap, and are close together
-"""
+# M2.6: propose merges for handles Contacts cannot link. Only ranked and shown: the evidence is
+# weak, and a wrong merge goes unseen.
 
 import json
 import sqlite3
@@ -107,7 +92,7 @@ def _profiles(conn: sqlite3.Connection) -> list[Profile]:
 
 
 def _group_posting_windows(conn: sqlite3.Connection) -> dict[tuple[int, int], tuple[int, int]]:
-    """(person, group chat) -> first and last time they posted there."""
+    # (person, group chat) -> first and last time they posted there.
     windows = {}
     for row in conn.execute(
         "SELECT pm.person_id, m.chat_id, min(pm.ts_unix) first, max(pm.ts_unix) last"
@@ -120,14 +105,8 @@ def _group_posting_windows(conn: sqlite3.Connection) -> dict[tuple[int, int], tu
 
 
 def score_pair(email: Profile, phone: Profile, windows) -> tuple[int, list[str]]:
-    """Score one candidate pairing. Returns (score, evidence); score 0 means no.
-
-    A shared social circle is the only signal strong enough to open a case.
-    Non-overlapping activity is true of most unrelated pairs — as a lone signal
-    it pairs a busy handle with half the address book — so it can only add to a
-    circle match, never stand in for one. The exception is a handle switch
-    visible inside one group chat, which is specific enough to count on its own.
-    """
+    # (score, evidence) for one pairing; 0 means no. Needs a shared circle or a switch inside one
+    # group; timing alone proves nothing.
     if email.messages < MIN_MESSAGES or phone.messages < MIN_MESSAGES:
         return 0, []
 
@@ -149,8 +128,7 @@ def score_pair(email: Profile, phone: Profile, windows) -> tuple[int, list[str]]
         if gap <= HANDOFF_MAX_GAP_DAYS:
             handoff_gaps.append(gap)
     if handoff_gaps:
-        # Multiple shared chats support one handle-switch hypothesis; they do
-        # not represent independent evidence and must not stack without bound.
+        # Several shared chats support one switch, so they don't stack.
         score += 2
         evidence.append(
             f"handoff across {len(handoff_gaps)} shared group chat(s), "
@@ -189,7 +167,7 @@ def score_pair(email: Profile, phone: Profile, windows) -> tuple[int, list[str]]
 
 
 def _evidence_message_ids(conn: sqlite3.Connection, *profiles: Profile) -> list[int]:
-    """Boundary messages supporting activity-window and group evidence."""
+    # Boundary messages supporting activity-window and group evidence.
     message_ids: set[int] = set()
     for profile in profiles:
         for direction in ("ASC", "DESC"):

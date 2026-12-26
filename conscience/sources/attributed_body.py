@@ -1,10 +1,4 @@
-"""Decode message.attributedBody: the text of messages whose `text` column is empty.
-
-The blob is an NSAttributedString (or NSMutableAttributedString) serialized
-with NSArchiver's "typedstream" format — not NSKeyedArchiver, so plist
-decoders don't apply. The message text is the first NSString in the archive;
-the rest is formatting attributes.
-"""
+# Decode message.attributedBody (NSArchiver "typedstream") for messages whose `text` is empty.
 
 import typedstream
 from typedstream.archiving import GenericArchivedObject, TypedGroup, TypedValue
@@ -15,7 +9,7 @@ OBJECT_REPLACEMENT = "￼"  # stands in for an inline attachment
 
 
 def decode(blob: bytes | None) -> str | None:
-    """Return the message text, or None if the blob holds none or can't be read."""
+    # Return the message text, or None if the blob holds none or can't be read.
     if not blob:
         return None
     try:
@@ -47,19 +41,14 @@ def _first_string(obj, depth: int = 0) -> str | None:
 
 
 def decode_by_markers(blob: bytes) -> str | None:
-    """Fallback for blobs the library rejects: find the NSString payload directly.
-
-    Layout after the class name: ... "NSString" <4 bytes> "+" <length> <utf-8>,
-    where <length> is one byte, or 0x81 + uint16 LE, or 0x82 + uint32 LE.
-    """
+    # Fallback: find the first NSString. After it come 4 bytes, "+", a length (one byte, 0x81 +
+    # uint16 LE, or 0x82 + uint32 LE), then utf-8.
     if not blob.startswith(HEADER):
         return None
     start = blob.find(b"NSString")
     if start < 0:
         return None
-    # The four bytes between the class name and payload marker are fixed
-    # typedstream metadata. Searching for any later '+' can mistake corrupt
-    # metadata or payload bytes for the NSString marker and return wrong text.
+    # Always four bytes here. Searching for a later '+' could return the wrong text.
     plus = start + len(b"NSString") + 4
     if plus >= len(blob) or blob[plus] != ord("+") or plus + 1 >= len(blob):
         return None
@@ -81,7 +70,7 @@ def decode_by_markers(blob: bytes) -> str | None:
 
 
 def clean(text: str | None) -> str | None:
-    """Drop attachment placeholders and surrounding whitespace; empty becomes None."""
+    # Drop attachment placeholders and surrounding whitespace; empty becomes None.
     if text is None:
         return None
     text = text.replace(OBJECT_REPLACEMENT, "").strip()

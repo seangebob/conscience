@@ -1,4 +1,4 @@
-"""The pipeline must accept any source, not just iMessage."""
+# The pipeline must accept any source, not just iMessage.
 
 import sqlite3
 
@@ -14,7 +14,7 @@ T0 = 1_700_000_000
 
 
 class FakeSource:
-    """A minimal second source — deliberately reusing ids 1, 2 to force collisions."""
+    # A minimal second source — deliberately reusing ids 1, 2 to force collisions.
 
     def __init__(self, name="whatsapp_export", handle="+15559999999"):
         self.name = name
@@ -114,7 +114,7 @@ def test_group_members_are_written_per_source(imessage, tmp_path):
 
 
 def test_old_schema_is_rebuilt_not_migrated(tmp_path):
-    """memory.db is derived, so a stale layout is dropped rather than migrated."""
+    # memory.db is derived, so a stale layout is dropped rather than migrated.
     path = tmp_path / "memory.db"
     stale = open_memory(path)
     stale.execute("CREATE TABLE ingest_runs (run_at TEXT, old_column TEXT)")
@@ -138,7 +138,7 @@ def test_handles_are_captured_with_their_region(imessage, tmp_path):
 
 
 def test_handle_table_without_country_column_still_ingests(tmp_path):
-    """`country` arrived in a later macOS; an older chat.db must not break ingestion."""
+    # `country` arrived in a later macOS; an older chat.db must not break ingestion.
     path = tmp_path / "old.db"
     db = ChatDB(path)
     db.conn.executescript("DROP TABLE handle; CREATE TABLE handle (ROWID INTEGER PRIMARY KEY,"
@@ -153,7 +153,7 @@ def test_handle_table_without_country_column_still_ingests(tmp_path):
 
 
 def test_reingest_invalidates_all_m2_tables(imessage, tmp_path):
-    """A rebuild must not leave any stale M2 object pointing at old handles."""
+    # A rebuild must not leave any stale M2 object pointing at old handles.
     from conscience.resolve.contacts import load_contacts
     from conscience.resolve.handles import resolve_handles
     from conscience.resolve.people import build_people

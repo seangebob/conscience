@@ -1,6 +1,4 @@
-"""A small history that has everything M5 and M6 read: a direct relationship
-that fades (so M4 dates a change), a group relationship, a place, windows and
-their vectors. Built by the real pipeline, not written as rows by hand."""
+# A small history with everything M5 and M6 read, built by the real pipeline.
 
 import pytest
 
@@ -31,7 +29,7 @@ def resolve(conn):
 
 
 def places(conn, message_ids):
-    """M3's place tables, holding one kept place mentioned in the given messages."""
+    # M3's place tables, holding one kept place mentioned in the given messages.
     for stmt in PLACE_SCHEMA:
         conn.execute(stmt)
     conn.execute("INSERT INTO place_candidates VALUES ('toronto', 'GPE', ?, ?, 1, ?, ?, ?, 0, 0,"
@@ -42,10 +40,8 @@ def places(conn, message_ids):
 
 @pytest.fixture
 def story(tmp_path):
-    """Ada, talked to directly most days for 20 weeks and then not at all — a
-    fade M4 dates — and Bob, who writes in a group for 40 weeks. Before Bob's
-    first word, Ada and you trade a few lines in the same group: the room's
-    earliest window, and not Bob's."""
+    # Ada fades after 20 weeks of direct messages; Bob writes in a group for 40. The room's earliest
+    # window is not Bob's.
     conn = memory_db(tmp_path / "memory.db")
     for raw in (ME, ADA, BOB):
         add_handle(conn, raw, is_self=int(raw == ME))

@@ -1,4 +1,4 @@
-"""The exact Contacts snapshots and owner corrections consumed by M2."""
+# The exact Contacts snapshots and owner corrections consumed by M2.
 
 import hashlib
 import json

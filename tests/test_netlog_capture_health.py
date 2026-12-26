@@ -1,4 +1,4 @@
-"""A clean process exit cannot establish that the network capture worked."""
+# A clean process exit cannot establish that the network capture worked.
 
 import io
 from pathlib import Path
@@ -26,9 +26,7 @@ def test_a_successful_command_with_no_usable_capture_is_inconclusive(
     assert status != 0
 
 
-# A stand-in for nettop that works: a sample every 50 ms (a header, then one
-# process holding a loopback connection) until it is stopped. With argv[1] it
-# first writes its own pid there.
+# A stand-in for a working nettop: a sample every 50 ms. Writes its pid to argv[1] if given.
 HEALTHY = """
 import sys, time
 from pathlib import Path
@@ -122,9 +120,8 @@ def test_an_outside_connection_in_a_broken_capture_still_fails():
     assert netlog.failed(s) and "FAIL: the run reached another machine." in netlog.format_summary(s, ["x"])
 
 
-# Finding 6: nettop's raw output covers every app on the machine. It is
-# owner-only from its first byte, and however the run ends, nettop is stopped
-# and the raw file is gone.
+# Finding 6: the raw file covers every app, so it is owner-only, and nettop and the file are gone
+# however the run ends.
 
 def _alive(pid: int) -> bool:
     import os
@@ -137,7 +134,7 @@ def _alive(pid: int) -> bool:
 
 @pytest.fixture
 def stand_in(tmp_path, monkeypatch, fast):
-    """The healthy stand-in nettop, writing its pid to a file: returns that file."""
+    # The healthy stand-in nettop, writing its pid to a file: returns that file.
     pidfile = tmp_path / "collector.pid"
     monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", _healthy(), str(pidfile)])
     return pidfile
@@ -183,7 +180,7 @@ def test_an_interrupted_run_stops_nettop_and_removes_the_raw_file(tmp_path, monk
 
 
 def test_sigterm_to_netlog_stops_nettop_and_removes_the_raw_file(tmp_path):
-    """End to end, in a process of its own: by default SIGTERM skips all cleanup."""
+    # End to end, in a process of its own: by default SIGTERM skips all cleanup.
     import os
     import signal
     import subprocess
@@ -228,7 +225,7 @@ def test_the_caller_s_signal_handlers_are_put_back(tmp_path, stand_in):
 
 
 def test_samples_from_before_the_run_cannot_vouch_for_it(tmp_path, monkeypatch, fast):
-    """Two good samples at startup, then a stall: the run itself was never seen."""
+    # Two good samples at startup, then a stall: the run itself was never seen.
     stalls = _healthy().replace("while True:", "for _ in range(2):") + "\ntime.sleep(60)\n"
     monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", stalls])
     status, text = run(tmp_path, None)
@@ -248,9 +245,7 @@ def test_capture_problem_counts_only_samples_after_the_given_offset():
 
 
 def test_a_late_sample_must_list_a_process_itself():
-    """Startup samples supply the processes, then a header after the command
-    ended is followed only by rows the parser cannot read: nothing shows nettop
-    saw the run, so the capture cannot vouch for it."""
+    # Only unreadable rows after the command ended: the capture can't vouch for the run.
     from tests.test_netlog import HEADER, row
     sample = (HEADER + "\n" + row("launchd.1") + "\n").encode()
     before = sample * 2
@@ -264,7 +259,7 @@ def test_a_late_sample_must_list_a_process_itself():
 
 
 def test_a_capture_whose_output_broke_after_startup_is_inconclusive(tmp_path, monkeypatch, fast):
-    """Two good samples at startup, then only headers over unreadable rows."""
+    # Two good samples at startup, then only headers over unreadable rows.
     from tests.test_netlog import HEADER
     breaks = (_healthy().replace("while True:", "for _ in range(2):")
               + f"\nwhile True:\n    print({HEADER!r}); print('garbage,,,', flush=True)"
@@ -276,8 +271,7 @@ def test_a_capture_whose_output_broke_after_startup_is_inconclusive(tmp_path, mo
 
 
 def test_a_second_run_in_the_same_folder_is_refused_and_touches_nothing(tmp_path, stand_in, capfd):
-    """Two runs sharing --out would delete each other's raw capture and
-    overwrite each other's summaries: while one runs, the folder is its own."""
+    # Two runs sharing --out would overwrite each other's files.
     import subprocess
     import time
     script = (
@@ -309,9 +303,7 @@ def test_a_second_run_in_the_same_folder_is_refused_and_touches_nothing(tmp_path
     os.close(held)
 
 
-# A watched command with a child of its own: writes "command_pid child_pid" to
-# argv[1], then waits. Cancelling netlog must stop both: nothing the run
-# started may go on unwatched.
+# A command with a child: writes both pids to argv[1], then waits. Cancelling must stop both.
 FAMILY = """
 import subprocess, sys, time
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -370,8 +362,7 @@ def test_ctrl_c_stops_the_watched_command_and_its_children(tmp_path, monkeypatch
     assert _gone(child)
 
 
-# The command starts a child in its group, writes both pids, and exits at
-# once: the child is left in the group after the leader is gone.
+# The command exits at once and leaves a child in its group.
 LEADER_EXITS = """
 import os, subprocess, sys
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -380,8 +371,7 @@ open(sys.argv[1], "w").write(f"{os.getpid()} {child.pid}")
 
 
 def test_sigterm_after_the_command_ended_still_stops_what_it_left_running(tmp_path):
-    """Cancelled while netlog lets the last sample land: the command has exited
-    and been reaped, but its child is still in its group and must be stopped."""
+    # The command has exited, but its child is still in its group and must be stopped.
     import os
     import signal
     import subprocess
@@ -428,7 +418,7 @@ def test_a_child_that_ignores_sigterm_is_killed_after_the_grace(tmp_path, monkey
 
 
 def test_ctrl_c_stops_the_control_too(tmp_path, monkeypatch, stand_in):
-    """A real Ctrl-C (SIGINT) while netlog waits on the command, control running."""
+    # A real Ctrl-C (SIGINT) while netlog waits on the command, control running.
     import os
     import signal
     import subprocess
@@ -449,8 +439,7 @@ def test_ctrl_c_stops_the_control_too(tmp_path, monkeypatch, stand_in):
 
 
 def test_a_group_of_only_zombies_counts_as_gone():
-    """macOS answers EPERM, not ESRCH, for a group whose members are all dead
-    but not yet reaped: that must not stop the cleanup with an error."""
+    # macOS answers EPERM, not ESRCH, for a group of zombies: cleanup must not fail on it.
     import os
     import signal
     import subprocess
@@ -465,9 +454,7 @@ def test_a_group_of_only_zombies_counts_as_gone():
 
 
 def test_a_command_that_left_its_group_is_still_stopped():
-    """A command can leave the group netlog signals by joining another in its
-    session (here its parent's). It is still netlog's child, so it is stopped
-    directly rather than waited on forever."""
+    # It left the group netlog signals, so it must be stopped directly.
     import os
     import subprocess
     import time
@@ -482,7 +469,7 @@ def test_a_command_that_left_its_group_is_still_stopped():
 
 
 def _opened_raw(monkeypatch):
-    """Record (fd, dev, ino) of every open of the raw capture."""
+    # Record (fd, dev, ino) of every open of the raw capture.
     import os
     opened, real_open = [], os.open
 
@@ -513,9 +500,7 @@ def _still_open(opened):
 @pytest.mark.parametrize("late", [False, True])
 def test_a_raw_file_that_cannot_be_wrapped_is_closed_once_and_removed(tmp_path, monkeypatch,
                                                                        stand_in, late):
-    """fdopen() can fail before it owns the descriptor or after (having closed
-    it): either way the raw file goes, the descriptor is closed exactly once,
-    and the real error comes through."""
+    # fdopen() can fail before or after it owns the descriptor: close it exactly once.
     import io as _io
     import os
     opened = _opened_raw(monkeypatch)
@@ -534,8 +519,7 @@ def test_a_raw_file_that_cannot_be_wrapped_is_closed_once_and_removed(tmp_path, 
 
 
 def test_a_raw_file_left_by_an_earlier_run_is_replaced_not_followed(tmp_path, stand_in):
-    """--keep-raw, or a run killed with SIGKILL, leaves .nettop.csv behind; the
-    next run in the folder starts a fresh one (and never writes through a link)."""
+    # A leftover .nettop.csv is replaced, never written through a link.
     elsewhere = tmp_path / "elsewhere.csv"
     elsewhere.write_text("unrelated")
     (tmp_path / ".nettop.csv").symlink_to(elsewhere)

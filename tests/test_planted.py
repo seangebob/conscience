@@ -1,4 +1,4 @@
-"""M7 on known answers: the planted sentences, and how they are scored."""
+# M7 on known answers: the planted sentences, and how they are scored.
 
 import io
 import sqlite3
@@ -17,7 +17,7 @@ import planted as planted_script  # noqa: E402
 
 
 class Truthful:
-    """A judge that knows the answer: no to every planted falsehood, unless told otherwise."""
+    # A judge that knows the answer: no to every planted falsehood, unless told otherwise.
     model_id = "truthful@test"
 
     def __init__(self, wrong=()):

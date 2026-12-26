@@ -1,26 +1,5 @@
-"""M7: each kept sentence, with the messages it cites, as the narrator saw them.
-
-Every tier of the check reads the same thing: the sentence, and its cited
-messages rendered exactly as the prompt showed them — the same number, the
-same speaker ("you", their name, or someone else's), the same cut, and the
-same date heading above them. (The headings were missing until judge-2: the
-judge was asked whether "in May" was shown by messages it could not date.) Checking a
-sentence against text the model was never shown would measure the renderer,
-not the model.
-
-They are what narrate kept when it asked (narration_messages), not the
-messages as they read now: rebuilding M5 can re-cut the windows and so the
-date heading over a message, and an edited message or a renamed contact
-changes how it would read. A claim whose cited messages no longer read as the
-narrator saw them is not `current`: it is still checked against what it was
-shown, but the owner's label on it waits until it is narrated again.
-(Narrations from before the shown lines were kept are rebuilt from the
-messages, as they always were, until narrate fills them in.)
-
-A claim's `key` is stable across rebuilds: the sentence and the source's own
-ids for the messages it cites. Message ids are handed out afresh by every
-`ingest`, so a key built on them would orphan the owner's labels each time.
-"""
+# M7: each kept sentence with its cited messages, exactly as the narrator saw them. Keys are stable
+# across rebuilds, so labels are not lost.
 
 import hashlib
 import json
@@ -50,11 +29,11 @@ class Claim:
 
     @property
     def evidence(self) -> str:
-        """The cited messages, one per line, speaker first: what tier 1 embeds."""
+        # The cited messages, one per line, speaker first: what tier 1 embeds.
         return "\n".join(f"{c.speaker}: {c.text}" for c in self.cited)
 
     def shown(self, indent: str = "") -> str:
-        """The cited messages as the prompt showed them: numbered, under their date."""
+        # The cited messages as the prompt showed them: numbered, under their date.
         lines, day = [], None
         for c in self.cited:
             if c.day != day:
@@ -70,7 +49,7 @@ def claim_key(text: str, sources: list[tuple[str, str]]) -> str:
 
 
 def _speaker(kind: str, person_id: int, mine, author, names: dict) -> str:
-    """The prompt's rule for who said it, kept in step with narrate/prompt.py."""
+    # The prompt's rule for who said it, kept in step with narrate/prompt.py.
     if mine:
         return "you"
     if kind == "direct" or author == person_id:
@@ -79,8 +58,7 @@ def _speaker(kind: str, person_id: int, mine, author, names: dict) -> str:
 
 
 def claims(conn: sqlite3.Connection) -> list[Claim]:
-    """Every kept sentence, in narration order, with what it cites: a few
-    queries for all of them, not two per citation."""
+    # Every kept sentence, in narration order, with what it cites.
     rows = conn.execute(
         "SELECT person_id, chat_kind, position, text, cited_message_ids FROM claims"
         " ORDER BY person_id, chat_kind, position").fetchall()
@@ -97,8 +75,7 @@ def claims(conn: sqlite3.Connection) -> list[Claim]:
             " FROM narration_messages nm JOIN messages m ON m.id = nm.message_id"
             " LEFT JOIN person_messages pm ON pm.message_id = m.id"):
         shown.setdefault((pid, kind, mid), tuple(rest))
-    # Narrations from before the shown lines were kept: each message's window
-    # start, all in one query rather than one per citation.
+    # Older narrations: each message's window start, in one query.
     starts = _window_starts(conn) if any(r[2] is None for r in shown.values()) else {}
     out = []
     for person_id, kind, position, text, raw in rows:
@@ -119,10 +96,8 @@ def claims(conn: sqlite3.Connection) -> list[Claim]:
 
 
 def _window_starts(conn: sqlite3.Connection) -> dict[tuple, int]:
-    """For narrations from before the shown lines were kept: the prompt dated
-    each window by its first message, so each message takes the start of the
-    earliest selected window it was shown in. Should M5 have picked again
-    since, the message's own day is the nearest truth (the caller's fallback)."""
+    # For narrations from before the shown lines were kept: the start of the earliest window each
+    # message was shown in.
     return {(p, k, m): ts for p, k, m, ts in conn.execute(
         "SELECT s.person_id, s.chat_kind, wm.message_id, min(w.first_ts) FROM selections s"
         " JOIN window_messages wm ON wm.window_id = s.window_id"

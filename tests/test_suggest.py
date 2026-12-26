@@ -1,4 +1,4 @@
-"""M2.6: merge candidates are proposals with evidence, never automatic merges."""
+# M2.6: merge candidates are proposals with evidence, never automatic merges.
 
 import json
 
@@ -24,7 +24,7 @@ FRIEND_A, FRIEND_B, FRIEND_C = "+16135550201", "+16135550202", "+16135550203"
 
 
 class World:
-    """A synthetic history, resolved end to end."""
+    # A synthetic history, resolved end to end.
 
     def __init__(self, tmp_path):
         self.db = ChatDB(tmp_path / "chat.db")
@@ -72,7 +72,7 @@ def world(tmp_path):
 
 
 def test_shared_social_circle_and_handoff_make_a_candidate(world):
-    """The email handle goes quiet in one circle; a phone handle appears in it."""
+    # The email handle goes quiet in one circle; a phone handle appears in it.
     old = world.group([EMAIL, FRIEND_A, FRIEND_B], "old crew")
     new = world.group([PHONE, FRIEND_A, FRIEND_B], "same crew, new number")
     world.talk(old, EMAIL, T2023, 60, group=True)
@@ -88,11 +88,7 @@ def test_shared_social_circle_and_handoff_make_a_candidate(world):
 
 
 def test_people_active_in_the_same_group_are_never_proposed(world):
-    """Two handles posting in one chat in the same period are two people.
-
-    Everything else here points the other way — shared circle, heavy traffic —
-    so only the disqualifier can keep them apart.
-    """
+    # Everything else here says one person; only the disqualifier keeps them apart.
     shared = world.group([EMAIL, PHONE, FRIEND_A, FRIEND_B])
     world.talk(shared, EMAIL, T2023, 60, group=True)
     world.talk(shared, PHONE, T2023 + 86_400, 60, group=True)   # same period
@@ -100,7 +96,7 @@ def test_people_active_in_the_same_group_are_never_proposed(world):
 
 
 def test_handle_switch_inside_one_group_is_evidence(world):
-    """Same chat, but one stops exactly when the other starts."""
+    # Same chat, but one stops exactly when the other starts.
     chat = world.group([EMAIL, PHONE, FRIEND_A])
     world.talk(chat, EMAIL, T2023, 30, group=True)
     world.talk(chat, PHONE, T2023 + 100 * 86_400, 30, group=True)
@@ -111,7 +107,7 @@ def test_handle_switch_inside_one_group_is_evidence(world):
 
 
 def test_a_gap_too_long_to_be_a_switch_is_not_counted(world):
-    """A year apart is a coincidence, not a handle switch — the circle still counts."""
+    # A year apart is a coincidence, not a handle switch — the circle still counts.
     old = world.group([EMAIL, FRIEND_A, FRIEND_B])
     new = world.group([PHONE, FRIEND_A, FRIEND_B])
     world.talk(old, EMAIL, T2023, 60, group=True)
@@ -122,11 +118,7 @@ def test_a_gap_too_long_to_be_a_switch_is_not_counted(world):
 
 
 def test_timing_alone_is_not_enough(world):
-    """Unrelated people also stop and start; timing without a shared circle proves nothing.
-
-    The gap here is well inside the handoff window and both handles are busy,
-    which would score 2 if timing counted on its own.
-    """
+    # Unrelated people also stop and start; timing without a shared circle proves nothing.
     a = world.direct(EMAIL)
     b = world.direct(PHONE)
     world.talk(a, EMAIL, T2023, 60)
@@ -135,7 +127,7 @@ def test_timing_alone_is_not_enough(world):
 
 
 def test_quiet_handles_are_left_alone(world):
-    """Below a handful of messages any pattern is noise."""
+    # Below a handful of messages any pattern is noise.
     old = world.group([EMAIL, FRIEND_A, FRIEND_B])
     new = world.group([PHONE, FRIEND_A, FRIEND_B])
     world.talk(old, EMAIL, T2023, 3, group=True)
@@ -144,7 +136,7 @@ def test_quiet_handles_are_left_alone(world):
 
 
 def test_named_contacts_are_not_candidates(world, tmp_path):
-    """An email Contacts already resolved needs no suggestion."""
+    # An email Contacts already resolved needs no suggestion.
     from conscience.demo.contactsdb import ContactsDB
 
     old = world.group([EMAIL, FRIEND_A, FRIEND_B])

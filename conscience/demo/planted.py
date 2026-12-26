@@ -1,23 +1,4 @@
-"""M7 on known answers: true and false sentences planted on the demo's scenes.
-
-The owner's labels say how often the narrator made things up, but with none of
-its 129 sentences made up, they cannot say whether the checker would catch one.
-That needs sentences whose truth is known before anything checks them. Here
-each of the demo history's scenes gets one sentence its messages show, written
-the way the narrator writes, and several they do not — each wrong in one named
-way:
-
-  added         a detail no message gives
-  wrong person  what one of you said or did, given to the other
-  wrong time    a day, an hour or a length of time the messages contradict
-  opposite      the reverse of what happened
-  wrong detail  the right event with one fact swapped: a city, a job, a place
-
-Each is checked exactly as `ground` checks a narrated sentence: its cited
-messages are the whole scene, numbered and under the date heading the prompt
-would show, and it gets a similarity (tier 1) and the judge's answer (tier 2).
-Nothing here is anyone's data, so the sentences can be printed and published.
-"""
+# True and false sentences planted on the demo's scenes, to measure what the checker catches.
 
 import math
 import sqlite3
@@ -29,8 +10,7 @@ from conscience.ground.checks import LOW, similarities, verdict
 from conscience.ground.evidence import Cited, Claim, claim_key
 from conscience.narrate.prompt import heading
 
-# Similarity alone, for comparison only: where the old LOW 0.30 / HIGH 0.60 pair
-# split, kept so this row reads the same as before the HIGH cut was dropped.
+# The old LOW/HIGH midpoint, kept so this row stays comparable.
 SIMILARITY_CUT = 0.45
 
 KINDS = ("added", "wrong person", "wrong time", "opposite", "wrong detail")
@@ -139,8 +119,7 @@ def planted() -> list[Planted]:
 
 def check(found: list[Planted], embedder, llm=None, *, q=None, cache: sqlite3.Connection | None = None,
           progress=None) -> list[dict]:
-    """Each planted sentence's similarity and judge's answer. Answers are cached
-    in `cache` (an in-memory database if none), so a re-run asks nothing new."""
+    # Each planted sentence's similarity and judge's answer, cached in `cache`.
     from conscience.ground.judge import judge_all
     claims = [p.claim for p in found]
     sims = similarities(claims, embedder)
@@ -154,9 +133,8 @@ def check(found: list[Planted], embedder, llm=None, *, q=None, cache: sqlite3.Co
 
 
 def score(rows: list[dict], *, low: float = LOW, cut: float = SIMILARITY_CUT) -> dict:
-    """For each way of deciding — similarity alone at `cut`, the judge alone, and
-    both tiers together as `ground` decides — how many false sentences it
-    caught, by kind, and how many true ones it rejected."""
+    # False sentences caught and true ones rejected, for similarity alone, the judge alone, and
+    # both.
     deciders = {
         "similarity alone": lambda r: "unsupported" if r["similarity"] < cut else "supported",
         "both tiers": lambda r: verdict(r["similarity"], r["judge"], low)[0],

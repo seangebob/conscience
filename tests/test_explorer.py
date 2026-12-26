@@ -1,12 +1,4 @@
-"""The message explorer: `conscience visual --messages`, and the page's Messages view.
-
-What the export holds (every message once, its text exactly, each kept in the
-conversation the source put it in, unmatched handles left as handles), that it
-is written only when asked and taken back out when not, and — run in Node
-against the written page — that its filters return what scripts/messages.py's
-do, that citations and the graph open the right messages, and that a 300,000
-message history is read a chunk and drawn a page at a time.
-"""
+# The message explorer: `conscience visual --messages`, and the page's Messages view, run in Node.
 
 import json
 import os
@@ -54,8 +46,7 @@ def ts(day: str, hour: int = 12) -> int:
 
 @pytest.fixture
 def mixed(tmp_path):
-    """Direct and group chats, unlinked messages, a handle no one resolves to,
-    text that is not plain ASCII, and a message with no text."""
+    # Direct, group and unlinked messages, an unknown handle, non-ASCII text, and no text.
     conn = memory_db(tmp_path / "memory.db")
     for raw in (ADA, BOB):
         add_handle(conn, raw)
@@ -167,7 +158,7 @@ def read_script(path: Path, head: str):
 
 
 def read_chunk(path: Path) -> tuple[int, str, list]:
-    """(number, generation, rows) from a messages-NNNN.js."""
+    # (number, generation, rows) from a messages-NNNN.js.
     raw = path.read_text()
     m = re.fullmatch(r'window\.CONSCIENCE_CHUNK\((\d+), "(\w+)", (.*)\);\n', raw, flags=re.DOTALL)
     assert raw.isascii() and m, raw[:80]
@@ -289,7 +280,7 @@ SHOWN = """
 
 
 def ask(**f) -> str:
-    """JS setting the filter inputs, as typing would, and waiting for the page."""
+    # JS setting the filter inputs, as typing would, and waiting for the page.
     lines = [f'page.ids["ex-{k}"].value = {json.dumps(v)};' for k, v in
              {"text": f.get("grep", ""), "from": f.get("start", ""), "to": f.get("end", ""),
               "who": f.get("who", "both"), "kind": f.get("chat", "all")}.items()]
@@ -445,8 +436,7 @@ def test_without_the_messages_the_view_says_how_to_add_them(mixed, tmp_path):
 # -- 300,000 messages ------------------------------------------------------------
 
 def large(folder: Path, n: int = 300_000) -> dict:
-    """The explorer's files for n made-up messages in 600 conversations, written
-    the way visual.write writes them, without building a memory.db that size."""
+    # The explorer's files for n made-up messages, without building a memory.db that size.
     rng = random.Random(7)
     words = "dinner lunch coffee train lake trip home work late soon call later".split()
     people = [[i, f"Person {i}", "person", 0, [f"tel:+1613555{i:04d}"]] for i in range(1, 401)]
@@ -503,13 +493,12 @@ def test_300000_messages_are_read_a_chunk_and_drawn_a_page_at_a_time(tmp_path):
     assert seen["first"]["read"] == 60 and seen["first"]["drawn"] == 100       # every chunk, still one page
     assert f"{expected:,} matches" in seen["first"]["status"]
     assert seen["listed"] == 101                                               # 100 and "show more"
-    # Generous bounds for a slow machine; on the one it was written on these
-    # take about a tenth of that (docs/scaling.md).
+    # Generous bounds for a slow machine (docs/scaling.md).
     assert seen["opened"]["ms"] < 2000 and seen["first"]["ms"] < 15000 and seen["again"]["ms"] < 5000
 
 
 def test_the_export_of_300000_messages_takes_seconds(tmp_path):
-    """explore.build on a memory.db that size: one pass, no query per message."""
+    # explore.build on a memory.db that size: one pass, no query per message.
     conn = memory_db(tmp_path / "memory.db")
     for i in range(400):
         add_handle(conn, f"+1613555{i:04d}")
@@ -531,9 +520,7 @@ def test_the_export_of_300000_messages_takes_seconds(tmp_path):
 # -- a page left open while the page is written again ------------------------------
 
 def written_again(conn, folder: Path, between, **again) -> None:
-    """The page as a browser holds it when it was opened from one export and
-    the page was then written again under it: the first export's data.js and
-    messages.js, already read, over the second's files."""
+    # A page opened from one export, after a second export was written under it.
     visual.write(conn, folder, messages=True)
     opened = {name: (folder / name).read_bytes() for name in ("data.js", "messages.js")}
     between(conn)
@@ -543,8 +530,7 @@ def written_again(conn, folder: Path, between, **again) -> None:
 
 
 def newer_conversation(conn):
-    """A new chat, newer than every other: it sorts first, so every message
-    after it moves along, and an old index's places name other messages."""
+    # A newer chat sorts first, so an old index's places name other messages.
     (raw,) = conn.execute("SELECT raw FROM handles WHERE is_self = 0 ORDER BY id LIMIT 1").fetchone()
     chat = add_chat(conn, [raw], kind="direct", source_id="newer")
     for i in range(6):
@@ -601,8 +587,7 @@ def test_a_page_whose_messages_were_taken_out_says_reload(mixed, tmp_path):
 
 @needs_node
 def test_a_page_reloaded_while_it_is_written_says_reload(mixed, tmp_path):
-    """data.js from one export, messages.js from the next: the index is not
-    the graph's, so its citations cannot be trusted to name its messages."""
+    # data.js from one export, messages.js from the next: the citations can't be trusted.
     folder = tmp_path / "visual"
     visual.write(mixed, folder, messages=True)
     old = (folder / "data.js").read_bytes()
@@ -617,7 +602,7 @@ def test_a_page_reloaded_while_it_is_written_says_reload(mixed, tmp_path):
 
 @needs_node
 def test_the_same_export_reads_as_before(mixed, tmp_path, monkeypatch):
-    """Nothing written again: every chunk is its own and is read."""
+    # Nothing written again: every chunk is its own and is read.
     monkeypatch.setattr(explore, "CHUNK", 3)
     folder = tmp_path / "visual"
     visual.write(mixed, folder, messages=True)

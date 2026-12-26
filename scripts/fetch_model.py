@@ -1,16 +1,5 @@
-"""Download the pinned embedding model for M5. Run once:
-
-    uv run python scripts/fetch_model.py
-
-This is the one step of the retrieval milestone that uses the network, and it
-is a setup step like `uv sync`, not part of the pipeline: it fetches two
-public files from Hugging Face at a fixed revision and sends nothing about you.
-`conscience` itself never downloads — it runs under the network guard, and
-refuses any model file whose hash is not the one pinned in
-conscience/retrieve/model.py.
-
-Safe to re-run: files that are already present and verified are left alone.
-"""
+# Downloads the pinned embedding model. Run once: uv run python scripts/fetch_model.py. Sends
+# nothing about you.
 
 import subprocess
 import sys
@@ -26,9 +15,8 @@ def fetch(name: str, size: int, sha: str) -> str:
         return "already present, verified"
     part = dest.with_name(dest.name + ".part")
     part.unlink(missing_ok=True)
-    # curl, not urllib: python.org's macOS Python has no certificates until its
-    # "Install Certificates" step is run, and curl uses the system's. The hash
-    # below is the check that matters either way.
+    # curl, not urllib: python.org's Python has no certificates until they are installed. The hash
+    # is the check that matters.
     subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location",
                     "--retry", "3", "--output", str(part), url(name)], check=True)
     got = part.stat().st_size

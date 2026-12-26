@@ -1,9 +1,4 @@
-"""Synthetic attributedBody blobs in the real on-disk layout.
-
-The prefixes are the exact bytes that precede the text in real chat.db blobs
-(they contain only Apple class names). The suffix is the common single-attribute
-tail (__kIMMessagePartAttributeName = 0). No real message content is used.
-"""
+# Synthetic attributedBody blobs in the real on-disk layout. No real message content.
 
 IMMUTABLE_PREFIX = bytes.fromhex(
     "040b73747265616d747970656481e803840140848484124e5341747472696275746564537472696e67"
@@ -21,7 +16,7 @@ MUTABLE_REFS = (0x95, 0x98, 0x95, 0x9B)  # both verified against real blob struc
 
 
 def _int(n: int) -> bytes:
-    """typedstream integer: one byte, or 0x81 + int16 LE, or 0x82 + int32 LE."""
+    # typedstream integer: one byte, or 0x81 + int16 LE, or 0x82 + int32 LE.
     if -0x6E <= n < 0x80:
         return bytes([n & 0xFF])
     if -0x8000 <= n < 0x8000:
@@ -30,8 +25,7 @@ def _int(n: int) -> bytes:
 
 
 def _suffix(utf16_len: int, refs: tuple[int, int, int, int]) -> bytes:
-    """refs are back-references into typedstream's shared tables; they shift
-    with how many classes the prefix introduced."""
+    # refs are back-references that shift with how many classes the prefix introduced.
     dict_ref, key_ref, num_ref, int_ref = refs
     return (
         b"\x86\x84\x02iI\x01" + _int(utf16_len)

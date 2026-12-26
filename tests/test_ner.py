@@ -1,4 +1,4 @@
-"""M3.2: most of what a news-trained model finds in text messages is not a place."""
+# M3.2: most of what a news-trained model finds in text messages is not a place.
 
 import pytest
 
@@ -16,7 +16,7 @@ ADA = "+16135550123"
 
 @pytest.fixture(scope="session")
 def nlp():
-    """One model for the whole session: loading it costs more than using it."""
+    # One model for the whole session: loading it costs more than using it.
     return load_model()
 
 
@@ -28,7 +28,7 @@ def mem(tmp_path):
 
 
 def places(conn, nlp):
-    """Extraction reads who each message was with, so M2 has to have run."""
+    # Extraction reads who each message was with, so M2 has to have run.
     resolve_handles(conn, default_region="CA")
     load_contacts(conn, [], region="CA")
     build_people(conn)
@@ -37,7 +37,7 @@ def places(conn, nlp):
 
 def candidate(name, *, mentions=MIN_MENTIONS, capitalized=1, person=0, other=0,
               prepositional=1, occurrences=0):
-    """A candidate that would survive, so each test breaks exactly one thing."""
+    # A candidate that would survive, so each test breaks exactly one thing.
     c = Candidate(name)
     c.labels["GPE"] = mentions
     c.mentions = mentions
@@ -73,12 +73,12 @@ def test_a_place_mentioned_often_and_capitalized_survives():
 
 
 def test_a_single_mention_is_not_a_place():
-    """One typo, one autocorrect, one joke — none of them is a location."""
+    # One typo, one autocorrect, one joke — none of them is a location.
     assert rejection(candidate("dorrento", mentions=1)) == "too_rare"
 
 
 def test_a_word_never_written_with_a_capital_is_not_a_place():
-    """Capitalisation is the signal the model itself leans on hardest."""
+    # Capitalisation is the signal the model itself leans on hardest.
     assert rejection(candidate("yeah", mentions=9, capitalized=0)) == "never_capitalized"
 
 
@@ -92,16 +92,12 @@ def test_a_number_is_not_a_place():
 
 
 def test_a_word_never_used_as_somewhere_you_go_is_not_a_place():
-    """The rule that separates a first name the model misread from a country.
-
-    "in Toronto" and "at the airport" put a noun in a location. "angelica said"
-    and "tell jordan" never read that way, however often they are capitalized.
-    """
+    # "in Toronto" is a location; "angelica said" never reads that way.
     assert rejection(candidate("angelica", mentions=9, prepositional=0)) == "no_place_context"
 
 
 def test_someone_in_your_address_book_is_not_a_place():
-    """The model has no idea who you know; Contacts does."""
+    # The model has no idea who you know; Contacts does.
     known = frozenset({"jordan", "angelica"})
     assert rejection(candidate("jordan"), known) == "a_contact_name"
     assert rejection(candidate("toronto"), known) is None
@@ -113,12 +109,12 @@ def test_a_contact_name_is_matched_word_by_word():
 
 
 def test_an_ordinary_english_word_is_not_a_place():
-    """'us' is a pronoun written 112 times here and called a country 6 times."""
+    # 'us' is a pronoun written 112 times here and called a country 6 times.
     assert rejection(candidate("us", mentions=6, occurrences=112)) == "common_word"
 
 
 def test_a_word_mostly_used_as_something_else_is_not_a_place():
-    """Slang no stop list knows: written 82 times, called a place 13 of them."""
+    # Slang no stop list knows: written 82 times, called a place 13 of them.
     assert rejection(candidate("abc", mentions=13, occurrences=82)) == "common_word"
 
 
@@ -127,7 +123,7 @@ def test_a_word_almost_always_used_as_a_place_survives():
 
 
 def test_a_multi_word_place_is_not_judged_on_frequency():
-    """Single-token counts cannot see "new york", so the test abstains."""
+    # Single-token counts cannot see "new york", so the test abstains.
     assert rejection(candidate("new york", mentions=3, occurrences=0)) is None
 
 
@@ -139,7 +135,7 @@ def test_contact_names_come_from_the_address_book(mem, nlp):
 
 
 def test_contact_names_are_absent_before_m2_has_run(tmp_path):
-    """Extraction must not require a resolution that has not happened yet."""
+    # Extraction must not require a resolution that has not happened yet.
     assert contact_names(memory_db(tmp_path / "early.db")) == frozenset()
 
 
@@ -152,8 +148,7 @@ def test_a_string_with_more_other_labels_than_place_labels_is_ambiguous():
 
 
 def test_the_reported_reason_is_the_most_conclusive_one():
-    """A one-mention lowercase two-letter string has three problems; naming the
-    cheapest one first keeps the report stable as thresholds move."""
+    # With several problems, the most conclusive reason is reported.
     assert rejection(candidate("ok", mentions=1, capitalized=0)) == "too_short"
 
 
@@ -167,14 +162,13 @@ def test_a_city_in_ordinary_writing_is_found(nlp):
 
 
 def test_a_persons_name_is_not_a_place(nlp):
-    """The corpus is full of names. Every one that leaked in would become a
-    location someone supposedly went to."""
+    # A name that leaked in would become a place someone supposedly went to.
     rows = [(i, "Michael is coming too", T0 + i, 1) for i in range(5)]
     assert "michael" not in extract(rows, nlp=nlp)
 
 
 def test_a_company_is_not_a_place(nlp):
-    """ORG is excluded on purpose: it catches every brand and app mentioned."""
+    # ORG is excluded on purpose: it catches every brand and app mentioned.
     rows = [(i, "she works at Microsoft now", T0 + i, 1) for i in range(5)]
     assert "microsoft" not in extract(rows, nlp=nlp)
 
@@ -200,7 +194,7 @@ def test_evidence_points_back_at_the_messages(nlp, mem):
 
 
 def test_rejected_candidates_are_kept_with_their_reason(nlp, mem):
-    """A filter you cannot inspect is a filter you cannot tune."""
+    # A filter you cannot inspect is a filter you cannot tune.
     add_message(mem, sender=ADA, counterpart=ADA, text="landed in Reykjavik", ts=T0)
     report = places(mem, nlp)
     kept, why = mem.execute("SELECT kept, rejected_for FROM place_candidates"
@@ -226,6 +220,5 @@ def test_a_message_without_text_is_skipped(nlp, mem):
 
 
 def test_the_model_runs_with_networking_blocked(nlp):
-    """conftest blocks outbound connections for every test; loading a model
-    that reached for the network would fail here rather than in the field."""
+    # conftest blocks the network, so a model that needs it fails here.
     assert extract([(1, "meet me in Toronto", T0, None)], nlp=nlp)

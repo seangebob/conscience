@@ -1,8 +1,4 @@
-"""M4: the shape of a relationship over time, with no model involved.
-
-Built from M2's people and M1's timestamps. Like the graph, it is derived and
-cannot outlive what it was derived from, so the layers underneath drop it.
-"""
+# M4: the shape of a relationship over time, with no model involved.
 
 import sqlite3
 

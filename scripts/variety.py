@@ -1,20 +1,5 @@
-"""Run the pipeline on made-up histories of many shapes, not just the demo's.
-
-    uv run python scripts/variety.py                     # every profile: several minutes
-    uv run python scripts/variety.py --small             # each at a tenth of its size: about a minute
-    uv run python scripts/variety.py --profiles old-mac unlinked
-    uv run python scripts/variety.py --dir PATH          # default: a fresh temporary folder
-
-Each profile (conscience/demo/variety.py) is written as a snapshot in a folder
-of its own, then every step that needs no language model runs on it, as
-`python -m conscience STEP` with CONSCIENCE_DATA_DIR pointing there, exactly
-as on real data. For each step it records the exit code, the time and the
-step's peak memory; then the counts that came out. Everyone in these
-histories is made up, so all of it can be shown. A step's own output goes to
-a log in its profile's folder, and the last lines of a failed step are printed.
-
-Exit status: 0 if every step of every profile passed, 1 otherwise.
-"""
+# Runs the pipeline on made-up histories of many shapes. `--small` takes about a minute. Exits 1 if
+# any step failed.
 
 import argparse
 import os
@@ -41,8 +26,7 @@ COUNTS = {
 
 
 def run_step(step: str, folder: Path, logs: Path | None = None) -> dict:
-    """One step in its own process: exit code, seconds, and its peak memory.
-    Its output goes to a log in `logs` (default: the folder's logs/)."""
+    # One step in its own process: exit code, seconds and peak memory. Output goes to a log.
     env = {**os.environ, "CONSCIENCE_DATA_DIR": str(folder), "CONSCIENCE_NO_OPEN": "1"}
     log = (logs or folder / "logs") / f"{step}.txt"
     log.parent.mkdir(exist_ok=True)
@@ -101,7 +85,7 @@ def run_profile(profile: variety.Profile, parent: Path, steps: list[str], out) -
 
 
 def main(argv=None, out=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description="Run the pipeline on made-up histories of many shapes, not just the demo's.")
     parser.add_argument("--profiles", nargs="+", choices=list(variety.PROFILES), default=list(variety.PROFILES))
     parser.add_argument("--small", action="store_true", help="each profile at a tenth of its size")
     parser.add_argument("--steps", nargs="+", choices=STEPS, default=STEPS)
@@ -109,8 +93,7 @@ def main(argv=None, out=None) -> int:
     args = parser.parse_args(argv)
     out = out or sys.stdout
     parent = args.dir.expanduser() if args.dir else Path(tempfile.mkdtemp(prefix="conscience-variety-"))
-    # Each profile's folder is rebuilt (memory.db deleted, snapshot replaced),
-    # so every one is checked before anything is written.
+    # These folders get rebuilt, so check every one before writing anything.
     try:
         if history.is_real_data_folder(parent):
             raise history.NotADemoFolder(f"{parent} is your real data folder; variety.py needs its own")

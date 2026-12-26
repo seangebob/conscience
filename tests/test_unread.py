@@ -1,4 +1,4 @@
-"""scripts/unread.sh: unread messages from the snapshot, without marking anything read."""
+# scripts/unread.sh: unread messages from the snapshot, without marking anything read.
 
 import json
 import os
@@ -111,9 +111,7 @@ def test_without_the_flag_it_takes_a_snapshot_first(data, tmp_path):
 
 
 def test_every_database_it_opens_is_opened_read_only():
-    """It only reads; -readonly makes that the database's rule, not just this script's.
-    Three opens: memory.db, to see whether it is resolved yet; the snapshot (with
-    memory.db attached) for the list; the snapshot for the count."""
+    # Three opens, each with -readonly.
     import re
 
     calls = re.findall(r"^\s*(?:[\w\"$]+=\"\$\()?(sqlite3\b[^\n]*)", SCRIPT.read_text(), re.M)
@@ -121,8 +119,7 @@ def test_every_database_it_opens_is_opened_read_only():
 
 
 def test_a_folder_name_cannot_reach_the_sql(data):
-    """Whatever the folder is called, it stays a path: a name that would close
-    the SQL string and attach something else does neither."""
+    # A folder name must stay a path, never become SQL.
     import hashlib
 
     named(data)
@@ -142,7 +139,7 @@ def test_a_folder_name_cannot_reach_the_sql(data):
 
 @pytest.mark.parametrize("persons", [False, True])
 def test_a_partly_built_memory_db_falls_back_to_handles(data, persons):
-    """Tables from `ingest` and none or not all of `resolve`'s: handles stand in."""
+    # Tables from `ingest` and none or not all of `resolve`'s: handles stand in.
     plain = rows(run(data, "--no-snapshot").stdout)          # no memory.db at all
     conn = memory_db(data / "memory.db")
     if persons:
@@ -155,9 +152,7 @@ def test_a_partly_built_memory_db_falls_back_to_handles(data, persons):
 
 
 def test_tables_gone_between_the_check_and_the_list_fall_back_to_handles(data, tmp_path):
-    """`ingest` can finish between the check that memory.db is resolved and the
-    query that uses it, removing the tables the names come from: the list is
-    still shown, by handle."""
+    # `ingest` can remove the tables between the check and the list: fall back to handles.
     import shutil
 
     named(data)

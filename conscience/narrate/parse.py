@@ -1,16 +1,5 @@
-"""M6.1: read what the model wrote, and keep only sentences that cite what it saw.
-
-Parsing is where "every sentence carries a citation" becomes structural rather
-than hoped for. Each line is either a sentence ending in the numbers of the
-messages behind it, all of which the model was shown — or it is rejected,
-with the reason, and never repaired. Adding a citation the model did not
-write, or dropping the one number it got wrong and keeping the rest, would
-record a source the model never used: its failures to cite are the finding M7
-measures, not noise to clean up.
-
-The only thing forgiven is layout: a leading bullet or list number is not part
-of what the model claimed, so it is removed before the line is read.
-"""
+# M6.1: keep only sentences that cite messages the model was shown. Bad lines are rejected, never
+# repaired.
 
 import re
 from dataclasses import dataclass
@@ -20,8 +9,7 @@ REASONS = (UNCITED, UNKNOWN, MALFORMED, PREAMBLE)
 MIN_WORDS = 3        # "Yes. [3]" is not a statement about anyone
 
 _MARKER = re.compile(r"^(?:[-*•]|\d{1,2}[.)])\s+")
-# The sentence, then one bracket of numbers ending the line; a closing period
-# after the bracket is tolerated. No brackets inside the sentence itself.
+# A sentence with no brackets, then one bracket of numbers; a period after it is allowed.
 _CITED = re.compile(r"^(?P<text>[^\[\]]*?\S)\s*\[(?P<numbers>[^\[\]]*)\]\s*\.?\s*$")
 _NUMBERS = re.compile(r"^\s*\d+(?:\s*,\s*\d+)*\s*$")
 _TERMINAL = re.compile(r'''[.!?。！？]+["”’')]*$''')
@@ -30,12 +18,8 @@ _ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e)\.(?=\s+[a-z0-9])")
 
 
 def one_sentence(text: str) -> bool:
-    """Reject internal sentence endings rather than treating a paragraph as a claim.
-
-    This deliberately conservative grammar allows decimals and common titles /
-    abbreviations. Other internal terminal punctuation is ambiguous, so it is
-    rejected rather than guessed away. Nothing in the stored text is rewritten.
-    """
+    # Reject a line that holds more than one sentence. Decimals and common abbreviations are
+    # allowed.
     body = _TERMINAL.sub("", text.rstrip())
     allowed = {i for pattern in (_TITLE, _ABBREVIATION)
                for match in pattern.finditer(body)
@@ -63,7 +47,7 @@ class Rejected:
 
 
 def parse(output: str, shown: int) -> tuple[list[Sentence], list[Rejected]]:
-    """Accepted sentences and rejected lines, both in the order written."""
+    # Accepted sentences and rejected lines, both in the order written.
     accepted: list[Sentence] = []
     rejected: list[Rejected] = []
     for raw in output.splitlines():

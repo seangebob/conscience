@@ -1,4 +1,4 @@
-"""M2.1: every handle reduces to a canonical key, or is honestly marked unknown."""
+# M2.1: every handle reduces to a canonical key, or is honestly marked unknown.
 
 import sqlite3
 
@@ -52,7 +52,7 @@ def test_normalize(raw, region, key, kind):
 
 
 def test_local_number_needs_a_region():
-    """Without a region a local-form number is ambiguous, so it must not become a person."""
+    # Without a region a local-form number is ambiguous, so it must not become a person.
     assert normalize("(613) 555-0123", None).kind == UNKNOWN
     assert normalize("(613) 555-0123", "CA").kind == PHONE
 

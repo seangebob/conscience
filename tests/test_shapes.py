@@ -1,4 +1,4 @@
-"""M4.2: changepoints and shapes."""
+# M4.2: changepoints and shapes.
 
 import sqlite3
 from datetime import datetime, timezone
@@ -37,15 +37,14 @@ def test_each_pattern_reads_as_its_shape(segs, shape):
 
 
 def test_where_a_relationship_is_now_decides_first():
-    """It came back once and then went quiet again: that is a fade, and the
-    return is in the pattern for anyone who wants the history."""
+    # It came back once, then went quiet again: that is a fade.
     segs = [seg(0, 30, True), seg(30, 60, False), seg(60, 90, True), seg(90, 153, False)]
     shape, why = classify(segs, 153)
     assert shape == "faded" and "on-off-on-off" in why
 
 
 def test_a_short_silence_at_the_end_is_not_a_fade():
-    """A quiet month is a quiet month."""
+    # A quiet month is a quiet month.
     segs = [seg(0, 153 - (MIN_QUIET - 1), True), seg(153 - (MIN_QUIET - 1), 153, False)]
     assert classify(segs, 153)[0] == "steady"
 
@@ -56,7 +55,7 @@ def test_a_relationship_already_running_when_the_data_begins_is_not_new():
 
 
 def test_two_bursts_a_year_apart_are_not_yet_a_season():
-    """Three years of data allow three seasons. Two could be coincidence."""
+    # Three years of data allow three seasons. Two could be coincidence.
     segs = [seg(0, 45, False), seg(45, 52, True), seg(52, 97, False), seg(97, 104, True),
             seg(104, 153, False)]
     assert classify(segs, 153)[0] != "seasonal"
@@ -71,7 +70,7 @@ def test_every_why_is_something_a_person_can_check():
 # --- segments ------------------------------------------------------------------
 
 def test_neighbouring_segments_in_the_same_state_merge():
-    """A change within "on" is noise at this resolution; only a switch counts."""
+    # A change within "on" is noise at this resolution; only a switch counts.
     x = np.array([3, 5, 0, 4, 2, 6] + [0] * 20)
     segs = segments(x, [3, 6])
     assert [s.on for s in segs] == [True, False]
@@ -118,7 +117,7 @@ def row(conn, sql, *args):
 
 
 def test_a_relationship_that_stopped_is_dated_and_bracketed(mem):
-    """The milestone's bar: a date, and the messages either side of it."""
+    # The milestone's bar: a date, and the messages either side of it.
     ids = talk(mem, ADA, range(30))
     talk(mem, BOB, [100])                         # the corpus goes on without her
     report = shaped(mem)
@@ -140,8 +139,7 @@ def test_a_return_is_bracketed_on_both_sides(mem):
 
 
 def test_the_unfinished_current_week_is_left_out(mem):
-    """The snapshot is taken part-way through a week; counted as a full one it
-    would make every relationship drop off at the moment it was measured."""
+    # A part week counted as full would make every relationship seem to drop off.
     talk(mem, ADA, range(40))
     shaped(mem)
     weeks = mem.execute("SELECT count(*) FROM relationship_weeks").fetchone()[0]
@@ -198,7 +196,7 @@ def test_bursts_at_different_times_of_year_are_not_a_season():
 
 
 def test_activity_all_year_round_is_not_a_season_even_if_it_includes_every_summer():
-    """Present every year in the same weeks, but present in all the others too."""
+    # Present every year in the same weeks, but present in all the others too.
     from conscience.signal.changepoints import seasonal_by_year
     x = np.ones(153, dtype=int)
     assert seasonal_by_year(x) is None
@@ -207,12 +205,8 @@ def test_activity_all_year_round_is_not_a_season_even_if_it_includes_every_summe
 # --- the calibration, held to what it measured ----------------------------------
 
 def test_shapes_are_read_correctly_on_series_shaped_like_the_real_ones():
-    """The tuning was done on synthetic series with the real data's statistics,
-    because tuning on the real relationships would mean reading them. On 500
-    held-out series it scored 86% balanced accuracy and never once called a
-    relationship seasonal that was not. This keeps it there, on a smaller set
-    it has never seen, with room for sampling noise.
-    """
+    # Tuned on synthetic series, since tuning on real relationships would mean reading them. This
+    # guards the accuracy it reached.
     from conscience.signal.changepoints import shape_of
     from tests.fixtures.series import SHAPES, synthetic
 
@@ -232,9 +226,7 @@ def test_shapes_are_read_correctly_on_series_shaped_like_the_real_ones():
 # --- found in the owner's real list ---------------------------------------------
 
 def test_a_short_pause_in_a_busy_relationship_is_not_a_reawakening():
-    """A parent texted nearly every week, then an 8-week pause: statistically a
-    clear change, and still just a pause. A quiet spell in the middle must last
-    as long as one at either end before it counts."""
+    # A quiet spell must last as long in the middle as at either end before it counts.
     x = np.array([3] * 60 + [0] * 8 + [3] * 85)
     segs = segments(x, [60, 68])
     assert [s.on for s in segs] == [True], "the pause is folded into the activity"
@@ -249,8 +241,7 @@ def test_a_long_pause_still_is_one():
 
 
 def test_a_quiet_stretch_with_a_message_in_it_is_not_called_silent():
-    """On the real list, 11 of 17 fades said "silent for N weeks" over a
-    stretch that had a message in it."""
+    # A stretch with any message in it must never be called silent.
     x = np.array([3] * 40 + [0] * 30 + [2] + [0] * 82)
     segs = [Segment(0, 40, 1.0, 3.0, True), Segment(40, 153, 1 / 113, 2 / 113, False)]
     shape, why = classify(segs, len(x), counts=x, label=lambda w: f"W{w}")
@@ -273,7 +264,7 @@ def test_a_relationship_with_earlier_messages_did_not_begin_when_it_took_off():
 
 
 def test_descriptions_carry_dates_not_week_numbers(mem):
-    """"Began in week 59 of 152" means nothing to the person reading it."""
+    # "Began in week 59 of 152" means nothing to the person reading it.
     talk(mem, ADA, range(30))
     talk(mem, BOB, [100])
     shaped(mem)

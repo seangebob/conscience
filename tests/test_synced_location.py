@@ -1,4 +1,4 @@
-"""Personal data must never be written into a cloud-synced folder."""
+# Personal data must never be written into a cloud-synced folder.
 
 import os
 import sqlite3
@@ -14,15 +14,13 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "snapshot.sh"
 
 @pytest.fixture
 def synced_dir(tmp_path):
-    """A folder carrying the File Provider marker, as iCloud Drive sets it."""
+    # A folder carrying the File Provider marker, as iCloud Drive sets it.
     d = tmp_path / "Documents"
     d.mkdir()
     marked = subprocess.run(["xattr", "-w", SYNC_MARKER, "com.apple.CloudDocs.iCloudDriveFileProvider/X",
                              str(d)], capture_output=True, text=True)
     if marked.returncode != 0:
-        # Some setups (a sandboxed terminal, a File Provider that guards the
-        # marker) refuse to let a test set it. Nothing is wrong with the check
-        # then, only with faking a synced folder: say so, rather than error.
+        # Some setups refuse to let a test set the marker: say so, rather than error.
         pytest.skip(f"macOS refused to set the File Provider marker: {marked.stderr.strip()}")
     return d
 
@@ -114,7 +112,7 @@ def test_snapshot_refuses_symlink_into_synced_folder(tmp_path, synced_dir, chat_
 
 
 def test_snapshot_refuses_this_repo_when_it_is_synced(tmp_path, chat_db):
-    """The real-world case: the repo lives in an iCloud-synced ~/Documents."""
+    # The real-world case: the repo lives in an iCloud-synced ~/Documents.
     repo = Path(__file__).resolve().parent.parent
     if synced_location(repo) is None:
         pytest.skip("this checkout is not in a synced folder")
@@ -146,7 +144,7 @@ def _judge_trial():
 
 @pytest.fixture
 def cloud_storage(tmp_path):
-    """A folder synced by path alone, as ~/Library/CloudStorage is: no marker to set."""
+    # A folder synced by path alone, as ~/Library/CloudStorage is: no marker to set.
     d = tmp_path / "Library" / "CloudStorage" / "Dropbox"
     d.mkdir(parents=True)
     return d

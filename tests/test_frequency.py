@@ -1,4 +1,4 @@
-"""M4.1: weekly series, zero-filled, with the weeks that have nothing in them."""
+# M4.1: weekly series, zero-filled, with the weeks that have nothing in them.
 
 import sqlite3
 from datetime import datetime, timezone
@@ -47,7 +47,7 @@ def relationship(conn, raw, kind="direct"):
 
 
 def chat(conn, raw, weeks, per_week=5, *, kind="direct", chat_id=None, from_me=0):
-    """`per_week` messages in each of the given week offsets."""
+    # `per_week` messages in each of the given week offsets.
     for w in weeks:
         for i in range(per_week):
             add_message(conn, sender=None if from_me else raw,
@@ -72,7 +72,7 @@ def test_a_quiet_acquaintance_has_no_pace_to_read():
 
 
 def test_a_burst_is_not_a_shape():
-    """50 messages in a fortnight is one event, not a relationship's pace."""
+    # 50 messages in a fortnight is one event, not a relationship's pace.
     assert exclusion(500, MIN_ACTIVE_WEEKS - 1) == "too_short_a_burst"
 
 
@@ -81,7 +81,7 @@ def test_a_long_steady_correspondence_qualifies():
 
 
 def test_everyone_gets_a_row_saying_why_they_are_out(mem):
-    """A relationship excluded for the wrong reason is invisible otherwise."""
+    # A relationship excluded for the wrong reason is invisible otherwise.
     chat(mem, ADA, range(3))
     built(mem)
     row = relationship(mem, ADA)
@@ -92,8 +92,7 @@ def test_everyone_gets_a_row_saying_why_they_are_out(mem):
 # --- the zeros are the signal ---------------------------------------------------
 
 def test_the_series_spans_the_whole_corpus_not_just_the_busy_part(mem):
-    """A relationship that stopped looks like one still going, if you only
-    count the weeks that have messages in them."""
+    # Without the empty weeks, a relationship that stopped looks like one still going.
     chat(mem, ADA, range(MIN_ACTIVE_WEEKS), per_week=5)
     add_message(mem, sender=ADA, counterpart=ADA, ts=MONDAY + 80 * WEEK)  # a lone late message
     built(mem)
@@ -105,7 +104,7 @@ def test_the_series_spans_the_whole_corpus_not_just_the_busy_part(mem):
 
 
 def test_every_eligible_series_covers_the_same_weeks(mem):
-    """Two people compared over different spans cannot be compared at all."""
+    # Two people compared over different spans cannot be compared at all.
     add_handle(mem, BOB)
     chat(mem, ADA, range(MIN_ACTIVE_WEEKS), per_week=5)
     chat(mem, BOB, range(40, 40 + MIN_ACTIVE_WEEKS), per_week=5)
@@ -124,7 +123,7 @@ def test_the_corpus_span_comes_from_every_message_not_just_eligible_ones(mem):
 # --- direct and group stay apart ------------------------------------------------
 
 def test_direct_and_group_are_separate_series(mem):
-    """Summing them would let a busy group make an acquaintance look close."""
+    # Summing them would let a busy group make an acquaintance look close.
     group = add_chat(mem, [ADA])
     chat(mem, ADA, range(MIN_ACTIVE_WEEKS), per_week=5)
     chat(mem, ADA, range(MIN_ACTIVE_WEEKS), per_week=5, kind="group", chat_id=group)
@@ -135,7 +134,7 @@ def test_direct_and_group_are_separate_series(mem):
 
 
 def test_a_group_series_has_no_direction_rather_than_a_lost_one(mem):
-    """NULL and 0 mean different things: not applicable, versus applied and lost."""
+    # NULL and 0 mean different things: not applicable, versus applied and lost.
     group = add_chat(mem, [ADA])
     chat(mem, ADA, range(MIN_ACTIVE_WEEKS), per_week=5, kind="group", chat_id=group)
     built(mem)
@@ -165,8 +164,7 @@ def test_a_two_way_conversation_keeps_its_direction(mem):
 # --- rebuilding -----------------------------------------------------------------
 
 def test_only_real_people_get_a_relationship_shape(mem):
-    """M2.5 keeps services out of relationships, and you are not a
-    correspondent of your own. Both would otherwise clear the volume gate."""
+    # Services and you yourself would both clear the volume gate, so they must be kept out.
     add_handle(mem, "262966")                                    # a short code
     chat(mem, "262966", range(MIN_ACTIVE_WEEKS), per_week=5)
     chat(mem, ADA, range(MIN_ACTIVE_WEEKS), per_week=5)
@@ -194,8 +192,7 @@ def test_an_empty_corpus_is_not_an_error(mem):
 
 
 def test_resolving_again_is_not_blocked_by_the_series(mem):
-    """`relationships` holds a foreign key into `persons`, the same way the
-    graph does. Without a teardown order, every M2 step fails outright."""
+    # `relationships` points at `persons`, so `resolve` must tear it down first.
     chat(mem, ADA, range(MIN_ACTIVE_WEEKS), per_week=5)
     built(mem)
     resolve_handles(mem, default_region="CA")

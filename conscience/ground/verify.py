@@ -1,10 +1,5 @@
-"""M7: check the checks. Counts only.
-
-A verdict is only worth reporting if it is the verdict its own inputs give:
-the similarity stored beside it, the judge's answer, and the cut of the
-run that made it. And it must be about the sentence as it now reads — a check
-of a sentence since rewritten would report on text nobody can see.
-"""
+# M7: check that each stored verdict follows from its inputs and is about the sentence as it now
+# reads. Counts only.
 
 import sqlite3
 
@@ -16,7 +11,7 @@ from conscience.resolve.verify import Finding, _q
 
 
 def _claims(conn, found):
-    """The sentences run_checks loaded once for every check, or load them."""
+    # The sentences run_checks loaded once for every check, or load them.
     return load_claims(conn) if found is None else found
 
 
@@ -47,8 +42,7 @@ def check_the_run_adds_up(conn, found=None) -> Finding:
     stored = _q(conn, "SELECT claims FROM ground_runs ORDER BY rowid DESC LIMIT 1")
     runs = _q(conn, "SELECT count(*) FROM ground_runs")
     rows = _q(conn, "SELECT count(*) FROM claim_checks")
-    # Rows can only fall below the run's count: `narrate` replacing claims takes
-    # their checks with them. More rows than the run made cannot happen honestly.
+    # Rows can fall below the run's count, as `narrate` removes checks, but never exceed it.
     ok = runs == 1 and rows <= stored
     return Finding("one run recorded, and no check it did not make", ok,
                    f"{rows:,} checks from a run of {stored:,}" if ok else
@@ -57,8 +51,7 @@ def check_the_run_adds_up(conn, found=None) -> Finding:
 
 
 def check_judge_answers_are_the_judges(conn, found=None) -> Finding:
-    """Each stored answer is the one the run's judge gave this sentence — or, if
-    the run asked no judge, there is none."""
+    # Each stored answer is the one the run's judge gave, or none if no judge was asked.
     model, version = conn.execute(
         "SELECT judge_model, judge_version FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()
     stored = {(p, k, pos): j for p, k, pos, j in conn.execute(
@@ -88,8 +81,8 @@ def review_every_sentence_checked(conn, found=None) -> Finding:
 
 
 def review_calibration_current(conn, found=None) -> Finding:
-    """The run was calibrated to exactly today's labels. Labelling after `ground` is normal,
-    so a mismatch is a nudge to re-run, not a fault."""
+    # A review, not a failure: labelling after `ground` is normal and only means it should be run
+    # again.
     ok = calibration_current(conn, _claims(conn, found))
     (calibrated,) = conn.execute(
         "SELECT calibrated FROM ground_runs ORDER BY rowid DESC LIMIT 1").fetchone()

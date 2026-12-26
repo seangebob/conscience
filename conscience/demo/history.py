@@ -1,33 +1,5 @@
-"""M9: a made-up message history that runs every step without anyone's data.
-
-Three years of texts between "you" and people who do not exist, written as a
-snapshot laid out exactly as `scripts/snapshot.sh` lays out a real one: a
-chat.db, a Contacts database and a manifest. Point CONSCIENCE_DATA_DIR at it and
-`ingest`, `resolve`, `graph`, `shape`, `retrieve`, `narrate` and `ground` run
-as they would on a real Mac — which is how the tests run the whole pipeline, and how
-anyone can try it from a fresh clone.
-
-It is built to exercise what the real data made hard, so each piece is there
-for a reason:
-
-  Maya    steady: weekly for three years, on a phone number and an email
-          address that Contacts links into one person
-  Theo    faded: a roommate, most days, until he moves to Vancouver
-  Sam     reawakened: a bandmate, a year of silence, then back
-  Priya   new: a coworker from April 2025
-  Mom     steady, a few times a week
-  Jonah   seasonal: a cousin, only around Thanksgiving, three years running
-  a landlord's number that is not in Contacts, a verification-code sender,
-  and a climbing group chat with Maya, Theo and Sam
-
-and the two encoding problems the real chat.db has: messages before 2024
-store their date in seconds rather than nanoseconds, and from 2025 about a
-third keep their text only in `attributedBody`. Tapbacks are mixed in, to be
-skipped. Every phone number is in the 555-01xx range reserved for fiction.
-
-Deterministic: the same seed writes the same messages, so the pipeline's
-counts on it can be asserted.
-"""
+# A made-up three-year message history, laid out like a real snapshot. The same seed writes the same
+# messages.
 
 import hashlib
 import json
@@ -53,7 +25,7 @@ class NotADemoFolder(RuntimeError):
 
 
 def is_real_data_folder(path: Path) -> bool:
-    """The default data folder, or the one CONSCIENCE_DATA_DIR names."""
+    # The default data folder, or the one CONSCIENCE_DATA_DIR names.
     from conscience.db import DEFAULT_DATA_DIR
 
     real = Path(os.environ.get("CONSCIENCE_DATA_DIR", DEFAULT_DATA_DIR)).expanduser()
@@ -61,9 +33,8 @@ def is_real_data_folder(path: Path) -> bool:
 
 
 def check_folder(path: Path, tool: str = "the demo") -> None:
-    """Only ever write into an empty folder or one a made-up-history tool made
-    (it holds MARKER): never over real data, and never into the real data
-    folder, whatever it holds. Call it before writing anything."""
+    # Only write into an empty folder or one marked as made-up, never over real data. Call before
+    # writing anything.
     path = Path(path).expanduser()
     if is_real_data_folder(path):
         raise NotADemoFolder(f"{path} is your real data folder; {tool} needs its own")
@@ -77,13 +48,12 @@ LANDLORD, CODES = "+16135550177", "72345"
 
 
 def day(text: str, hour: int = 19, minute: int = 0) -> int:
-    """'2024-06-12' at the given UTC time, as a unix timestamp."""
+    # '2024-06-12' at the given UTC time, as a unix timestamp.
     d = datetime.strptime(text, "%Y-%m-%d").replace(hour=hour, minute=minute, tzinfo=timezone.utc)
     return int(d.timestamp())
 
 
-# Scenes: the moments a narration should find. (date, chat, [(who, text), ...]),
-# where who is "me", "them" in a direct chat, or a name in the group.
+# Moments a narration should find: (date, chat, [(who, text), ...]).
 SCENES = [
     ("2023-01-05", "maya", [
         ("them", "ok I finally signed up for the climbing gym on Bank st"),
@@ -231,7 +201,7 @@ GROUP = {"Maya": MAYA, "Theo": THEO, "Sam": SAM}
 
 
 def apple(unix: int) -> int:
-    """chat.db's date: seconds since 2001 on older macOS, nanoseconds since."""
+    # chat.db's date: seconds since 2001 on older macOS, nanoseconds since.
     seconds = unix - APPLE_EPOCH
     return seconds if unix < NS_FROM else seconds * 1_000_000_000
 
@@ -257,7 +227,7 @@ class _Writer:
                      identifier="chat8417263", name="Climbing crew")
 
     def say(self, chat: str, who: str, text: str, ts: int, *, via: str | None = None) -> int:
-        """One message. `via` sends a direct message on another of their handles."""
+        # One message. `via` sends a direct message on another of their handles.
         group = chat == "crew"
         mine = who == "me"
         raw = GROUP[who] if group and not mine else PEOPLE.get(chat, CODES)
@@ -324,7 +294,7 @@ def _contacts(path: Path) -> None:
 
 
 def build(data_dir: Path, seed: int = SEED) -> dict:
-    """Write the demo snapshot into `data_dir/snapshots`. Returns counts."""
+    # Write the demo snapshot into `data_dir/snapshots`. Returns counts.
     data_dir = Path(data_dir)
     check_folder(data_dir)                            # never over real data
     snap = data_dir / "snapshots"

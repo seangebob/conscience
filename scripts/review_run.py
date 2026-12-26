@@ -1,25 +1,5 @@
-"""Everything the models were asked and answered, in one file to read.
-
-    uv run python scripts/review_run.py                  # judge's answers hidden until labelling is done
-    uv run python scripts/review_run.py --show-verdicts  # show them anyway
-
-For each narrated relationship: the exact prompt the narrator was sent, the
-sentences it kept (with their citation numbers) and the lines it wrote and was
-refused, then every yes/no question the judge was asked about those sentences
-— the same sentence and messages `ground --label` showed you — with your own
-label under each. A sentence the judge was not asked about (no model when
-`ground` ran) has no question here: it was never put.
-
-Holds names, messages and what a model wrote about them, so it is written to
-your private data folder (owner-only, never in a cloud-synced folder), not
-printed and not put in the repo. Only the path and counts are printed.
-
-While any sentence is unlabelled, the judge's answers and the verdicts stay
-out of the file: seeing them first would pull your remaining labels toward
-them, and the agreement M7 measures would partly be the verifier agreeing
-with itself. The questions themselves are shown — they are only the sentence
-and its cited messages, what labelling shows you anyway.
-"""
+# Writes every prompt, answer and refusal to one private file. Verdicts stay hidden until labelling
+# is done, so they can't sway your labels.
 
 import argparse
 import os
@@ -45,14 +25,13 @@ def _has(conn, name):
 
 
 def _place(c) -> tuple:
-    """Where a sentence is: its relationship and position, as gold.matching keys it."""
+    # Where a sentence is: its relationship and position, as gold.matching keys it.
     return (c.person_id, c.chat_kind, c.position)
 
 
 def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
     found = load_claims(conn)
-    # Read-only: each sentence's label, matched on the evidence it was given on
-    # (two sentences can share a key and show different messages), and the rest.
+    # Read-only. Labels are matched on the evidence they were given on.
     given = gold.matching(conn, found)
     again = gold.sort(conn, found)["review"]
     labelled = sum(_place(c) in given for c in found)
@@ -105,8 +84,7 @@ def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
             for c in asked:
                 at = checks.get((c.person_id, c.chat_kind, c.position))
                 out += [f"**Sentence {c.position + 1}**", "", "```", judges.question(c), "```"]
-                # Your own answer is always shown: it cannot sway itself. The
-                # judge's stays hidden until labelling is done.
+                # Your answer is always shown; the judge's stays hidden until labelling is done.
                 mark = {"supported": "y — the messages show it",
                         "unsupported": "n — they do not"}.get(given.get(_place(c)))
                 yours = f"your label **{mark}**" if mark else \
@@ -127,7 +105,7 @@ def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
 
 
 def main(argv=None, db: Path = MEMORY_DB, out=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description="Everything the models were asked and answered, in one file to read.")
     parser.add_argument("--show-verdicts", action="store_true",
                         help="include the judge's answers even before labelling is finished")
     parser.add_argument("--out", type=Path, default=None, help="where to write it")

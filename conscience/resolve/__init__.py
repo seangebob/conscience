@@ -1,17 +1,11 @@
-"""M2: turn handles into people.
-
-The steps build on each other — handle_keys -> contacts -> persons -> merge
-suggestions — so re-running an early step invalidates everything after it.
-That order lives here, once, instead of being implied by each module.
-"""
+# M2: turn handles into people: handle_keys -> contacts -> persons -> merge suggestions. Re-running
+# a step invalidates those after it.
 
 import sqlite3
 
 from conscience.derived import DERIVED_OBJECTS
 
-# Children first: dropping a table requires dropping whatever references it.
-# Everything built on top of these people goes first: without it, every M2 step
-# fails outright on the foreign keys those layers hold into `persons`.
+# Children first: a table can't be dropped while another references it.
 M2_OBJECTS = DERIVED_OBJECTS + [
     ("table", "resolution_inputs"),
     ("table", "merge_suggestions"),
@@ -24,8 +18,7 @@ M2_OBJECTS = DERIVED_OBJECTS + [
     ("table", "handle_keys"),
 ]
 
-# The last object each step builds. Everything before it in M2_OBJECTS was
-# derived from it and cannot outlive it.
+# The last object each step builds; everything before it was derived from it.
 BUILDS = {
     "handles": "handle_keys",
     "contacts": "contacts",
@@ -35,7 +28,7 @@ BUILDS = {
 
 
 def downstream_of(step: str) -> list[tuple[str, str]]:
-    """Every object invalidated by re-running this step, its own output last."""
+    # Every object invalidated by re-running this step, its own output last.
     names = [name for _, name in M2_OBJECTS]
     return M2_OBJECTS[:names.index(BUILDS[step]) + 1]
 
@@ -44,6 +37,6 @@ DOWNSTREAM = {step: downstream_of(step) for step in BUILDS}
 
 
 def drop_downstream(conn: sqlite3.Connection, step: str) -> None:
-    """Drop everything this step's output invalidates, in dependency order."""
+    # Drop everything this step's output invalidates, in dependency order.
     for kind, name in DOWNSTREAM[step]:
         conn.execute(f"DROP {kind.upper()} IF EXISTS {name}")

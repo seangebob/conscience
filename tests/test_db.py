@@ -120,9 +120,7 @@ def test_overrides_template_is_created_private_and_existing_corrections_survive(
 
 
 def test_the_test_suite_cannot_see_the_real_data_directory():
-    """conftest points CONSCIENCE_DATA_DIR at a throwaway directory before
-    conscience.db is imported. If that ever stops happening, a test's result can
-    silently depend on — or reach into — the owner's real messages."""
+    # If this fails, tests could reach the owner's real messages.
     import conscience.db as db
 
     assert db.DATA_DIR != db.DEFAULT_DATA_DIR

@@ -1,16 +1,5 @@
-"""The contract every message source implements.
-
-A source reads one history (iMessage on this Mac, an iPhone backup, a WhatsApp
-export...) and yields records in one canonical shape. The pipeline writes those
-records; nothing downstream of it knows which app the messages came from, so
-adding a source never touches M2-M8.
-
-Handles must be globally meaningful, because M2 merges people across sources:
-a phone number in E.164 (`+15551234567`), an email address, or otherwise
-`<scheme>:<id>` (e.g. `discord:1234567890`). Two sources that use phone numbers
-therefore merge into one person for free; username-based ones cannot, and M2
-treats that as a separate problem.
-"""
+# The contract every message source implements. Handles must be globally meaningful (E.164, email or
+# <scheme>:<id>), as M2 merges across sources.
 
 from dataclasses import dataclass, field
 from typing import Iterable, Protocol, runtime_checkable
@@ -24,7 +13,7 @@ MISS_REASONS = ("no_text", "decode_failed", "unknown_recipient", "unknown_sender
 
 @dataclass(frozen=True)
 class ChatRecord:
-    """A conversation. `source_id` is unique within the source, any format."""
+    # A conversation. `source_id` is unique within the source, any format.
 
     source_id: str
     kind: str                                  # direct | group
@@ -37,7 +26,7 @@ class ChatRecord:
 
 @dataclass(frozen=True)
 class MessageRecord:
-    """One message, already resolved to a chat, a direction, and its text."""
+    # One message, already resolved to a chat, a direction, and its text.
 
     source_id: str
     ts_unix: int
@@ -56,12 +45,7 @@ class MessageRecord:
 
 @dataclass(frozen=True)
 class HandleRecord:
-    """A handle as the source knows it, with what the source knows about it.
-
-    `region` is an ISO country code used to parse phone numbers written in
-    local form ("(555) 123-4567"); without it such a number is ambiguous.
-    """
-
+    # A handle as the source knows it. `region` is the country used to parse local phone numbers.
     raw: str
     region: str | None = None
     transport: str | None = None
@@ -79,7 +63,7 @@ class SourceData:
 
 @runtime_checkable
 class Source(Protocol):
-    """Read a history into canonical records. No database writes."""
+    # Read a history into canonical records. No database writes.
 
     name: str
 

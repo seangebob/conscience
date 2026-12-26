@@ -1,4 +1,4 @@
-"""M5.2: conversations cut into windows, and embeddings that are only computed once."""
+# M5.2: conversations cut into windows, and embeddings that are only computed once.
 
 import numpy as np
 import pytest
@@ -39,7 +39,7 @@ def windowed(conn):
 
 
 def talk(conn, raw, n, *, start=T0, every=MIN, prefix="line", **kw):
-    """`n` direct messages with `raw`, alternating sides, `every` seconds apart."""
+    # `n` direct messages with `raw`, alternating sides, `every` seconds apart.
     return [add_message(conn, sender=None if i % 2 else raw, counterpart=raw,
                         from_me=i % 2, ts=start + i * every, text=f"{prefix} {i}", **kw)
             for i in range(n)]
@@ -71,7 +71,7 @@ def test_split_never_strands_a_message_it_could_have_kept_company():
 
 
 def test_adding_a_message_changes_at_most_the_last_two_windows():
-    """What keeps re-runs cheap: earlier windows keep their text, so their cache hit."""
+    # What keeps re-runs cheap: earlier windows keep their text, so their cache hit.
     for n in range(1, 200):
         before, after = split(n), split(n + 1)
         keep = max(len(before) - 2, 0)
@@ -97,8 +97,7 @@ def test_an_hour_of_silence_ends_a_conversation_and_exactly_an_hour_does_not(mem
 
 
 def test_a_person_is_one_conversation_across_chats_and_without_one(mem):
-    """434 real direct messages have no chat at all; the same person on SMS and
-    iMessage is one conversation. Keying by chat would split or lose them."""
+    # Keying by chat would split people, or lose messages that have no chat.
     chat = add_chat(mem, [ADA], kind="direct")
     add_message(mem, sender=ADA, counterpart=ADA, ts=T0, chat_id=chat, text="on imessage")
     add_message(mem, from_me=1, counterpart=ADA, ts=T0 + MIN, chat_id=None,
@@ -199,7 +198,7 @@ def test_a_second_run_embeds_nothing(mem):
 
 
 def test_new_messages_embed_only_the_windows_they_changed(mem):
-    """The milestone's bar: re-running after adding messages only embeds the new ones."""
+    # The milestone's bar: re-running after adding messages only embeds the new ones.
     talk(mem, ADA, 20)                                              # 4 windows of 5
     talk(mem, BOB, 5)
     windowed(mem)
@@ -210,15 +209,13 @@ def test_new_messages_embed_only_the_windows_they_changed(mem):
     build_windows(mem)
     fake = FakeEmbedder()
     report = embed_windows(mem, fake)
-    # Ada's 21 messages are windows of 5, 5, 5, 3, 3: the last two changed.
-    # Bob's new conversation is one more. Nothing else is recomputed.
+    # Ada's last two windows changed and Bob's is new. Nothing else is recomputed.
     assert report["embedded"] == 3
     assert all("new 0" in t or "fresh" in t or "line 15" in t for t in fake.embedded)
 
 
 def test_the_cache_does_not_care_what_the_messages_are_numbered(mem):
-    """Re-ingesting hands out message ids afresh. A cache keyed by id would
-    re-embed everything; one keyed by text re-embeds nothing."""
+    # Re-ingesting renumbers messages; a cache keyed by text re-embeds nothing.
     talk(mem, ADA, 10)
     windowed(mem)
     embed_windows(mem, FakeEmbedder())
@@ -257,7 +254,7 @@ def tables(conn):
 
 
 def test_the_cache_is_left_out_of_every_teardown_on_purpose():
-    """The one derived store that must survive M1 and M2 — and only that one."""
+    # The one derived store that must survive M1 and M2 — and only that one.
     import re
 
     from conscience.derived import DERIVED_OBJECTS
@@ -271,7 +268,7 @@ def test_the_cache_is_left_out_of_every_teardown_on_purpose():
 
 
 def test_vectors_that_no_window_needs_are_removed(mem):
-    """Nothing about a message outlives it: delete the messages, lose the vector."""
+    # Nothing about a message outlives it: delete the messages, lose the vector.
     talk(mem, ADA, 5)
     talk(mem, BOB, 5, prefix="other")
     windowed(mem)
@@ -327,7 +324,7 @@ def test_windows_longer_than_the_model_reads_are_counted(mem):
 
 
 def test_another_models_vector_for_the_same_text_is_a_miss(mem):
-    """A vector is only reusable if the model that made it is the one pinned."""
+    # A vector is only reusable if the model that made it is the one pinned.
     class Upgraded(FakeEmbedder):
         model_id = "fake-embedder@newer"
 

@@ -1,30 +1,5 @@
-"""Entry point. Everything the pipeline does runs under the network guard.
-
-Usage:
-  uv run python -m conscience start                  # everything below, in order, then the page
-  uv run python -m conscience start --refresh        # take a new copy of your messages first
-  uv run python -m conscience doctor [--open-settings]
-  uv run python -m conscience ingest                 # M1: snapshot -> memory.db (prints counts only)
-  uv run python -m conscience resolve                # M2: handles -> people (counts only)
-  uv run python -m conscience verify                 # check every layer's invariants (counts only)
-  uv run python -m conscience graph                  # M3: build the graph (counts only)
-  uv run python -m conscience places [-n 20]         # extracted places: shows text, run it yourself
-  uv run python -m conscience shape                  # M4: how each relationship changed (counts only)
-  uv run python -m conscience shape --list           # each shape, for you to judge: shows names
-  uv run python -m conscience shape --person NAME    # one person in detail: shows message text
-  uv run python -m conscience retrieve               # M5: windows, embeddings, selections (counts only)
-  uv run python -m conscience retrieve --person NAME # the windows picked for one person: shows message text
-  uv run python -m conscience narrate                # M6: cited narration by a local model (counts only)
-  uv run python -m conscience narrate --person NAME  # what it wrote about one person, with its sources
-  uv run python -m conscience ground                 # M7: check each sentence against its sources (counts only)
-  uv run python -m conscience ground --label         # label sentences yourself: shows message text
-  uv run python -m conscience ground --labelled      # go back over your labels [--only y|n]: shows text
-  uv run python -m conscience ground --examples      # what it caught, and its misses: shows text
-  uv run python -m conscience ground --require-model # fail, rather than check by similarity alone
-  uv run python -m conscience suggestions            # merge candidates: shows handles
-  uv run python -m conscience people [-n 20]         # who you talk to: shows names
-  uv run python -m conscience spot-check [-n 10]     # prints message text: run it yourself
-"""
+# Entry point. Everything runs under the network guard. `python -m conscience --help` lists the
+# commands.
 
 import argparse
 import json
@@ -60,8 +35,7 @@ NEXT_STEP = {
 }
 
 
-# What each step needs to have run first, and a table that proves it has.
-# `graph` and `shape` are siblings: both stand on `resolve`, neither on the other.
+# What each step needs first, and a table that proves it ran. `graph` and `shape` are siblings.
 REQUIRES = {"ingest": (), "resolve": ("ingest",), "graph": ("ingest", "resolve"),
             "shape": ("ingest", "resolve"),
             # Windows need only M2; picking from them reads M3's places and M4's changes.
@@ -74,21 +48,15 @@ BUILDS = {"ingest": "messages", "resolve": "persons", "graph": "nodes", "shape":
 
 
 def tracked(step: str, run) -> int:
-    """Run one build step, recorded as unfinished until it succeeds, so that `start`
-    never takes the tables a failed one left for a finished layer."""
+    # Runs one build step, recorded as unfinished until it succeeds, so `start` never trusts what a
+    # failed one left.
     from conscience import unfinished
 
     return unfinished.track(step, run, [s for s in REQUIRES if step in REQUIRES[s]])
 
 
 def first_missing(step: str) -> str:
-    """The earliest of `step`'s prerequisites that has not run, else `step`.
-
-    The missing table names the layer that builds it — but pointing a user at
-    `graph` when nothing has been ingested sends them to a step that fails at
-    once. Reads which tables exist through a read-only connection, so giving
-    advice can never create or change anything.
-    """
+    # The earliest of `step`'s prerequisites that has not run, else `step`. Read-only.
     from conscience.db import MEMORY_DB
 
     try:
@@ -104,12 +72,7 @@ def first_missing(step: str) -> str:
 
 
 def missing_step(error: str) -> str | None:
-    """The command that builds the table an error says is missing.
-
-    Guessing from which command failed sent `places` users back to `resolve` —
-    the step that had just cleared the places — so following the advice looped.
-    The table names come from the layers' own teardown lists, not a third copy.
-    """
+    # The command that builds the table an error says is missing.
     import re
 
     from conscience.graph import ALL_OBJECTS as GRAPH
@@ -144,8 +107,7 @@ def cmd_start(args) -> int:
 
     folder = args.data_dir.expanduser().resolve() if args.data_dir else None
     if folder and folder != db.DATA_DIR.expanduser().resolve():
-        # Every module reads the data folder once, when it is imported: so another
-        # folder is run in a process of its own, started with it.
+        # The data folder is read once, at import, so another folder needs its own process.
         argv = ["start"] + [flag for flag, on in (("--refresh", args.refresh),
                                                   ("--no-narrate", args.no_narrate),
                                                   ("--no-open", args.no_open)) if on]
@@ -160,14 +122,13 @@ def cmd_ingest() -> int:
     from conscience.ingest.pipeline import format_report, ingest
     from conscience.sources.imessage import IMessageSource
 
-    # What is recorded is the hash of the bytes read, not the manifest's word
-    # for them: a snapshot edited or replaced after it was taken no longer
-    # matches its manifest, and is refused before anything is read.
+    # Record the hash of the bytes read, not the manifest's: a snapshot changed after it was taken
+    # is refused.
     manifest = SNAPSHOT_DIR / "manifest.json"
     expected = json.loads(manifest.read_text())["chat_db"]["sha256"] if manifest.exists() else None
     if not CHAT_DB.exists():
         open_snapshot(CHAT_DB)                    # says how to take one
-    before = file_sha256(CHAT_DB)                 # hashed before it is opened: see below
+    before = file_sha256(CHAT_DB)                 # hashed before it is opened: checked again after
     if expected is not None and before != expected:
         print(f"conscience: the snapshot on disk ({before[:12]}) is not the one its manifest"
               f" describes ({expected[:12]}): it was changed after it was taken. Take a"
@@ -277,7 +238,7 @@ def cmd_graph(extract: bool) -> int:
 
 
 def cmd_shape(show_list: bool, person: str | None, n: int) -> int:
-    """Builds and prints counts — unless asked to show, which prints names."""
+    # Builds and prints counts — unless asked to show, which prints names.
     from conscience.db import MEMORY_DB, open_memory
     from conscience.signal import display, frequency, shapes
     from conscience.signal import verify as verify_signal
@@ -298,8 +259,7 @@ def cmd_shape(show_list: bool, person: str | None, n: int) -> int:
 
 
 def cmd_retrieve(person: str | None = None) -> int:
-    """Windows, their embeddings, and the picks. Counts and timings only —
-    unless asked to show one person's, which prints their messages."""
+    # Windows, embeddings and picks. Prints counts only, unless asked for one person's messages.
     from conscience.db import MEMORY_DB, open_memory
     from conscience.retrieve import display, embed, select, windows
     from conscience.retrieve import verify as verify_retrieve
@@ -311,8 +271,7 @@ def cmd_retrieve(person: str | None = None) -> int:
         mem.execute("SELECT 1 FROM selections LIMIT 1")
         return 0 if display.show_person(mem, person) else 1
 
-    # Loaded, and its hashes checked, before anything is rebuilt: a missing
-    # model should cost nothing but the message saying how to fetch it.
+    # Loaded first, so a missing model costs nothing.
     embedder = embed.Embedder()
     mem = open_memory(MEMORY_DB)
     # The last windows and picks stand until the new ones are complete (run.py).
@@ -336,8 +295,8 @@ def cmd_retrieve(person: str | None = None) -> int:
 
 
 def cmd_narrate(person: str | None = None, *, warn_memory: bool = True) -> int:
-    """Ask the local model about every selected relationship. Counts only —
-    unless asked to show one person's, which prints what it wrote."""
+    # Ask the local model about every selected relationship. Counts only, unless asked for one
+    # person's.
     from conscience.db import MEMORY_DB, open_memory
     from conscience.narrate import display, generate, llm
     from conscience.narrate import verify as verify_narrate
@@ -365,12 +324,8 @@ def cmd_narrate(person: str | None = None, *, warn_memory: bool = True) -> int:
 def cmd_ground(label: bool = False, examples: bool = False, n: int = 5,
                labelled: bool = False, only: str | None = None,
                require_model: bool = False) -> int:
-    """Check every kept sentence against the messages it cites. Counts only —
-    unless labelling, which shows sentences and messages to their owner.
-
-    Without the model, tier 1 still runs and the rest is reported undecided;
-    with `require_model` (the recorded demo) a missing model is an error
-    instead, before anything is checked."""
+    # Check every kept sentence against its cited messages. With no model only tier 1 runs, unless
+    # `require_model`.
     from conscience.db import MEMORY_DB, open_memory
     from conscience.ground import checks, gold
     from conscience.ground import verify as verify_ground
@@ -409,7 +364,7 @@ def cmd_ground(label: bool = False, examples: bool = False, n: int = 5,
 
 
 def cmd_visual(open_it: bool, messages: bool = False) -> int:
-    """Write the page into the data folder. Counts only: the page itself shows text."""
+    # Write the page into the data folder. Counts only: the page itself shows text.
     from conscience import visual
     from conscience.db import DATA_DIR, MEMORY_DB, ensure_local, open_memory
 
@@ -422,7 +377,7 @@ def cmd_visual(open_it: bool, messages: bool = False) -> int:
 
 
 def cmd_places(n: int, rejected: bool) -> int:
-    """Prints text pulled out of your messages, so it is for your own terminal."""
+    # Prints text pulled out of your messages, so it is for your own terminal.
     from conscience.db import MEMORY_DB, open_memory
     from conscience.graph.ner import MIN_MENTIONS
 
@@ -451,7 +406,7 @@ def cmd_places(n: int, rejected: bool) -> int:
 
 
 def cmd_suggestions(write: bool) -> int:
-    """Shows handles, so it is for the owner's own terminal."""
+    # Shows handles, so it is for the owner's own terminal.
     import json
     import os
 
@@ -479,8 +434,8 @@ def cmd_suggestions(write: bool) -> int:
         message_ids = json.loads(evidence_message_ids)
         print("      - supporting messages: " + ", ".join(map(str, message_ids)))
     for name, keys in same_person:
-        # A handle on more than one card is anonymous, so the name is always
-        # given; the merge is needed only when the cards have several handles.
+        # A handle on two cards is anonymous, so always give the name; merge only if there are
+        # several handles.
         print(f"\n  {name}: cards in more than one Contacts account share a handle."
               "\n  The same person, or two people with one name? If the same, add")
         if len(keys) > 1:
@@ -502,7 +457,7 @@ def cmd_suggestions(write: bool) -> int:
 
 
 def cmd_people(n: int) -> int:
-    """Shows names and handles, so it is for the owner's own terminal."""
+    # Shows names and handles, so it is for the owner's own terminal.
     from conscience.db import MEMORY_DB, open_memory
 
     mem = open_memory(MEMORY_DB)

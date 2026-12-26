@@ -1,23 +1,9 @@
-"""M5: pick the handful of messages worth narrating for a relationship.
-
-Conversations are cut into short windows, each window is embedded by a local
-model, and a selection per relationship mixes the moments that matter to its
-story — how it started, its busiest stretch, the changes M4 dated — keeping
-them different enough from each other that a narrator is not handed five
-versions of the same night.
-"""
+# M5: pick the few messages worth narrating for each relationship.
 
 import sqlite3
 
-# Children first. Windows point at people (M2) and quote message ids (M1), so
-# rebuilding either must remove them. The embedding cache is deliberately not
-# here: it is keyed by what a window says, not by any id, which is what lets a
-# re-ingest — which renumbers every message — reuse every vector whose text is
-# unchanged.
-#
-# Selections are also built from M4's relationships and changepoints and M3's
-# places, so those layers drop them when they rebuild — a selection anchored
-# to a changepoint that no longer exists would describe a story nobody found.
+# Children first. The embedding cache is left out on purpose: it is keyed by text, so it survives a
+# re-ingest. M3's and M4's rebuilds drop the selections.
 SELECTION_OBJECTS = [("table", "selections")]
 RETRIEVE_OBJECTS = SELECTION_OBJECTS + [
     ("table", "window_messages"),

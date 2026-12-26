@@ -1,4 +1,4 @@
-"""The timeline should light an edge only for activity that supports it."""
+# The timeline should light an edge only for activity that supports it.
 
 import pytest
 
@@ -48,7 +48,7 @@ def test_a_new_mention_relights_only_its_authors_place_edge(timeline):
 # --- beyond the reported cases ----------------------------------------------
 
 def _timeline(tmp_path, rooms, posts, *, mentioned=()):
-    """posts: (room index, sender or ME, week); mentioned: indexes into posts."""
+    # posts: (room index, sender or ME, week); mentioned: indexes into posts.
     conn = memory_db(tmp_path / "memory.db")
     for handle in (ADA, BOB, ME):
         add_handle(conn, handle, is_self=int(handle == ME))
@@ -68,7 +68,7 @@ def _timeline(tmp_path, rooms, posts, *, mentioned=()):
 
 
 def test_each_posting_in_a_different_shared_room_does_not_light_the_pair(tmp_path):
-    """Both rooms are shared, but in week 12 they are in different ones."""
+    # Both rooms are shared, but in week 12 they are in different ones.
     edges, _ = _timeline(tmp_path, [[ADA, BOB], [ADA, BOB]], [
         (0, ADA, 0), (0, BOB, 0), (1, ADA, 0), (1, BOB, 0),
         (0, ADA, 12), (1, BOB, 12)])
@@ -85,8 +85,7 @@ def test_both_posting_in_the_same_shared_room_lights_the_pair(tmp_path):
 
 
 def test_your_room_edge_follows_the_others_posts_in_that_room_only(tmp_path):
-    """You read every room you are in, so your side never dims the line — but
-    their posts in a room you are not in do not light it."""
+    # Your side never dims the line; their posts in a room you are not in don't light it.
     edges, names = _timeline(tmp_path, [[ADA, ME], [ADA, BOB]], [
         (0, ADA, 0), (0, ME, 0), (1, ADA, 0), (1, BOB, 0),
         (0, ADA, 10), (1, ADA, 20)])
@@ -109,7 +108,7 @@ def test_your_own_mentions_light_your_place_edge(tmp_path):
 
 
 def test_every_week_counts_not_only_the_evidence_sample(tmp_path):
-    """More posts than the edge keeps as evidence: every week still lights."""
+    # More posts than the edge keeps as evidence: every week still lights.
     weeks = 3 * EVIDENCE_SAMPLE
     edges, _ = _timeline(tmp_path, [[ADA, BOB]], [
         (0, who, week) for week in range(weeks) for who in (ADA, BOB)], mentioned=range(0, 2 * weeks, 2))

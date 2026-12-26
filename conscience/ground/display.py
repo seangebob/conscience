@@ -1,13 +1,4 @@
-"""Owner-facing view of M7: what the verifier caught, and where it disagrees with you.
-
-For the owner's own terminal only — it prints what a model wrote and the
-messages behind it. This is where the milestone's "3–5 real examples of caught
-fabrications" come from: the owner reads them here and decides which to quote.
-
-Disagreements are shown as well as catches, and say whether the label was one
-the fit was scored on: a verifier is described by its misses as much as by
-what it found.
-"""
+# What the verifier caught and missed. Prints message text: for the owner's own terminal only.
 
 import sqlite3
 import sys
@@ -45,8 +36,7 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
         return 0
     at = lambda c: checks[(c.person_id, c.chat_kind, c.position)]  # noqa: E731
 
-    # Yours first: whatever the verifier can do, these are sentences a person read
-    # against their sources and found unsupported — the examples worth quoting.
+    # The owner's own first: a person found these unsupported.
     have = gold.matching(conn, found)
     mine = lambda c: have.get((c.person_id, c.chat_kind, c.position))  # noqa: E731
     yours = [c for c in found if mine(c) == "unsupported"]
@@ -56,8 +46,7 @@ def show_examples(conn: sqlite3.Connection, n: int = 5, out=None) -> int:
         _show(conn, c, "you said not shown", out)
 
     passes = verifier_passes(conn)
-    # A pass or fail is about the labels it was scored on: unless they are
-    # exactly the ones there now, it says nothing until `ground` runs again.
+    # A pass holds only for the labels it was scored on.
     stale = passes is not None and not calibration_current(conn, every)
     if stale:
         passes = None

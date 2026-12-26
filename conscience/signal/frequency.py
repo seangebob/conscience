@@ -1,25 +1,5 @@
-"""M4.1: weekly message counts per relationship, zero-filled across the corpus.
-
-The zeros are the point. A relationship that ran hot for a year and stopped
-looks identical to one that is still going, if you only count the weeks that
-have messages in them — so every series spans the whole corpus, and a week
-with nothing in it says so explicitly.
-
-Two rules carried in from earlier milestones, both of which would be easy to
-lose here:
-
-  Direct and group traffic are separate series, never summed. A group message
-  is not a message to any one person; adding the two would let a busy group
-  chat make an acquaintance look like a close friend (M3).
-
-  Where M2 recorded that your side of a relationship was lost, the series is
-  built but its direction is marked unusable. The volume is real; which way it
-  flowed is not (M2.3).
-
-Eligibility is a gate, not a filter: everyone gets a row saying whether they
-qualify and why not. A relationship excluded for the wrong reason is invisible
-otherwise.
-"""
+# M4.1: weekly message counts per relationship, with empty weeks as zeros. Direct and group are
+# never summed.
 
 import sqlite3
 from collections import Counter
@@ -40,7 +20,7 @@ SCHEMA = [
         person_id       INTEGER NOT NULL REFERENCES persons(id),
         chat_kind       TEXT NOT NULL CHECK (chat_kind IN {sql_values(CHAT_KINDS)}),
         messages        INTEGER NOT NULL,
-        from_me         INTEGER NOT NULL,   -- always 0 for group: see the module docstring
+        from_me         INTEGER NOT NULL,   -- always 0 for group: sent to no one person
         active_weeks    INTEGER NOT NULL,
         first_ts        INTEGER,
         last_ts         INTEGER,
@@ -55,8 +35,7 @@ SCHEMA = [
         CHECK ((chat_kind = 'group') = (direction_known IS NULL))
     )""",
     "CREATE INDEX relationships_eligible ON relationships (eligible, messages)",
-    # One row per week of the whole corpus, for every eligible relationship.
-    # The weeks with nothing in them are written down on purpose.
+    # One row per week, empty weeks included, for every eligible relationship.
     """CREATE TABLE relationship_weeks (
         person_id  INTEGER NOT NULL,
         chat_kind  TEXT NOT NULL,
@@ -72,19 +51,14 @@ SCHEMA = [
 
 
 def week_origin(ts: int) -> int:
-    """Monday 00:00 UTC of the week containing `ts`.
-
-    Aligning to a calendar week rather than to the first message means week
-    boundaries mean the same thing for every person, and a printed date is a
-    date someone can look up.
-    """
+    # Monday 00:00 UTC of the week containing `ts`.
     day = datetime.fromtimestamp(ts, timezone.utc).replace(
         hour=0, minute=0, second=0, microsecond=0)
     return int((day - timedelta(days=day.weekday())).timestamp())
 
 
 def corpus_span(conn: sqlite3.Connection) -> tuple[int, int] | None:
-    """The first and last week index of the whole corpus, or None if empty."""
+    # The first and last week index of the whole corpus, or None if empty.
     row = conn.execute("SELECT min(ts_unix), max(ts_unix) FROM messages").fetchone()
     if row is None or row[0] is None:
         return None
@@ -93,7 +67,7 @@ def corpus_span(conn: sqlite3.Connection) -> tuple[int, int] | None:
 
 
 def exclusion(messages: int, active_weeks: int) -> str | None:
-    """Why this relationship has no shape — or None if it does."""
+    # Why this relationship has no shape — or None if it does.
     if messages < MIN_MESSAGES:
         return "too_few_messages"
     if active_weeks < MIN_ACTIVE_WEEKS:
@@ -102,7 +76,7 @@ def exclusion(messages: int, active_weeks: int) -> str | None:
 
 
 def build_series(conn: sqlite3.Connection, *, manage_transaction: bool = True) -> dict:
-    """Rebuild relationships and their weekly counts from M2's attribution."""
+    # Rebuild relationships and their weekly counts from M2's attribution.
     span = corpus_span(conn)
     counts: Counter = Counter()
     if manage_transaction:
@@ -126,8 +100,7 @@ def build_series(conn: sqlite3.Connection, *, manage_transaction: bool = True) -
 
 def _write(conn: sqlite3.Connection, origin: int, last_week: int) -> Counter:
     counts: Counter = Counter()
-    # Direction is only meaningful in a direct chat, and only where M2 found
-    # your side of it intact.
+    # Direction only means something in a direct chat with your side intact.
     known = {row[0]: row[1] for row in conn.execute(
         "SELECT person_id, sent_complete FROM person_reciprocity")}
 

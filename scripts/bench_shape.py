@@ -1,14 +1,4 @@
-"""Runtime of `conscience shape`, old beside new, on made-up histories.
-
-    uv run python scripts/bench_shape.py            # the recorded run: about 5 minutes
-    uv run python scripts/bench_shape.py --small    # seconds; the tests run this
-
-Made-up histories only (conscience/demo/variety.py), so everything it prints
-can be shown. Each profile is written, ingested and resolved, then its shapes
-are built twice: with the old detector and lookups, kept in
-tests/test_shape_scaling.py, and with the code as it is. A row is reported
-only if the two wrote the same shapes, changepoints and evidence.
-"""
+# Times `conscience shape`, old code beside new, on made-up histories. `--small` takes seconds.
 
 import argparse
 import contextlib
@@ -44,7 +34,7 @@ def timed(work, spent, name):
 
 
 def build(conn, detect, brackets) -> tuple[dict, list]:
-    """The seconds each part took, and every row it wrote."""
+    # The seconds each part took, and every row it wrote.
     spent: dict[str, float] = {}
     with mock.patch.object(changepoints, "detect", timed(detect, spent, "detect")), \
             mock.patch.object(shapes, "_brackets", timed(brackets, spent, "evidence")):
@@ -78,7 +68,7 @@ def case(name: str, small: bool, parent: Path) -> dict:
 
 
 def main(argv=None, out=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description="Runtime of `conscience shape`, old beside new, on made-up histories.")
     parser.add_argument("--small", action="store_true", help="each profile at a tenth of its size")
     parser.add_argument("--profiles", nargs="+", choices=list(variety.PROFILES), default=PROFILES)
     args = parser.parse_args(argv)

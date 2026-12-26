@@ -1,11 +1,4 @@
-"""A stand-in for the real embedder: deterministic, instant, and it keeps count.
-
-Retrieval's own logic — which windows exist, what is cached, what is picked —
-does not depend on the model being MiniLM, so its tests do not load it. The
-real model is held to its reference in test_embed.py. This one records every
-text it was asked to embed, which is how a test proves a re-run embedded only
-what changed.
-"""
+# A stand-in for the real embedder: deterministic, instant, and it keeps count.
 
 import hashlib
 

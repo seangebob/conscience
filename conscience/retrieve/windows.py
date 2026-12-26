@@ -1,31 +1,5 @@
-"""M5.2: conversations cut into windows of a few messages — the unit of retrieval.
-
-A lone "lol" or "ok" embeds to noise; what it meant lives in the messages
-around it. So nothing is embedded alone. The unit is a window: up to five
-consecutive messages of one conversation.
-
-What counts as one conversation:
-
-  Direct: everything between you and one person, in whichever chat it
-  happened. Keyed by M2's person, not by chat — the same person on iMessage
-  and SMS is one conversation, and 434 direct messages here have no chat at
-  all, so keying by chat would lose them.
-
-  Group: one room, everyone in it, you included. A group relationship later
-  takes the windows its person wrote in.
-
-  A silence of more than an hour ends a conversation. Measured, not assumed:
-  88% of consecutive messages here arrive within the hour, and stretching the
-  cut to 12 hours only reaches 93% — beyond an hour, a gap is the end of one
-  exchange and the start of another.
-
-Windows split a conversation into fives, with the last two balanced so none is
-left holding one or two messages when it could hold three. Adding messages
-later changes at most the last two windows of the conversation they join:
-everything before is the same text, so its cached embedding still applies.
-
-Only messages with text are windowed. A photo has nothing to embed or quote.
-"""
+# M5.2: cut conversations into windows of up to five messages with text. Direct ones are keyed by
+# person, not chat. Over an hour's silence ends one.
 
 import hashlib
 import sqlite3
@@ -68,7 +42,7 @@ SCHEMA = [
 
 
 def split(n: int) -> list[int]:
-    """Window sizes for a conversation of `n` messages, in order."""
+    # Window sizes for a conversation of `n` messages, in order.
     if n <= WINDOW:
         return [n]
     sizes = [WINDOW] * (n // WINDOW)
@@ -90,7 +64,7 @@ def text_hash(text: str) -> str:
 
 
 def _streams(conn: sqlite3.Connection, counts: Counter) -> dict[tuple, list[tuple]]:
-    """Messages with text, grouped into streams, each in time order."""
+    # Messages with text, grouped into streams, each in time order.
     streams: dict[tuple, list[tuple]] = {}
     for mid, kind, chat_id, person_id, person_ok, ts, is_from_me, text in conn.execute(
         "SELECT m.id, m.chat_kind, m.chat_id, pm.person_id,"
@@ -119,7 +93,7 @@ def _streams(conn: sqlite3.Connection, counts: Counter) -> dict[tuple, list[tupl
 
 
 def build_windows(conn: sqlite3.Connection, *, manage_transaction: bool = True) -> dict:
-    """Rebuild windows from M1's messages and M2's people. Embeds nothing."""
+    # Rebuild windows from M1's messages and M2's people. Embeds nothing.
     counts: Counter = Counter()
     sizes: Counter = Counter()
     if manage_transaction:
@@ -180,7 +154,7 @@ def _insert(conn, kind: str, key: int, number: int, rows: list[tuple]) -> None:
 
 
 def texts(conn: sqlite3.Connection) -> dict[str, str]:
-    """Each window's text by its hash — what the embedding cache is keyed on."""
+    # Each window's text by its hash — what the embedding cache is keyed on.
     parts: dict[int, tuple[str, list[str]]] = {}
     for window_id, digest, text in conn.execute(
         "SELECT w.id, w.text_hash, m.text FROM windows w"

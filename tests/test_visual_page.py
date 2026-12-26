@@ -1,9 +1,4 @@
-"""The page itself, run in Node against a stand-in DOM (tests/fixtures/page_harness.js).
-
-Three things a browser would show and the export tests cannot: an empty
-history opens to a page that says so, a narrow window still places every node
-inside it, and a resize does not redo the whole layout for every event it fires.
-"""
+# The page itself, run in Node against a stand-in DOM (tests/fixtures/page_harness.js).
 
 import json
 import math
@@ -32,7 +27,7 @@ def person(node_id, label, kind="person", messages=5):
 
 
 def star(n):
-    """You in the middle and n - 1 people, each joined to you."""
+    # You in the middle and n - 1 people, each joined to you.
     nodes = [person(1, "You", "self")] + [person(i, f"P{i}", messages=i) for i in range(2, n + 1)]
     edges = [{"source": 1, "target": i, "kind": "messaged", "weight": i, "activity": [0.5] * WEEKS}
              for i in range(2, n + 1)]
@@ -95,7 +90,7 @@ def test_at_180px_a_small_graph_lands_inside_the_frame(tmp_path, n):
 
 
 def test_a_wide_window_lays_out_as_before(tmp_path):
-    """The margins only give way when the window is too narrow for them."""
+    # The margins only give way when the window is too narrow for them.
     seen = run(tmp_path, star(6), """
         const data = page.context.window.CONSCIENCE;
         return page.context.layout(data.nodes, data.edges, 900, 600);

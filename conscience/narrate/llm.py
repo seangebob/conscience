@@ -1,26 +1,5 @@
-"""M6.2: the local model — exactly which one, reached without leaving the machine.
-
-Ollama serves it on this Mac, on 127.0.0.1: the network guard has kept
-loopback open for this since M0, and the client refuses any other host and
-ignores proxy settings, so a configured proxy cannot route a prompt off the
-machine.
-
-The model is pinned like M5's: a name, and the digest of its manifest — the
-ID `ollama list` shows. A model answering to the name with another digest is
-refused, because a later `ollama pull` would otherwise change every narration
-with nothing to say so, and M7's numbers would describe a model no longer
-there.
-
-Installing Ollama and pulling the model are the owner's setup steps, like
-`scripts/fetch_model.py`. Nothing here downloads.
-
-Answering on 127.0.0.1 is not enough: the Ollama app's server answers there
-too, and reaches ollama.com. So before anything is asked, the process
-listening on the port is looked up, and only a plain `ollama serve` of this
-user, started with OLLAMA_NO_CLOUD=1, is used (`confirm_private`). It is looked
-up again before every request, since a run lasts long enough for another
-server to take the port.
-"""
+# M6.2: the pinned local model, on this Mac only. Before every request, the server on the port must
+# be this user's `ollama serve` started with OLLAMA_NO_CLOUD=1.
 
 import json
 import os
@@ -35,8 +14,7 @@ from dataclasses import dataclass
 from conscience import failures
 
 HOST = "http://127.0.0.1:11434"
-# Re-pinned 2026-11-28 from qwen2.5:7b to the build the owner installed. No
-# narration had been written by the old pin, so no number changes meaning.
+# Changing the pin changes every narration and M7's numbers.
 MODEL = "qwen3.5:9b"
 DIGEST = "d63f830f28d515fefea546f213fca7a75e9dd5176ef51a6deabc952d1c99a911"
 MODEL_ID = f"{MODEL}@{DIGEST[:12]}"
@@ -45,14 +23,9 @@ OPTIONS = {
     "num_ctx": 8192,        # Ollama's default is smaller, and it cuts a long prompt silently
     "num_predict": 512,     # short outputs: small models drift over long ones
 }
-# Qwen3.5 reasons out loud before answering unless told not to. Left on, it
-# spent its whole 512-token budget thinking and returned an empty answer (tried
-# on made-up messages, 2026-11-28); off, it wrote four cited sentences in 2 s.
-# Thinking also is not what M7 measures: only the answer is parsed and kept.
+# Thinking is off: left on, it used the whole token budget and returned an empty answer.
 THINK = False
-# Not `brew services` or the Ollama app: with Ollama's defaults its server reaches
-# ollama.com (its cloud features) and the app checks for updates every hour, which
-# scripts/netlog.py caught. OLLAMA_NO_CLOUD=1 on a plain `ollama serve`: nothing.
+# Not `brew services` or the Ollama app: by default they contact ollama.com.
 SETUP = (f"brew install ollama, then keep `OLLAMA_NO_CLOUD=1 ollama serve` running in a terminal"
          f" and run `ollama pull {MODEL}` once")
 
@@ -62,9 +35,8 @@ class ModelUnavailable(RuntimeError):
 
 
 class NotPrivate(ModelUnavailable):
-    """A server answers, but nothing confirms it keeps to this machine: a
-    privacy failure, never a reason to carry on without it quietly."""
-
+    # A server answers but isn't confirmed private. A privacy failure: never carry on without saying
+    # so.
     def __init__(self, reason: str, fix: str):
         super().__init__(f"refusing the local model server: {reason}; nothing of yours"
                          f" was sent to it. {fix}")
@@ -73,9 +45,8 @@ class NotPrivate(ModelUnavailable):
 
 # Absolute paths: a PATH that put another `ps` first could answer for it.
 LSOF, PS = "/usr/sbin/lsof", "/bin/ps"
-# The app starts its own server as a child of itself. Its `ollama` is also the
-# one on PATH (/usr/local/bin/ollama links into the app), so the program alone
-# can't tell the app's server from one the owner started: the parent can.
+# The app's server runs the same program as the owner's, so only its parent process tells them
+# apart.
 APP = "/Ollama.app/Contents/MacOS/"
 # Ollama reads the variable as a Go bool; only the plain spellings of true count here.
 NO_CLOUD = re.compile(r"(?:^|\s)OLLAMA_NO_CLOUD=(\S*)")
@@ -86,7 +57,7 @@ QUIT_APP = ("Quit the Ollama app (menu bar › Quit Ollama; if it will not quit:
 
 @dataclass(frozen=True)
 class Listener:
-    """A process listening on the model's port, as lsof and ps report it."""
+    # A process listening on the model's port, as lsof and ps report it.
     pid: int
     uid: int
     executable: str
@@ -104,7 +75,7 @@ def _run(*argv: str) -> str:
 
 
 def listeners(port: int) -> list[Listener]:
-    """Every process listening on `port`, read from lsof (no DNS, no port names)."""
+    # Every process listening on `port`, read from lsof (no DNS, no port names).
     found, pid = {}, None
     for line in _run(LSOF, "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpu").splitlines():
         if line[:1] == "p" and line[1:].isdigit():
@@ -125,12 +96,8 @@ def listeners(port: int) -> list[Listener]:
 
 
 def private_problem(found: list[Listener], uid: int) -> tuple[str, str] | None:
-    """None when every process on the port is this user's own `ollama serve`
-    started with OLLAMA_NO_CLOUD=1; otherwise why not, and what to do.
-
-    The environment comes from `ps -E` as one line, so a value with a space in
-    it could imitate the variable. That is the owner's own process: this guards
-    against a server started the wrong way, not against one built to deceive."""
+    # None when every process on the port is this user's private `ollama serve`; otherwise why not,
+    # and the fix. Catches a wrong setup, not a deliberate fake.
     if not found:
         return ("no process of yours is listening on the model's port, so nothing confirms it"
                 " is private",
@@ -164,7 +131,7 @@ def private_problem(found: list[Listener], uid: int) -> tuple[str, str] | None:
 
 
 def confirm_private(host: str) -> None:
-    """Raise NotPrivate unless the server at `host` is confirmed private."""
+    # Raise NotPrivate unless the server at `host` is confirmed private.
     port = urllib.parse.urlsplit(host).port
     problem = private_problem(listeners(port), os.getuid()) if port else (
         f"no port in {host}, so the process serving it can't be looked up",
@@ -186,15 +153,14 @@ def _call(host: str, path: str, body: dict | None = None, timeout: float = 600) 
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request = urllib.request.Request(host + path, data=data,
                                      headers={"Content-Type": "application/json"})
-    # No proxies, decided per request: a loopback request must never be handed
-    # to one, whatever the environment says by the time it is made.
+    # Never through a proxy, whatever the environment says.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=timeout) as response:
         return json.load(response)
 
 
 class Ollama:
-    """The pinned model, checked before it is asked anything."""
+    # The pinned model, checked before it is asked anything.
 
     model_id = MODEL_ID
 
@@ -207,9 +173,8 @@ class Ollama:
             tags = _call(host, "/api/tags", timeout=5)
         except (urllib.error.URLError, OSError) as error:
             raise ModelUnavailable(str(failures.model_not_running(host, SETUP))) from None
-        # Looked up after it answers, so "nothing there" keeps its own message, and
-        # before what it has installed is judged: a server that isn't private is
-        # the first thing to say. Listing its models sent nothing of the owner's.
+        # After the server answers, so "nothing there" keeps its own message, and before its models
+        # are judged, so not private is said first.
         confirm_private(host)
         found = {m.get("name"): str(m.get("digest", "")).removeprefix("sha256:")
                  for m in tags.get("models", [])}
@@ -223,11 +188,8 @@ class Ollama:
 
     def generate(self, system: str, user: str, *, seed: int, think: bool = THINK,
                  num_predict: int | None = None) -> Reply:
-        """`think` and `num_predict` are for M7's judge trials only; narration
-        always asks with the pinned settings. Thinking spends tokens before the
-        answer, so a trial that turns it on gives it room."""
-        # Again for every request: a run takes minutes, and if the server stops in
-        # that time the app's can take its port. A few hundredths of a second.
+        # `think` and `num_predict` are for M7's judge trials only. The server is checked again for
+        # every request, as another can take the port mid-run.
         confirm_private(self.host)
         started = time.perf_counter()
         options = {**OPTIONS, "seed": seed}

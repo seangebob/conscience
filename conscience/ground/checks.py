@@ -1,26 +1,5 @@
-"""M7.1: check every kept sentence against the messages it cites. Counts only.
-
-Tier 1 is how close in meaning a sentence is to its cited messages: the cosine
-between M5's embedding of the sentence and of those messages, rendered as the
-narrator saw them. Far apart means the sentence talks about something its
-sources do not; close together is necessary for support but not enough — "you
-grew close" and "you drifted apart" sit near each other, since they are about
-the same thing. So similarity can only reject, never accept:
-
-    similarity <  LOW   unsupported
-    otherwise           tier 2: a local model asked whether the messages show it
-
-There was once a HIGH cut above which similarity called a sentence supported
-on its own. On sentences planted with a known answer, every false one was on
-topic, so that cut let through 30 of the 36 the judge had caught. Only the
-judge can see a sentence that inverts its sources; it now decides everything
-similarity does not reject.
-
-When the local model is not installed, tier 2 is not asked and everything
-above LOW stays `undecided` — counted as such, never guessed. LOW is
-provisional until the owner's labels calibrate it; the report says so on
-every line that depends on it.
-"""
+# M7.1: check every kept sentence. Similarity can only reject; the local model decides the rest.
+# Counts only.
 
 import hashlib
 import json
@@ -34,23 +13,15 @@ from conscience.ground import GROUND_OBJECTS, ClaimsChanged
 from conscience.ground import gold, judge as judges
 from conscience.ground.evidence import Claim, claims as load_claims
 
-# Provisional: where MiniLM's cosine tends to separate on-topic from off-topic
-# short texts. Replaced by a value fitted to the owner's labels once there are
-# enough of them; nothing reported with it is a measurement.
+# Provisional: replaced by a value fitted to the owner's labels once there are enough.
 LOW = 0.30
 
 BAR = 0.85                      # the milestone's: agreement with the owner, held out
 
 
 def meets_bar(agreement: float, baseline: float) -> bool:
-    """Whether a verifier passes: its held-out agreement with the owner reaches
-    the milestone's 85%, and beats calling everything supported (`baseline`),
-    which can score higher. The one statement of the rule: calibration, the
-    report and the examples all ask here.
-
-    `baseline` is the share of held-out labels that say "shown", so at 0 the
-    verifier was never tested on a sentence the owner said is shown: calling
-    everything unsupported would agree 100% and pass. At 1 it cannot beat it."""
+    # Whether a verifier passes: 85% held-out agreement, better than calling everything supported,
+    # and tested on both kinds of label.
     return agreement >= BAR and agreement > baseline > 0
 
 SCHEMA = [
@@ -99,14 +70,14 @@ SCHEMA = [
 
 
 def verdict(similarity: float, judge: str | None, low: float) -> tuple[str, int]:
-    """What a sentence is called, and which tier called it."""
+    # What a sentence is called, and which tier called it.
     if similarity < low:
         return "unsupported", 1
     return {"yes": "supported", "no": "unsupported"}.get(judge, "undecided"), 2
 
 
 def similarities(found: list[Claim], embedder) -> list[float]:
-    """Cosine between each sentence and its cited messages. Unit vectors: a dot product."""
+    # Cosine between each sentence and its cited messages. Unit vectors: a dot product.
     if not found:
         return []
     vectors = np.asarray(embedder.encode([c.text for c in found] + [c.evidence for c in found]))
@@ -115,7 +86,7 @@ def similarities(found: list[Claim], embedder) -> list[float]:
 
 
 def verifier_passes(conn: sqlite3.Connection) -> bool | None:
-    """Whether the last run's verifier met the bar: True, False, or None if not calibrated."""
+    # Whether the last run's verifier met the bar: True, False, or None if not calibrated.
     row = conn.execute("SELECT calibrated, agreement, baseline FROM ground_runs"
                        " ORDER BY rowid DESC LIMIT 1").fetchone()
     if not row or not row[0]:
@@ -124,10 +95,8 @@ def verifier_passes(conn: sqlite3.Connection) -> bool | None:
 
 
 def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict):
-    """The current sentences the owner labelled, once per showing (the words and
-    sources, with their messages shown one way: each its own answer), with what
-    the verifier read of it. `have` is gold.matching(). The split goes by the
-    words and sources alone, so every showing of a sentence falls on one side."""
+    # The labelled current sentences, once per showing, with what the verifier read. `have` is
+    # gold.matching().
     from conscience.ground.calibrate import Labelled
 
     rows = {}
@@ -140,26 +109,21 @@ def labelled(found: list[Claim], scores: list[float], answers: dict, have: dict)
 
 
 def _label_units(found: list[Claim], have: dict) -> dict[tuple[str, str], str]:
-    """Each label that counts, by what it answers for: the sentence's key and the
-    evidence shown with it. `have` is gold.matching()."""
+    # Each label that counts, by its sentence's key and the evidence shown with it.
     return {(c.key, judges.evidence_hash(c)): have[at] for c in found
             if (at := (c.person_id, c.chat_kind, c.position)) in have}
 
 
 def labels_fingerprint(found: list[Claim], have: dict) -> str:
-    """Exactly which labels these are: every sentence, what it was shown with, and
-    the owner's answer. Made of hashes and answers, no text."""
+    # A hash of exactly which labels these are. Holds no text.
     return hashlib.sha256(json.dumps(
         sorted([*unit, label] for unit, label in _label_units(found, have).items())
     ).encode("utf-8")).hexdigest()
 
 
 def calibration_current(conn: sqlite3.Connection, found: list[Claim]) -> bool:
-    """Whether the last run was calibrated to exactly the labels that count now.
-    `found` is every sentence, checked or not. The labels are compared, not the
-    scores they give: different labels can score the same. A run from before
-    fingerprints cannot show which labels it used, so it is not current. A run
-    that was not calibrated is current until there are labels enough to fit."""
+    # Whether the last run was calibrated to exactly today's labels. Compares the labels, not
+    # scores, which can tie.
     from conscience.ground import calibrate
 
     have = gold.matching(conn, found)
@@ -176,8 +140,7 @@ def calibration_current(conn: sqlite3.Connection, found: list[Claim]) -> bool:
 
 
 def generation(found: list[Claim]) -> str:
-    """Which sentences, each with what it was shown and whether it is still
-    current: what a run's verdicts, and the labels it fits to, are about."""
+    # Which sentences, what each was shown with, and whether it is current.
     return hashlib.sha256(json.dumps(
         [[c.person_id, c.chat_kind, c.position, c.key, c.shown(), c.current] for c in found],
         ensure_ascii=False).encode("utf-8")).hexdigest()
@@ -185,9 +148,7 @@ def generation(found: list[Claim]) -> str:
 
 def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
            progress=None) -> dict:
-    """Rebuild every check from the claims as they are now. `judge` is the local
-    model for tier 2, or None to leave everything above the cut undecided. With enough of
-    the owner's labels, the cut is fitted to them and `low` unused."""
+    # Rebuild every check. With no `judge`, everything above the cut is left undecided.
     from conscience.ground import calibrate
 
     found = load_claims(conn)
@@ -206,9 +167,8 @@ def ground(conn: sqlite3.Connection, embedder, judge=None, *, low: float = LOW,
     conn.isolation_level = None
     conn.execute("BEGIN IMMEDIATE")
     try:
-        # Asking the judge takes minutes: should the sentences have changed in
-        # the meantime (narrate run alongside), these verdicts are about
-        # sentences that are gone. The last run's result stands instead.
+        # If the sentences changed while the judge was asked, these verdicts are stale: keep the
+        # last run's.
         if generation(load_claims(conn)) != generation(found):
             raise ClaimsChanged("the sentences changed while they were being checked (was"
                                 " `conscience narrate` running?). The last check is kept:"
@@ -284,7 +244,7 @@ def report(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
 
 
 def _m6(conn) -> dict:
-    """What happened before any check: the lines the narrator wrote that M6 refused."""
+    # What happened before any check: the lines the narrator wrote that M6 refused.
     lines = conn.execute(
         "SELECT coalesce(sum(accepted + rejected), 0) FROM narration_attempts").fetchone()[0]
     refused = conn.execute(
@@ -370,8 +330,7 @@ def format_report(r: dict) -> str:
            if f["not_shown"] else " — none in the held-out half, so catching is untested"),
         f"  flagged {f['false_alarms']:,} of the {f['shown']:,} you said are shown, by mistake"
         + ("" if f["shown"] else " — none in the held-out half, so accepting is untested"),
-        # With one kind of label held out, "balanced" is only agreement on that
-        # kind: printed as balanced accuracy it reads as a measurement it is not.
+        # With only one kind of label held out, this is not a balanced score.
         (f"  balanced accuracy {pct(f['balanced'])}   similarity alone {pct(f['similarity_alone'])}"
          + ("" if f["judge_alone"] is None else f"   judge alone {pct(f['judge_alone'])}"))
         if f["not_shown"] and f["shown"] else
@@ -381,8 +340,7 @@ def format_report(r: dict) -> str:
            ": above it only by calling things supported" if not beats else
            ": never tested on a sentence you said is shown"),
         "",
-        # A verifier below the bar has not shown it can tell the two kinds apart,
-        # so its count is not a rate of anything: say so rather than print it as one.
+        # Below the bar, the count is not a rate: say so.
         (f"BY THE VERIFIER: {unsupported:,} of {r['claims']:,} sentences"
          f" ({pct(unsupported / r['claims'])}) are not shown by the messages they cite"
          + (f"; {r['undecided']:,} undecided" if r["undecided"] else ""))

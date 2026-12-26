@@ -1,22 +1,5 @@
-"""The graph's tables, and the rules that keep it honest.
-
-Two rules are enforced by the database rather than by convention, because both
-have already been violated once elsewhere in this project by code that looked
-correct:
-
-  1. An edge exists because of specific messages. `evidence` is a JSON array of
-     message IDs and it may not be empty. An edge no message supports is an
-     assertion about someone's life with nothing behind it.
-
-  2. An undirected edge is stored once, in a fixed order. Storing it twice
-     double-counts every relationship that uses it.
-
-Evidence is a bounded sample, not the whole list: one relationship here has
-4,000 messages behind it, and writing 4,000 IDs into a JSON array per edge
-would make `memory.db` mostly duplicated integers. `evidence_count` carries the
-real total, `evidence` carries IDs spread across the relationship's span so a
-reader can check the beginning, the middle and the end.
-"""
+# The graph's tables. Every edge needs evidence, and an undirected edge is stored once. `evidence`
+# is a sample; `evidence_count` is the total.
 
 from conscience.db import sql_values
 
@@ -40,8 +23,7 @@ SCHEMA = [
         is_self   INTEGER NOT NULL DEFAULT 0 CHECK (is_self IN (0, 1)),
         CHECK ((kind = 'person') = (person_id IS NOT NULL))
     )""",
-    # People are identified by who they are, not by what they are called: two
-    # of the contacts here share a name. Places and events are the label.
+    # People are identified by id, since names can repeat. Places and events are their label.
     "CREATE UNIQUE INDEX nodes_person ON nodes (person_id) WHERE person_id IS NOT NULL",
     "CREATE UNIQUE INDEX nodes_label ON nodes (kind, label) WHERE person_id IS NULL",
     f"""CREATE TABLE edges (
@@ -66,9 +48,7 @@ SCHEMA = [
     )""",
     "CREATE INDEX edges_source ON edges (source_id, type)",
     "CREATE INDEX edges_target ON edges (target_id, type)",
-    # What the source is known to have lost. An edge that is absent because the
-    # data never recorded it must not read as an absence of contact, so the
-    # absence is written down, with the messages that prove something is gone.
+    # What the source is known to have lost, so a missing edge doesn't read as no contact.
     f"""CREATE TABLE graph_gaps (
         node_id  INTEGER NOT NULL REFERENCES nodes(id),
         kind     TEXT NOT NULL CHECK (kind IN {sql_values(GAP_KINDS)}),

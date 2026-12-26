@@ -1,18 +1,5 @@
-"""M5.1: text in, a 384-number meaning out, on this machine's CPU.
-
-all-MiniLM-L6-v2 run through ONNX Runtime rather than PyTorch: the same
-network and the same weights, as a ~15 MB runtime instead of several hundred
-megabytes of training framework that inference never uses. What
-sentence-transformers adds on top of the network is reproduced here — the
-average of the token vectors, ignoring padding, scaled to length 1 — and the
-test suite holds the result to the real sentence-transformers output.
-
-M5.2 adds the cache. A window's vector is stored under the model that made it
-and a hash of its text — never under a message or window id — so rebuilding
-M1 or M2, which renumbers everything, costs nothing for text that did not
-change, and re-running after new messages arrive embeds only the windows they
-landed in.
-"""
+# M5.1: turn text into vectors on this Mac's CPU. Cached by model and text hash, so only new text is
+# embedded.
 
 import os
 import sqlite3
@@ -33,8 +20,7 @@ CACHE_SCHEMA = [
         vector    BLOB NOT NULL,      -- little-endian float32, unit length
         PRIMARY KEY (model, text_hash)
     )""",
-    # One row per run: how long a full pass takes, and that a re-run only
-    # embeds what changed. Counts and timings only.
+    # One row per run. Counts and timings only.
     """CREATE TABLE IF NOT EXISTS embedding_runs (
         run_at   TEXT NOT NULL,
         model    TEXT NOT NULL,
@@ -49,16 +35,8 @@ BATCH = 256   # committed as it goes: an interrupted run keeps what it finished
 
 
 def onnxruntime():
-    """ONNX Runtime, with its telemetry off — every time, before any session.
-
-    The macOS build bundles Microsoft's telemetry client, which posts usage
-    events to mobile.events.data.microsoft.com through Apple's networking
-    framework: not a Python socket, so the network guard never sees it, and
-    not a file descriptor, so `lsof` does not either. `scripts/netlog.py`
-    caught it from the operating system's side (2026-11-30). The variable is
-    read when the library starts its environment and the call covers one
-    already started; both are set, and scripts/netlog.py checks the result.
-    """
+    # ONNX Runtime with its telemetry off. Load it only through here: its macOS build reports usage
+    # to Microsoft, past the network guard.
     os.environ["ORT_DISABLE_TELEMETRY"] = "1"
     import onnxruntime as ort   # imported late: only the embedder needs it
 
@@ -67,9 +45,8 @@ def onnxruntime():
 
 
 class Embedder:
-    """The pinned model, verified and loaded. Anything with `model_id`, `dim`
-    and `encode` can stand in for it — the tests use a cheap fake."""
-
+    # The pinned model, verified and loaded. Tests use a stand-in with `model_id`, `dim` and
+    # `encode`.
     model_id = model.MODEL_ID
     dim = model.DIM
     max_tokens = model.MAX_TOKENS
@@ -87,8 +64,7 @@ class Embedder:
         self.inputs = {i.name for i in self.session.get_inputs()}
 
     def encode(self, texts: list[str], batch_size: int = 32, *, return_tokens: bool = False):
-        """One unit-length float32 row per text, in the order given — and, if
-        asked, each text's length in tokens before the model's cut."""
+        # One unit-length vector per text, in order, and each text's token count if asked.
         raw = [self.tokenizer.ids(t) for t in texts]
         ids = [self.tokenizer.frame(r, self.max_tokens) for r in raw]
         out = np.zeros((len(texts), self.dim), dtype=np.float32)
@@ -124,9 +100,8 @@ def from_blob(blob: bytes) -> np.ndarray:
 
 
 def usable(blob: bytes, dim: int) -> bool:
-    """A cached vector that can be trusted: `dim` little-endian float32s, every
-    one finite, of unit length. NaN fails every comparison, so a test of the
-    norm alone lets it through: finiteness is checked first."""
+    # A cached vector that can be trusted. Finiteness is checked first, because NaN passes a test of
+    # length alone.
     if not isinstance(blob, bytes) or len(blob) != dim * 4:
         return False
     v = from_blob(blob)
@@ -138,10 +113,8 @@ class BadVector(ValueError):
 
 
 def embed_texts(conn: sqlite3.Connection, embedder, needed: dict[str, str]) -> dict:
-    """Add to the cache a vector for every text in `needed` (hash -> text) that
-    has no usable one. Each batch commits as it is made, so a failure keeps the
-    vectors already made for the next try. A cached vector that is not usable
-    (see usable()) is made again, not reused."""
+    # Embed every text in `needed` with no usable vector. Each batch commits, so a failure keeps the
+    # ones made.
     conn.isolation_level = None
     for stmt in CACHE_SCHEMA:
         conn.execute(stmt)
@@ -173,13 +146,11 @@ def embed_texts(conn: sqlite3.Connection, embedder, needed: dict[str, str]) -> d
 
 def finish(conn: sqlite3.Connection, embedder, made: dict, *,
            manage_transaction: bool = True) -> dict:
-    """Once the windows are the ones `made` embedded for: prune what no window
-    needs, record the run, and report."""
+    # Prune vectors no window needs, record the run, and report.
     if manage_transaction:
         conn.execute("BEGIN IMMEDIATE")
     try:
-        # Nothing about a message outlives it here: a vector no window needs —
-        # its messages deleted, or made by a model no longer pinned — goes.
+        # Remove vectors no window needs: nothing about a deleted message stays.
         pruned = conn.execute(
             "DELETE FROM embedding_cache WHERE model != ?"
             " OR text_hash NOT IN (SELECT text_hash FROM windows)",
@@ -207,7 +178,7 @@ def finish(conn: sqlite3.Connection, embedder, made: dict, *,
 
 
 def embed_windows(conn: sqlite3.Connection, embedder) -> dict:
-    """Embed every window whose text the cache does not already hold usably."""
+    # Embed every window whose text the cache does not already hold usably.
     made = embed_texts(conn, embedder, windows.texts(conn))
     return finish(conn, embedder, made)
 

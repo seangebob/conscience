@@ -1,4 +1,4 @@
-"""The quick set (`uv run pytest -m quick`) names real tests, so it cannot quietly shrink."""
+# The quick set (`uv run pytest -m quick`) names real tests, so it cannot quietly shrink.
 
 import importlib
 from pathlib import Path

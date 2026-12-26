@@ -1,24 +1,5 @@
-"""Run the pipeline on your own messages and print a report that's safe to share.
-
-    uv run python scripts/field_report.py                # every step that needs no model
-    uv run python scripts/field_report.py --with-model   # narrate and ground too
-
-conscience has only been run on one person's real history. This runs the
-same steps you would, on your snapshot (take one first: ./scripts/snapshot.sh),
-and prints what someone fixing it needs, and nothing else:
-
-  your Mac       chip, memory, macOS and Python versions
-  each step      whether it passed, how long it took, its peak memory
-  the counts     messages, people, edges, shapes and windows, totals only
-
-No name, handle, place or message text is printed, and your home folder is
-written as ~ (a path would show your username). The steps' own output goes to
-a temporary folder and is deleted afterwards. If a step fails, the report
-gives only the kind of error and where in the code it happened (file, line,
-function), never the error's message or any other line of the step's output:
-an error message can quote a handle. The full log is kept for you alone, beside
-your data, and the report says where. Read the report before sending it anywhere.
-"""
+# Runs the pipeline on your messages and prints a report that is safe to share: no names, text or
+# paths. Read it before sending it.
 
 import argparse
 import os
@@ -58,8 +39,8 @@ def machine() -> str:
 
 
 def _code_path(path: str) -> str:
-    """A file in a traceback, as a place in code: relative to the repo or to
-    site-packages, else its name alone. Never a folder of yours."""
+    # A traceback's file, relative to the repo or site-packages, else its name alone. Never a folder
+    # of yours.
     resolved = Path(path)
     try:
         return str(resolved.resolve().relative_to(ROOT))
@@ -71,9 +52,7 @@ def _code_path(path: str) -> str:
 
 
 def failure_summary(log: str) -> list[str]:
-    """What a failed step's log can say in a shared report: the last
-    traceback's error kind and frames. Its message and every other line are
-    left out, because they can quote a handle or a name."""
+    # The last traceback's error kind and frames only: its message could quote a handle or a name.
     lines = log.splitlines()
     starts = [i for i, line in enumerate(lines) if line.startswith("Traceback (most recent call last):")]
     if not starts:
@@ -89,7 +68,7 @@ def failure_summary(log: str) -> list[str]:
 
 
 def keep_for_owner(log: Path, step: str) -> Path:
-    """The full log, readable only by you, beside your data."""
+    # The full log, readable only by you, beside your data.
     kept = DATA_DIR / f"field-report-{step}.log"
     kept.unlink(missing_ok=True)
     fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -99,7 +78,7 @@ def keep_for_owner(log: Path, step: str) -> Path:
 
 
 def main(argv=None, out=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description="Run the pipeline on your own messages and print a report that's safe to share.")
     parser.add_argument("--with-model", action="store_true", help="also run narrate and ground")
     args = parser.parse_args(argv)
     out = out or sys.stdout

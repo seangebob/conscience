@@ -1,24 +1,5 @@
-"""Run every step on a made-up message history: no personal data needed.
-
-    uv run python scripts/demo.py                 # build the demo, then run every step
-    uv run python scripts/demo.py --build-only    # just write the demo snapshot
-    uv run python scripts/demo.py --dir PATH      # somewhere other than the default
-    uv run python scripts/demo.py --require-model # fail, never skip, without the model
-
-The history (conscience/demo/history.py) is three years of texts with people who
-do not exist. It is written as a snapshot in its own data folder — never your
-real one — and each step runs as `python -m conscience STEP` with
-CONSCIENCE_DATA_DIR pointing there, exactly as on your own data. Everything it
-prints is about the made-up people, so it is safe to show anyone.
-
-`narrate` and `ground` need the local model (docs/setup.md, step 9); without it they
-are skipped and said to be, and every step before them still runs. With
---require-model (the recorded offline run, scripts/offline_demo.sh) the pinned
-model must be ready before anything runs: a server that answers is not enough,
-and a run that would skip them fails instead. `ground` is told so too, so a
-model gone by the time it starts fails it rather than leaving it to check by
-similarity alone. --build-only runs no step, so it needs no model.
-"""
+# Runs every step on a made-up history, in its own data folder. `--require-model` fails rather than
+# skip the summaries.
 
 import argparse
 import os
@@ -49,7 +30,7 @@ def model_ready() -> bool:
 
 
 def main(argv=None, out=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description="Run every step on a made-up message history: no personal data needed.")
     parser.add_argument("--dir", type=Path, default=DEFAULT_DIR,
                         help=f"the demo's data folder (default: {DEFAULT_DIR})")
     parser.add_argument("--build-only", action="store_true", help="write the snapshot, run nothing")

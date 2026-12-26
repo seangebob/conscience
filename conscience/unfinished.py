@@ -1,17 +1,5 @@
-"""Which build steps started and have not succeeded since.
-
-A step's table being there does not mean the step worked: `ingest` commits its
-tables and then checks how much text it could read, and `graph` and `shape`
-check what they have just written. So each step is recorded here before it runs,
-and the record is removed only when it returns 0. An error, Ctrl-C or a crash
-all leave it, and `conscience start` runs that step again rather than skip it.
-
-The steps built on it are recorded with it, because not every rebuild clears
-them: the picks made from the last graph outlive a new one.
-
-No record means nothing is known to be wrong. It is not a failure: a memory.db
-from before this table existed is not rebuilt, which would clear its summaries.
-"""
+# Steps that started and have not succeeded since, so `start` runs them again. No record is not a
+# failure: rebuilding would clear the summaries.
 
 import sqlite3
 from collections.abc import Callable, Iterable
@@ -39,7 +27,7 @@ def _clear(step: str) -> None:
 
 
 def steps() -> set[str]:
-    """The steps not to be trusted. Read-only."""
+    # The steps not to be trusted. Read-only.
     if not db.MEMORY_DB.exists():
         return set()
     with closing(sqlite3.connect(f"{db.MEMORY_DB.resolve().as_uri()}?mode=ro", uri=True)) as conn:
@@ -49,7 +37,7 @@ def steps() -> set[str]:
 
 
 def track(step: str, run: Callable[[], int], built_on_it: Iterable[str] = ()) -> int:
-    """Run a step, recorded as unfinished until it returns 0."""
+    # Run a step, recorded as unfinished until it returns 0.
     affected = [step, *built_on_it]
     _record(affected)
     try:

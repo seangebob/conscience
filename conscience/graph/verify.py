@@ -1,15 +1,4 @@
-"""M3.4: check the graph before anything is built on top of it.
-
-Same split as M2.8. An invariant is a fact the graph must satisfy — if one
-fails, every edge weight, ranking and cited sentence downstream inherits the
-error. A review is a judgement call a query cannot settle, counted and handed
-to the owner.
-
-One property is free here and worth stating: a graph that exists is current.
-Re-running any earlier step drops it, so there is no such thing as a graph
-built from people who have since been rebuilt. That is enforced by the teardown
-order rather than checked here, which is the stronger place for it.
-"""
+# M3.4: check the graph. A failed invariant is an error; a review is counted for the owner to judge.
 
 import json
 import sqlite3
@@ -28,7 +17,7 @@ def _has(conn: sqlite3.Connection, name: str) -> bool:
 # --- invariants: these must hold -------------------------------------------------
 
 def check_evidence_exists(conn) -> Finding:
-    """An edge cites messages. Those messages have to be there."""
+    # An edge cites messages. Those messages have to be there.
     dangling = _q(conn, """SELECT count(*) FROM edges e
         JOIN json_each(e.evidence) j
         WHERE NOT EXISTS (SELECT 1 FROM messages m WHERE m.id = j.value)""")
@@ -40,7 +29,7 @@ def check_evidence_exists(conn) -> Finding:
 
 
 def check_nodes_have_people(conn) -> Finding:
-    """A person node whose person was rebuilt is a node about nobody."""
+    # A person node whose person was rebuilt is a node about nobody.
     orphans = _q(conn, "SELECT count(*) FROM nodes n WHERE n.person_id IS NOT NULL"
                        " AND NOT EXISTS (SELECT 1 FROM persons p WHERE p.id = n.person_id)")
     return Finding("every person node is a real person", orphans == 0,
@@ -49,13 +38,8 @@ def check_nodes_have_people(conn) -> Finding:
 
 
 def check_weights_match_m2(conn) -> Finding:
-    """`messaged` weights are message counts M2 already arrived at.
-
-    Direction is anchored on the owner's own node. A source that never says
-    which handles are the owner's leaves nothing to anchor it to, and M2.4
-    treats that as a fact about the source rather than a fault — so this
-    abstains instead of reporting every relationship as wrong.
-    """
+    # `messaged` weights match M2's message counts. Skipped when the source never says which handles
+    # are the owner's.
     if not _q(conn, "SELECT count(*) FROM nodes WHERE is_self = 1"):
         return Finding("edge weights are M2's counts", False,
                        "no direction to check: the source never said which handles are yours",
@@ -79,7 +63,7 @@ def check_weights_match_m2(conn) -> Finding:
 
 
 def check_places_are_reachable(conn) -> Finding:
-    """A place nobody can be shown to have named is a claim with no evidence."""
+    # A place nobody can be shown to have named is a claim with no evidence.
     stranded = _q(conn, "SELECT count(*) FROM nodes n WHERE n.kind = 'place'"
                         " AND NOT EXISTS (SELECT 1 FROM edges e WHERE e.target_id = n.id)")
     return Finding("every place was named by someone", stranded == 0,
@@ -88,7 +72,7 @@ def check_places_are_reachable(conn) -> Finding:
 
 
 def check_undirected_edges_are_single(conn) -> Finding:
-    """Stored both ways, a co-presence pair counts twice everywhere."""
+    # Stored both ways, a co-presence pair counts twice everywhere.
     doubled = _q(conn, """SELECT count(*) FROM edges a JOIN edges b
         ON a.type = 'co_present' AND b.type = 'co_present'
         AND a.source_id = b.target_id AND a.target_id = b.source_id""")
@@ -119,7 +103,7 @@ def check_copresence_evidence_covers_both_people(conn) -> Finding:
 
 
 def check_gaps_are_recorded(conn) -> Finding:
-    """Everyone M2 flagged must appear as a gap, or the graph reads as one-way."""
+    # Everyone M2 flagged must appear as a gap, or the graph reads as one-way.
     missing = _q(conn, """SELECT count(*) FROM person_reciprocity pr
         JOIN nodes n ON n.person_id = pr.person_id
         WHERE pr.sent_complete = 0 AND pr.direct_received > 0
@@ -164,7 +148,7 @@ REVIEWS = [review_thin_places, review_isolated_people]
 
 
 def run_checks(conn: sqlite3.Connection) -> list[Finding]:
-    """No graph is not a failure — it is a step that has not been run yet."""
+    # No graph is not a failure — it is a step that has not been run yet.
     if not _has(conn, "nodes"):
         return [Finding("graph built", False, "not built yet",
                         "Run `uv run python -m conscience graph`", advisory=True)]
@@ -172,7 +156,7 @@ def run_checks(conn: sqlite3.Connection) -> list[Finding]:
 
 
 def report(findings: list[Finding], stream=None) -> bool:
-    """Print the findings. True when nothing that must hold is broken."""
+    # Print the findings. True when nothing that must hold is broken.
     import sys
 
     stream = stream or sys.stdout

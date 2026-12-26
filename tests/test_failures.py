@@ -1,10 +1,4 @@
-"""Every failure in the catalogue, met as a user would meet it, says its message.
-
-docs/next-steps.md, section 5: each row has a test that triggers it and
-asserts the message, and none reaches the user as a traceback. The access
-tests run on a made-up history laid out as macOS keeps the real one; the
-live Messages and Contacts are never reached (tests/test_start.py).
-"""
+# Every failure in the catalogue, triggered, says its message and never shows a traceback.
 
 import inspect
 import os
@@ -25,7 +19,7 @@ DOCS = Path(__file__).resolve().parents[1] / "docs" / "troubleshooting.md"
 
 
 def catalogue() -> list[failures.Failure]:
-    """Each function in the catalogue, called with stand-in arguments."""
+    # Each function in the catalogue, called with stand-in arguments.
     stand_ins = {str: "x", int: 1, float: 1.0}
     out = []
     for _, fn in inspect.getmembers(failures, inspect.isfunction):
@@ -69,7 +63,7 @@ def no_access(live):
 
 
 def run_without(capsys, monkeypatch, started):
-    """Run start without access, as Terminal (pid 4242), started at `started`."""
+    # Run start without access, as Terminal (pid 4242), started at `started`.
     monkeypatch.setattr(doctor, "responsible_process", lambda pid=None: ("Terminal", 4242))
     monkeypatch.setattr(doctor, "process_started", lambda pid: started)
     opened = []
@@ -105,7 +99,7 @@ def test_access_given_to_another_app_names_the_one_conscience_runs_inside(no_acc
 
 def test_the_right_app_switched_on_after_the_wrong_one_still_needs_a_restart(no_access, capsys,
                                                                             monkeypatch):
-    """The pane opened again for the wrong app: that is the time to compare with now."""
+    # The pane opened again for the wrong app: that is the time to compare with now.
     run_without(capsys, monkeypatch, time.time() - 7200)
     (no_access / start.ASKED).write_text(f"{time.time() - 3600:.0f}\n")       # an hour ago
     restarted = time.time() - 1800
@@ -127,8 +121,7 @@ def test_access_given_clears_what_was_asked(live, capsys, monkeypatch):
 
 def test_no_contacts_database_says_names_may_be_missing_and_builds_anyway(live, capsys):
     data, _ = live
-    # One switch covers both, so Messages readable and Contacts not means no Contacts
-    # database: the Contacts app never opened on this Mac.
+    # One switch covers both, so this means there is no Contacts database.
     (doctor.ADDRESSBOOK_DIR / "AddressBook-v22.abcddb").unlink()
     code, out = run(capsys)
     assert code == 0, out
@@ -205,7 +198,7 @@ def test_model_not_downloaded_says_pull_it_with_its_size(server):  # noqa: F811
 
 
 def test_port_taken_by_something_else_names_it(stand_in):  # noqa: F811
-    """No patching: lsof and ps find this test's own Python on the port."""
+    # No patching: lsof and ps find this test's own Python on the port.
     with pytest.raises(llm.NotPrivate, match="something other than Ollama is using the model's"
                                              f" port: pid {os.getpid()}"):
         llm.Ollama(stand_in)

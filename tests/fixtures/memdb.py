@@ -1,10 +1,4 @@
-"""A memory.db carrying M1's real schema, for M2 tests.
-
-M2 is built on the tables M1 writes, so testing it against a hand-written
-approximation of those tables proves less than it appears to: the approximation
-drifts, and the tests keep passing while the real query breaks. The schema here
-comes from the pipeline itself.
-"""
+# A memory.db with M1's real schema, taken from the pipeline so it can't drift.
 
 import sqlite3
 
@@ -28,7 +22,7 @@ def add_handle(conn, raw, *, region="CA", is_self=0, source=SOURCE) -> None:
 
 
 def add_chat(conn, members, *, kind="group", source=SOURCE, source_id=None) -> int:
-    """A chat and its membership. Group chats need this; direct ones rarely do."""
+    # A chat and its membership. Group chats need this; direct ones rarely do.
     source_id = source_id or f"chat{conn.execute('SELECT count(*) FROM chats').fetchone()[0] + 1}"
     cur = conn.execute("INSERT INTO chats (source, source_id, kind) VALUES (?, ?, ?)",
                        (source, source_id, kind))
@@ -55,6 +49,6 @@ def add_message(conn, *, sender=None, counterpart=None, chat_kind="direct", from
 
 
 def add_lost_sent(conn, *, ts=T0, source=SOURCE) -> int:
-    """A message you sent whose recipient the source never recorded."""
+    # A message you sent whose recipient the source never recorded.
     return add_message(conn, from_me=1, chat_kind="direct", chat_link="unlinked",
                        ts=ts, source=source, unknown_recipient=True)

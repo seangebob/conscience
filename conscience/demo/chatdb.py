@@ -1,4 +1,4 @@
-"""Build synthetic chat.db files with the real schema's relevant columns."""
+# Build synthetic chat.db files with the real schema's relevant columns.
 
 import sqlite3
 from pathlib import Path
@@ -23,7 +23,7 @@ CREATE TABLE message (ROWID INTEGER PRIMARY KEY, guid TEXT, text TEXT, attribute
 
 
 def ns(unix: int) -> int:
-    """A unix timestamp in chat.db's modern encoding (ns since 2001)."""
+    # A unix timestamp in chat.db's modern encoding (ns since 2001).
     return (unix - APPLE_EPOCH) * 1_000_000_000
 
 

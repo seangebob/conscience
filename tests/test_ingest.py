@@ -1,4 +1,4 @@
-"""M1 ingestion against synthetic chat.db files."""
+# M1 ingestion against synthetic chat.db files.
 
 import json
 import os
@@ -22,7 +22,7 @@ ALICE, BOB, CAROL, DAVE = 1, 2, 3, 4
 
 @pytest.fixture
 def build(tmp_path):
-    """Returns (ChatDB builder, run) where run() ingests and returns (report, memory conn)."""
+    # Returns (ChatDB builder, run) where run() ingests and returns (report, memory conn).
     db = ChatDB(tmp_path / "chat.db")
     for rowid, ident in [(ALICE, "+15550000001"), (BOB, "+15550000002"),
                          (CAROL, "carol@example.com"), (DAVE, "+15550000004")]:
@@ -37,8 +37,7 @@ def build(tmp_path):
 
 
 def row(mem, mid):
-    """A message by its id in the *source* (chat.db ROWID), with chat_id
-    translated back to the source's chat id so tests read naturally."""
+    # A message by its chat.db ROWID, with the source's chat id.
     mem.row_factory = sqlite3.Row
     found = mem.execute(
         "SELECT m.*, CAST((SELECT c.source_id FROM chats c WHERE c.id = m.chat_id) AS INTEGER)"
@@ -189,7 +188,7 @@ def test_sent_direct_message_with_multiple_members_uses_chat_identifier(build):
 
 
 def test_all_group_participants_including_those_who_left(build):
-    """chat_handle_join lists current members only; past posters must not vanish."""
+    # chat_handle_join lists current members only; past posters must not vanish.
     db, run = build
     db.chat(20, STYLE_GROUP, [ALICE, BOB])  # DAVE left
     db.message(chat=20, date=ns(T0), handle=DAVE, text="bye all", roomname="chat20")
@@ -313,7 +312,7 @@ def test_report_counts_and_coverage(build):
 
 
 def test_sources_may_be_given_one_at_a_time_in_a_list_or_as_a_generator(build, tmp_path):
-    """A generator is the natural shape once sources come from configuration."""
+    # A generator is the natural shape once sources come from configuration.
     db, _ = build
     db.chat(10, STYLE_DIRECT, [ALICE])
     db.message(chat=10, date=ns(T0), handle=ALICE, text="hi")
@@ -369,9 +368,7 @@ def test_spot_check_spans_years(build):
 
 
 def test_the_same_seed_gives_the_same_sample(build):
-    """A seed that does not guarantee the same rows twice guarantees nothing.
-    The shuffle is seeded; what goes into it has to be ordered too, because
-    row order without ORDER BY is SQLite's choice, not ours."""
+    # Rows must be ordered before the seeded shuffle, or the same seed gives different samples.
     db, run = build
     db.chat(10, STYLE_DIRECT, [ALICE])
     for i in range(40):
@@ -453,8 +450,7 @@ def test_a_missing_table_names_the_step_that_builds_it(error, step):
 
 
 def test_places_after_resolve_points_at_graph_not_back_at_resolve(build, tmp_path):
-    """`resolve` clears extracted places. Telling the user to run `resolve`
-    again — which is what this said — clears them again: the advice looped."""
+    # `resolve` clears extracted places, so advising `resolve` again would loop.
     db, run = build
     db.chat(10, STYLE_DIRECT, [ALICE])
     db.message(chat=10, date=ns(T0), handle=ALICE, text="hi")
@@ -486,9 +482,7 @@ def test_places_after_resolve_points_at_graph_not_back_at_resolve(build, tmp_pat
     (("ingest", "resolve"), ["shape", "--list"], "shape"),
 ])
 def test_advice_names_the_first_step_not_yet_run(build, tmp_path, done, command, expected):
-    """The missing table names the layer that builds it, but that layer may
-    itself be missing its inputs. Pointing at `graph` when nothing has been
-    ingested sends the user to a step that fails at once."""
+    # The layer that builds the missing table may itself be missing its inputs.
     db, _ = build
     db.chat(10, STYLE_DIRECT, [ALICE])
     db.message(chat=10, date=ns(T0), handle=ALICE, text="hi")

@@ -1,33 +1,5 @@
-"""M7.4: fit the verifier to the owner's labels, and measure it on labels it never saw.
-
-The low cut decides which tier speaks for a sentence. It is fitted
-to half of the owner's labels — the *fitting* half — and the verifier's
-agreement with the owner is then measured on the other half only. Fitting and
-scoring on the same labels would report how well the cut memorised
-them; the held-out half is the honest number, and it comes with its interval,
-because at fifty labels a few answers either way move it several points.
-
-Which half a label falls in is fixed by its claim's key, not chosen: a label
-cannot be moved to the side that flatters the result, and adding labels later
-never reshuffles the ones already split.
-
-The fit maximises *balanced* accuracy on the fitting half — agreement on the
-sentences the owner said are shown and on those they said are not, weighted
-equally. Plain agreement cannot be the target: on the owner's first 94
-labels only 7 were "not shown", so a verifier calling everything supported
-agreed 93% of the time while catching nothing. For the same reason the report
-gives, beside plain agreement, what that do-nothing verifier would score, how
-many of the owner's "not shown" sentences were caught, and how many of their
-"shown" ones were flagged by mistake. A sentence the verifier leaves
-undecided counts as a disagreement — leaving the hard ones out would inflate
-every number. Among equally good cuts the lowest wins, so the judge decides
-wherever similarity alone does no better: only the judge can see a claim that
-inverts its sources.
-
-Beside the combined verifier, the same held-out labels score each tier alone,
-so the report shows what each contributes — and whether the judge, which is
-also the narrator, is any better than similarity at all.
-"""
+# M7.4: fit the similarity cut to half the owner's labels and measure it on the other half. Uses
+# balanced accuracy, since few labels are "not shown".
 
 import hashlib
 import math
@@ -63,13 +35,12 @@ class Fit:
 
     @property
     def meets_bar(self) -> bool:
-        """The milestone's 85% — better than doing nothing, which can score higher, and
-        tested on both kinds of label."""
+        # Whether the fit passes the milestone's bar (checks.meets_bar).
         return checks.meets_bar(self.agreement, self.baseline)
 
 
 def held_out(key: str) -> bool:
-    """Fixed by the key, half and half: True for the labels the fit never sees."""
+    # Fixed by the key, half and half: True for the labels the fit never sees.
     return int(hashlib.sha256(f"fold\x00{key}".encode()).hexdigest()[:8], 16) % 2 == 1
 
 
@@ -80,7 +51,7 @@ def agreement(rows: list[Labelled], low: float) -> float:
 
 
 def similarity_agreement(rows: list[Labelled], cut: float) -> float:
-    """Similarity alone, for comparison: at or above `cut` supported, below it not."""
+    # Similarity alone, for comparison: at or above `cut` supported, below it not.
     if not rows:
         return 0.0
     return sum(("supported" if r.similarity >= cut else "unsupported") == r.label
@@ -88,7 +59,7 @@ def similarity_agreement(rows: list[Labelled], cut: float) -> float:
 
 
 def balanced(rows: list[Labelled], low: float, score=None) -> float:
-    """Mean of the agreement on each kind of label present: one class cannot carry it."""
+    # Mean of the agreement on each kind of label present: one class cannot carry it.
     groups = [[r for r in rows if r.label == kind] for kind in ("supported", "unsupported")]
     groups = [g for g in groups if g]
     score = score or agreement
@@ -96,7 +67,7 @@ def balanced(rows: list[Labelled], low: float, score=None) -> float:
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
-    """95% interval for a proportion, sound at small n and near 0 or 1."""
+    # 95% interval for a proportion, sound at small n and near 0 or 1.
     if n == 0:
         return (0.0, 1.0)
     p = k / n
@@ -106,7 +77,7 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
 
 
 def fit(rows: list[Labelled]) -> Fit | None:
-    """The cut fitted on one half, scored on the other. None if either half is empty."""
+    # The cut fitted on one half, scored on the other. None if either half is empty.
     tune = [r for r in rows if not held_out(r.key)]
     test = [r for r in rows if held_out(r.key)]
     if not tune or not test:

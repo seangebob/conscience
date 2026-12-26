@@ -1,9 +1,4 @@
-"""The preflight schema check and the reader must require exactly the same things.
-
-A gate that passes a database ingestion then chokes on is worse than no gate,
-so every column the reader declares is verified two ways: doctor rejects the
-database, and ingestion actually fails on it.
-"""
+# The preflight schema check and the reader must require exactly the same things.
 
 import sqlite3
 
@@ -19,8 +14,7 @@ from conscience.demo.chatdb import ChatDB, ns
 
 T0 = 1_700_000_000
 
-# ROWID is intrinsic to a SQLite table and cannot be dropped, so it is exercised
-# by the missing-table cases instead.
+# ROWID can't be dropped; the missing-table cases cover it.
 DROPPABLE = [(table, column)
              for table, columns in REQUIRED_SCHEMA.items()
              for column in columns if column != "ROWID"]
@@ -85,7 +79,7 @@ def test_doctor_reports_what_is_missing(chat_db, monkeypatch):
 
 
 def test_optional_columns_are_not_required(chat_db, tmp_path):
-    """handle.country and the account columns have fallbacks; losing them is fine."""
+    # handle.country and the account columns have fallbacks; losing them is fine.
     conn = sqlite3.connect(chat_db)
     conn.execute("ALTER TABLE handle DROP COLUMN country")
     conn.commit()
@@ -113,8 +107,7 @@ def _m1(tmp_path):
 
 @pytest.mark.parametrize("reason", MISS_REASONS)
 def test_every_miss_reason_the_contract_allows_can_be_stored(tmp_path, reason):
-    """A source reporting a reason its own contract lists must not then fail
-    ingest on a constraint that kept a separate, older copy of the list."""
+    # Any reason in the contract must be accepted by the table's constraint.
     conn = _m1(tmp_path)
     conn.execute("INSERT INTO ingest_misses (source, source_id, reason) VALUES ('s', '1', ?)",
                   (reason,))

@@ -1,14 +1,5 @@
-"""M2.2: read the macOS Contacts databases.
-
-Contacts is the only place a handle acquires a name. It is read, never written,
-and it is sparse: on this machine 46 contacts carry 44 phone numbers and 1
-email, against 263 handles. Most people will therefore stay anonymous, which is
-a fact about the data, not a failure of matching.
-
-Numbers are stored in whatever form they were typed, so they go through the
-same normalizer as message handles (M2.1) — otherwise `(613) 555-0123` in
-Contacts never meets `+16135550123` in a message.
-"""
+# M2.2: read the macOS Contacts databases, never writing. Numbers go through the same normalizer as
+# message handles.
 
 import re
 import sqlite3
@@ -62,7 +53,7 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
 
 
 def _contact_entity_ids(conn: sqlite3.Connection) -> list[int] | None:
-    """Z_ENT values for contacts; None means this legacy DB has no metadata."""
+    # Z_ENT values for contacts; None means this legacy DB has no metadata.
     if "Z_PRIMARYKEY" not in _tables(conn):
         return None
     return [r[0] for r in conn.execute(
@@ -83,7 +74,7 @@ def _messaging_identity(value: str, service, region: str | None) -> Identity:
 
 
 def read_db(path: Path, region: str | None = None) -> list[Contact]:
-    """Read one .abcddb into Contact records. Unreadable or empty returns []."""
+    # Read one .abcddb into Contact records. Unreadable or empty returns [].
     conn = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     try:
         tables = _tables(conn)
@@ -158,7 +149,7 @@ def read_db(path: Path, region: str | None = None) -> list[Contact]:
 
 def load_contacts(conn: sqlite3.Connection, paths, region: str | None = None, *,
                   manage_transaction: bool = True) -> dict:
-    """Rebuild the contacts tables from the snapshot's Contacts databases."""
+    # Rebuild the contacts tables from the snapshot's Contacts databases.
     merged: dict[str, Contact] = {}
     counts: Counter = Counter()
     for path in paths:

@@ -1,14 +1,7 @@
-// Runs the page's app.js in Node against a small stand-in for the DOM, so the
-// tests can hold what it does without a browser. Nothing here is fetched.
-//
+// Runs the page's scripts in Node against a small stand-in for the DOM.
 //   node page_harness.js <app.js> <data.json> <check.js>
 //   node page_harness.js --page <folder> <check.js>
-//
-// The second form runs a page `conscience visual` wrote, its scripts in the
-// order index.html names them; a <script> the page adds later (a chunk of
-// messages) is read from the same folder, as a browser opening it from disk
-// would. check.js is the body of an async function given `page` (below); what
-// it returns is printed as JSON. Only the parts of the DOM the page uses are here.
+// check.js is the body of an async function given `page`; its result is printed as JSON.
 "use strict";
 
 const fs = require("fs");
@@ -75,8 +68,7 @@ ids.graph.width = 900; ids.graph.height = 600;
 const body = new Node_("body");
 body.append(...Object.values(ids));
 
-// A <script> added to the head: read from the page's folder once the test
-// lets time pass (page.settle), then its load or error event, as in a browser.
+// A <script> added to the head: read from the page's folder at the next page.settle.
 const head = new Node_("head");
 const added = [];
 head.append = (...kids) => { for (const kid of kids) { kid.parent = head; added.push(kid); } };
@@ -127,8 +119,7 @@ const page = {
     context.layout = (...args) => { counter.calls += 1; return real(...args); };
     return counter;
   },
-  // Let the page's waiting finish: chunks it asked for are read, timers run
-  // (a typing pause, say), and promises resolve, until nothing is left.
+  // Let chunks, timers and promises resolve until nothing is left.
   scriptsRead: [],
   async settle() {
     for (let idle = 0; idle < 3;) {

@@ -1,4 +1,4 @@
-"""M3.4: each check must fire on the problem it names, and stay quiet otherwise."""
+# M3.4: each check must fire on the problem it names, and stay quiet otherwise.
 
 import json
 
@@ -54,8 +54,7 @@ def test_no_graph_is_a_step_not_run_rather_than_a_failure(mem):
 
 
 def test_a_citation_pointing_at_no_message_fails(mem):
-    """A citation that resolves to nothing is worse than none: it reads as
-    verified."""
+    # A citation that resolves to nothing is worse than none: it reads as verified.
     add_message(mem, sender=ADA, counterpart=ADA, ts=T0)
     built(mem)
     assert findings(mem)["every cited message exists"].ok
@@ -105,7 +104,7 @@ def test_a_node_whose_person_is_gone_fails(mem):
 
 
 def test_an_edge_weight_that_disagrees_with_m2_fails(mem):
-    """The graph may not invent traffic M2 did not count."""
+    # The graph may not invent traffic M2 did not count.
     for i in range(3):
         add_message(mem, sender=ADA, counterpart=ADA, ts=T0 + i)
     built(mem)
@@ -115,9 +114,7 @@ def test_an_edge_weight_that_disagrees_with_m2_fails(mem):
 
 
 def test_a_source_that_never_named_the_owner_is_a_review_not_a_failure(tmp_path):
-    """M2.4 treats a missing self as a fact about the source. `messaged` edges
-    need an owner to point at, so there is simply no direction to check — and
-    reporting every relationship as wrong would be the worse answer."""
+    # With no owner to point at there is no direction to check, so this is not a failure.
     conn = memory_db(tmp_path / "no-self.db")
     add_handle(conn, ADA)
     for i in range(3):
@@ -136,9 +133,7 @@ def test_a_place_nobody_named_fails(mem):
 
 
 def test_a_mirrored_co_presence_pair_cannot_even_be_inserted(mem):
-    """Stored both ways, a pair counts twice everywhere. The schema refuses it
-    outright, which is a stronger guarantee than noticing afterwards — the
-    invariant stays as a second line in case that CHECK is ever relaxed."""
+    # Stored both ways, a pair counts twice everywhere, so the schema refuses it.
     import sqlite3
 
     add_handle(mem, BOB)
@@ -156,7 +151,7 @@ def test_a_mirrored_co_presence_pair_cannot_even_be_inserted(mem):
 
 
 def test_a_lost_side_with_no_gap_recorded_fails(mem):
-    """Without the gap, an absent edge reads as an absence of contact."""
+    # Without the gap, an absent edge reads as an absence of contact.
     for i in range(3):
         add_message(mem, sender=ADA, counterpart=ADA, ts=T0 + i * 60)
     add_lost_sent(mem, ts=T0 + 30)

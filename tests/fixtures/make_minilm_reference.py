@@ -1,15 +1,5 @@
-"""Regenerate minilm_reference.json: what the real model says, for our code to match.
-
-Not part of the test suite, and not runnable in the project's environment on
-purpose — it needs sentence-transformers and PyTorch, which conscience does not
-depend on. Run it in a throwaway environment, with network, from the repo root:
-
-    uv venv /tmp/ref && VIRTUAL_ENV=/tmp/ref uv pip install sentence-transformers
-    /tmp/ref/bin/python tests/fixtures/make_minilm_reference.py
-
-Every string below is made up. Each one aims at a place where a tokenizer
-written from scratch could quietly disagree with the reference.
-"""
+# Regenerates minilm_reference.json. Needs sentence-transformers, so run it in a throwaway
+# environment, from the repo root.
 
 import json
 import sys
@@ -56,13 +46,12 @@ CASES = [
     "hello...world--foo",
 ]
 
-# Embedding every case would make the fixture large for no extra coverage:
-# these are the ones whose meaning the model has to get right.
+# Only the cases whose meaning must be right, to keep the fixture small.
 EMBED = [0, 1, 2, 3, 4, 8, 12, 17, 19, 20, 21, 22]
 
 
 def _one_item_per_line(out: dict) -> str:
-    """Valid JSON a reviewer can read: one case or one vector per line."""
+    # Valid JSON a reviewer can read: one case or one vector per line.
     dump = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731
     lines = [f"  {dump(k)}: {dump(v)}," for k, v in out.items()
              if k not in ("cases", "embeddings")]

@@ -1,33 +1,5 @@
-"""M5.3: for each relationship, the handful of windows worth narrating.
-
-The candidates are the moments a story of a relationship is made of, and each
-one carries which moment it is:
-
-  earliest   the first exchanges on record — "on record", because this Mac's
-             history starts in October 2023, not when anyone met
-  busiest    the four weeks with the most messages
-  change     either side of each change M4 dated: the last exchange before it
-             went quiet, the first when it picked up
-  latest     where it stands now
-  place      exchanges where a place M3 kept comes up
-  elsewhere  only once the moments above run out: the rest of the relationship,
-             so a steady one with no changes is not read from its two ends alone
-
-From those, K windows are picked one at a time, taking turns: one for each
-moment in that order, then a second for each, and so on — a moment skips its
-turn while enough of the windows already picked stand for it. Filling the
-spare places from all candidates at once let the busiest stretch, which has
-the most, take two thirds of them (132 of 200); taking turns keeps the arc.
-Within a turn, the pick is the window that says the most while being least
-like what was already picked — maximal marginal relevance — so a narrator is
-not handed five versions of the same night.
-
-"Says the most" is kept plain enough to check: the words in a window, counting
-up to a typical full window's worth (the median five-message window here holds
-23), with a window that has only one of you in it counting half. A lone "lol"
-scores near zero; five real messages each way score one. "Least like" is the
-cosine of the two windows' embeddings.
-"""
+# M5.3: pick the windows worth narrating, taking turns between moments (earliest, busiest, changes,
+# latest, places) and avoiding near-copies.
 
 import json
 import sqlite3
@@ -85,8 +57,7 @@ def relevance(w: Window) -> float:
 
 
 def busiest_stretch(weeks: list[tuple[int, int]]) -> tuple[int, int] | None:
-    """(start, end) of the BUSIEST_WEEKS-long run with the most messages; the
-    earliest such run on a tie. `weeks` is (week_start, messages), in order."""
+    # (start, end) of the BUSIEST_WEEKS-long run with the most messages; the earliest on a tie.
     counts = [n for _, n in weeks]
     if not counts or not any(counts):
         return None
@@ -97,13 +68,8 @@ def busiest_stretch(weeks: list[tuple[int, int]]) -> tuple[int, int] | None:
 
 
 def anchors_for(cands: list[Window], *, weeks, changes, place_messages) -> dict[str, list[int]]:
-    """Each moment, and the candidate windows that stand for it, in pick order.
-
-    `changes` is (week, week_start, last_before, first_after) per changepoint.
-    A change's window is the one holding the message M4 cited either side of
-    it, and its neighbour further from the change. When the cited message had
-    no text, and so no window, the nearest window on that side stands in.
-    """
+    # Each moment and the windows that stand for it, in pick order. A cited message without text
+    # uses the nearest window on its side.
     groups: dict[str, list[int]] = {"earliest": [w.id for w in cands[:EARLIEST]]}
     stretch = busiest_stretch(weeks)
     if stretch:
@@ -129,7 +95,7 @@ def anchors_for(cands: list[Window], *, weeks, changes, place_messages) -> dict[
 
 
 def slot(anchor: str) -> str:
-    """The moment an anchor fills: both sides of one change fill one slot."""
+    # The moment an anchor fills: both sides of one change fill one slot.
     return anchor.rsplit(":", 1)[0] if anchor.startswith("change:") else anchor
 
 
@@ -137,10 +103,8 @@ def pick(groups: dict[str, list[int]], rel: dict[int, float], index: Index,
          first_ts: dict[int, int], k: int = K,
          everything: list[int] = (), *,
          text_hashes: dict[int, str] | None = None) -> list[tuple[int, str, float | None]]:
-    """(window, slot it filled, its highest similarity to earlier picks), in order.
-
-    `everything` is all of the relationship's windows: the moments are picked
-    from first, and the rest only once they run out."""
+    # (window, slot it filled, highest similarity to earlier picks). `everything` is used only once
+    # the moments run out.
     anchored = list(dict.fromkeys(w for ids in groups.values() for w in ids))
     pool = list(dict.fromkeys([*anchored, *everything]))
     if not pool:
@@ -163,8 +127,7 @@ def pick(groups: dict[str, list[int]], rel: dict[int, float], index: Index,
     def take(w: int, why: str) -> None:
         chosen.append((w, why, None if not chosen else float(closest[at[w]])))
         used_texts.add(text_key[w])
-        # Only similarity to the at-most-K chosen windows is ever needed.
-        # Materializing pool x pool made long histories require gigabytes.
+        # Compare only with chosen windows: a full pool x pool matrix takes gigabytes.
         np.maximum(closest, index.similarity(pool, [w])[:, 0], out=closest)
         standing.update({slot(a) for a, ids in groups.items() if w in ids})
 
@@ -208,9 +171,7 @@ def _load(conn: sqlite3.Connection):
 
 
 def candidate_index(windows, members, authored) -> dict[tuple[int, str], list[Window]]:
-    """Every relationship's candidate windows, oldest first, in one pass over
-    the windows: a direct relationship's own, or the group windows its person
-    wrote in, with how many of the window's messages are theirs."""
+    # Every relationship's candidate windows, oldest first, in one pass.
     author_of: dict[int, list[int]] = {}           # group message -> who wrote it
     for person_id, ids in authored.items():
         for m in ids:
@@ -232,13 +193,13 @@ def candidate_index(windows, members, authored) -> dict[tuple[int, str], list[Wi
 
 
 def candidates(person_id: int, kind: str, windows, members, authored) -> list[Window]:
-    """One relationship's candidates (see candidate_index, which a build uses)."""
+    # One relationship's candidates (see candidate_index, which a build uses).
     return candidate_index(windows, members, authored).get((person_id, kind), [])
 
 
 def build_selections(conn: sqlite3.Connection, *, model_id: str = model.MODEL_ID,
                      manage_transaction: bool = True) -> dict:
-    """Pick K windows for every eligible relationship. Requires M3, M4 and M5.2."""
+    # Pick K windows for every eligible relationship. Requires M3, M4 and M5.2.
     index = Index.load(conn, model_id)
     windows, members, authored, places = _load(conn)
     by_relationship = candidate_index(windows, members, authored)
@@ -285,8 +246,7 @@ def build_selections(conn: sqlite3.Connection, *, model_id: str = model.MODEL_ID
             by_id = {w.id: w for w in cands}
             counts["exchanges"] += sum(by_id[w].exchange for w, _, _ in chosen)
             counts["short"] += len(chosen) < K
-            # How much picking for novelty spread the selection out, against
-            # simply taking the same number of the most substantial windows.
+            # How much novelty spread the picks, against taking the most substantial windows.
             ids = [w for w, _, _ in chosen]
             top = sorted({w for g in groups.values() for w in g},
                          key=lambda w: (-rel[w], first_ts[w]))[:len(ids)]

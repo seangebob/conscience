@@ -1,4 +1,4 @@
-"""M3.1: nodes, evidence-bearing edges, and the absences the graph must state."""
+# M3.1: nodes, evidence-bearing edges, and the absences the graph must state.
 
 import json
 import sqlite3
@@ -77,7 +77,7 @@ def test_every_real_person_becomes_a_node(mem):
 
 
 def test_organizations_are_not_in_the_graph(mem):
-    """M2.5 keeps services out of relationships; the graph inherits that."""
+    # M2.5 keeps services out of relationships; the graph inherits that.
     add_handle(mem, ADA)
     add_handle(mem, "262966")
     add_message(mem, sender="262966", counterpart="262966")
@@ -87,7 +87,7 @@ def test_organizations_are_not_in_the_graph(mem):
 
 
 def test_two_people_sharing_a_name_stay_two_nodes(mem, tmp_path):
-    """Names are not identity — the unique index is on the person, not the label."""
+    # Names are not identity — the unique index is on the person, not the label.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     mem.execute("UPDATE handles SET region = 'CA'")
@@ -129,7 +129,7 @@ def test_evidence_is_capped_but_the_count_is_not(mem):
 
 
 def test_a_group_message_you_sent_is_not_a_message_to_anyone(mem):
-    """The trap M2 exposed: it would invent a reply to every member."""
+    # The trap M2 exposed: it would invent a reply to every member.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     chat = add_chat(mem, [ADA, BOB])
@@ -140,7 +140,7 @@ def test_a_group_message_you_sent_is_not_a_message_to_anyone(mem):
 
 
 def test_edge_weights_are_the_direct_counts_m2_recorded(mem):
-    """The graph may not invent traffic M2 did not count."""
+    # The graph may not invent traffic M2 did not count.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     for i in range(4):
@@ -195,7 +195,7 @@ def test_co_presence_is_stored_once(mem):
 
 
 def test_someone_who_never_posted_is_not_co_present(mem):
-    """Membership is not presence: evidence has to be a message."""
+    # Membership is not presence: evidence has to be a message.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     chat = add_chat(mem, [ADA, BOB])
@@ -223,11 +223,7 @@ def place(conn, name):
 
 
 def extracted(conn, name, message_ids):
-    """Stand in for M3.2's output: a kept place and the messages naming it.
-
-    Written after `resolve`, never before — re-resolving drops extracted places,
-    because they quote message ids and are filtered against contact names.
-    """
+    # Stand in for M3.2's output. Write it after `resolve`, which drops extracted places.
     from conscience.graph.ner import SCHEMA as PLACE_SCHEMA
 
     if "place_candidates" not in tables(conn):
@@ -262,8 +258,7 @@ def test_a_place_someone_named_becomes_a_node_with_an_edge_from_them(mem):
 
 
 def test_a_mention_belongs_to_whoever_wrote_it_not_whoever_read_it(mem):
-    """`person_messages` names the recipient of a message you sent. A mention
-    is the writer's, or every place you named becomes one they named."""
+    # A mention belongs to whoever typed it, not to the person the message is with.
     add_handle(mem, ADA)
     ids = said(mem, ADA, 3, from_me=1)
     resolve(mem)
@@ -295,8 +290,7 @@ def test_a_rejected_place_never_reaches_the_graph(mem):
 
 
 def test_every_place_node_is_reachable_from_a_message(mem):
-    """The milestone's bar, enforced by construction: a place nobody in the
-    graph can be shown to have named is a claim with no evidence behind it."""
+    # A place nobody can be shown to have named has no evidence behind it.
     add_handle(mem, ADA)
     add_handle(mem, "262966")
     mine = said(mem, ADA, 3)
@@ -370,14 +364,8 @@ def test_an_edge_to_nowhere_is_refused(mem):
 # --- the teardown list, which has now gone stale three times ------------------
 
 def test_every_derived_table_is_also_torn_down():
-    """M1 and M2 drop everything above them by name. A table added to a layer's
-    schema and not to that list breaks both of them with a foreign key error,
-    which is how this went wrong four times — once per table added, and once
-    more when this guard listed its schemas by hand and a new module was not
-    among them. It now finds every SCHEMA in the derived layers itself — every
-    package but the three underneath, so a new layer (M6's, say) is covered
-    the day it is created, not the day someone remembers to list it.
-    """
+    # Finds every layer's SCHEMA itself, so a new table missing from the teardown list fails here,
+    # not in the pipeline.
     import importlib
     import pkgutil
     import re
@@ -392,15 +380,13 @@ def test_every_derived_table_is_also_torn_down():
             continue
         package = importlib.import_module(f"conscience.{layer.name}")
         for info in pkgutil.iter_modules(package.__path__):
-            # "export 2.py" is a sync tool's copy, not a module: no import
-            # statement can name it, so nothing in conscience runs it.
+            # "export 2.py" is a sync tool's copy, not a module.
             if not info.name.isidentifier():
                 continue
             module = importlib.import_module(f"{package.__name__}.{info.name}")
             statements += getattr(module, "SCHEMA", [])
     assert statements, "found no schemas at all — the discovery is broken, not the list"
-    # "IF NOT EXISTS" is not a table: a layer that keeps its tables across runs
-    # (M6's narrations) must still be torn down when M1 or M2 is rebuilt.
+    # Tables made with IF NOT EXISTS must be torn down too.
     created = {m.group(2) for stmt in statements
                for m in [re.match(r"\s*CREATE (TABLE|VIEW)\s+(?:IF NOT EXISTS\s+)?(\w+)", stmt)]
                if m}
@@ -409,7 +395,7 @@ def test_every_derived_table_is_also_torn_down():
 
 
 def test_the_whole_chain_runs_in_order_and_again(tmp_path):
-    """Ingest, resolve, graph — then ingest again with a graph already there."""
+    # Ingest, resolve, graph — then ingest again with a graph already there.
     from conscience.db import open_memory, open_snapshot
     from conscience.ingest.pipeline import ingest
     from conscience.sources.imessage import STYLE_DIRECT, IMessageSource
@@ -442,8 +428,7 @@ def test_rebuilding_replaces_the_graph_rather_than_adding_to_it(mem):
 
 
 def test_resolving_again_is_not_blocked_by_the_graph(mem):
-    """The graph holds a foreign key into `persons`. Without a teardown order,
-    every M2 step fails outright once a graph exists."""
+    # The graph points at `persons`, so `resolve` must tear it down first.
     add_handle(mem, ADA)
     add_message(mem, sender=ADA, counterpart=ADA)
     build(mem)
@@ -452,8 +437,8 @@ def test_resolving_again_is_not_blocked_by_the_graph(mem):
 
 
 def test_rebuilding_the_people_takes_the_extracted_places_too(mem):
-    """Places quote message ids and are filtered against your contact names.
-    A re-resolve changes the second, a re-ingest changes the first."""
+    # Places quote message ids and are filtered against contact names, so either rebuild makes them
+    # stale.
     from conscience.graph.ner import SCHEMA as PLACE_SCHEMA
 
     add_handle(mem, ADA)
@@ -467,8 +452,7 @@ def test_rebuilding_the_people_takes_the_extracted_places_too(mem):
 
 
 def test_re_ingesting_is_not_blocked_by_the_graph(mem, tmp_path):
-    """Message ids are handed out afresh by ingest, so stored evidence would
-    point at whatever message inherited the number."""
+    # Ingest renumbers messages, so old evidence would point at the wrong ones.
     from conscience.ingest.pipeline import SCHEMA
 
     add_handle(mem, ADA)

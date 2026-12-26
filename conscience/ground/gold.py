@@ -1,42 +1,5 @@
-"""M7.3: the owner's own labels — the only ground truth M7 has.
-
-A verifier nobody checked turns an unknown into a false claim of rigour. So
-before M7 reports any rate, the owner labels sentences by hand, and M7.4 fits
-the verifier to half of those labels and measures it on the other half.
-
-The question is the verifier's question, asked of a person: *do these
-messages show that this sentence is true?* Not whether it is true — the owner
-knows things no message says, and a sentence that happens to be right about
-something its sources never mention is still a sentence the narrator made up.
-
-Labelling is blind: the session shows the sentence and its cited messages,
-exactly as the narrator and the judge saw them, and nothing the verifier
-thought. Seeing a verdict first would pull the label toward it, and the
-agreement measured afterwards would partly be the verifier agreeing with
-itself.
-
-Labels are the owner's work, so they are kept across every rebuild and never
-pruned: each is filed under the claim's stable key (the sentence and the
-source's own ids for what it cites), and a sentence narrated again, word for
-word from the same messages, finds its label waiting. A label stores the key,
-one word, and when — no text.
-
-A label answers for the messages as they were shown, so it is filed with
-them: gold_answers holds each label under the claim's key and a fingerprint of
-what labelling showed (the judge's evidence hash, no text). A label counts
-only for a current sentence (see evidence.py) showing that same evidence. The
-same words citing the same messages can be shown two ways (a group chat names
-each person's messages its own way): each showing is its own question, with
-its own label. A sentence narrated again from messages that now read
-differently is asked again; until its sentence is current, a label waits.
-
-gold_labels keeps one row per key, the latest label given: it is where labels
-from before the fingerprints live. Such a label is vouched for only where
-what it was given on can be shown: its sentence's narration is no newer than
-the label, that narration's prompt is word for word what the messages give
-now (its digest), and only one showing of its words is current. Then it is
-filed with that evidence; otherwise it comes up again in `ground --label`.
-"""
+# M7.3: the owner's own labels. Kept across every rebuild and never pruned. Labelling hides the
+# verifier's answer so it can't sway the owner.
 
 import hashlib
 import sqlite3
@@ -57,8 +20,7 @@ GOLD_SCHEMA = [
         label       TEXT NOT NULL CHECK (label IN ('supported', 'unsupported')),
         labelled_at TEXT NOT NULL
     )""",
-    # Each label with the evidence it was given on: a hash of the cited
-    # messages as shown, no text. One per showing of a key's words.
+    # Each label with a hash of the evidence it was given on. No text.
     """CREATE TABLE IF NOT EXISTS gold_answers (
         claim_key     TEXT NOT NULL,
         evidence_hash TEXT NOT NULL,
@@ -95,14 +57,12 @@ def _place(c: Claim) -> tuple:
 
 
 def _unit(c: Claim) -> tuple[str, str]:
-    """What one label answers for: these words, with their messages shown this way."""
+    # What one label answers for: these words, with their messages shown this way.
     return (c.key, judges.evidence_hash(c))
 
 
 def _stored(conn: sqlite3.Connection) -> tuple[dict, dict]:
-    """Labels from before fingerprints, key -> (label, labelled_at), and every
-    label filed with its evidence, (key, fingerprint) -> label. Works
-    read-only: a database without the tables yet has neither."""
+    # Labels from before fingerprints, and labels filed with their evidence. Works read-only.
     have = {n for (n,) in conn.execute(
         "SELECT name FROM sqlite_master WHERE name IN ('gold_labels', 'gold_answers')")}
     answers = {(k, h): label for k, h, label in conn.execute(
@@ -116,8 +76,7 @@ def _stored(conn: sqlite3.Connection) -> tuple[dict, dict]:
 
 
 def _vouched(conn: sqlite3.Connection, found: list[Claim], old: dict) -> dict[str, str]:
-    """For each label from before fingerprints that can be vouched for (see the
-    module's notes): the fingerprint of the evidence it was given on."""
+    # For each old label that can be vouched for, the fingerprint of the evidence it was given on.
     if not old:
         return {}
     from conscience.narrate.prompt import build   # here: only older databases need it
@@ -137,15 +96,12 @@ def _vouched(conn: sqlite3.Connection, found: list[Claim], old: dict) -> dict[st
         digest, created = made.get(rel, (None, None))
         ok = digest and digest == now[rel] and created <= old[c.key][1]
         shown[c.key].add(judges.evidence_hash(c) if ok else "")
-    # Two showings of its words could each be what the label answered for (or
-    # one cannot be vouched for): nothing says which, so it is asked again.
+    # Nothing says which showing the label was for, so it is asked again.
     return {key: next(iter(h)) for key, h in shown.items() if len(h) == 1 and "" not in h}
 
 
 def _units(conn: sqlite3.Connection, found: list[Claim]) -> tuple[dict, dict, set]:
-    """Each current sentence a label answers for, (person, chat kind, position)
-    -> label; each showing still to label, (key, fingerprint) -> its first
-    sentence in labelling order; and every key that carries a label."""
+    # The labelled sentences, the showings still to label, and every key that carries a label.
     old, answers = _stored(conn)
     vouched = _vouched(conn, found, old)
     matched, pending = {}, {}
@@ -162,22 +118,17 @@ def _units(conn: sqlite3.Connection, found: list[Claim]) -> tuple[dict, dict, se
 
 
 def matching(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict[tuple, str]:
-    """Each current sentence a label answers for, (person, chat kind, position)
-    -> label: the one showing the evidence the label was given on."""
+    # Each current sentence with a label given on the evidence it shows now.
     return _units(conn, load_claims(conn) if found is None else found)[0]
 
 
 def pending(conn: sqlite3.Connection, found: list[Claim] | None = None) -> list[Claim]:
-    """The current sentences still to label, once per showing, in labelling
-    order: what `ground --label` asks, and what the review file waits on."""
+    # The current sentences still to label, once per showing.
     return list(_units(conn, load_claims(conn) if found is None else found)[1].values())
 
 
 def sort(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
-    """`valid`, key -> label, for words whose current showing carries its
-    label; `review`, key -> label (or None), for words labelled before that
-    have a showing still to label; `waiting`, how many labelled words have no
-    current sentence."""
+    # Labels sorted into valid, to review, and waiting for a current sentence.
     found = load_claims(conn) if found is None else found
     matched, todo, labelled = _units(conn, found)
     by_place = {_place(c): c for c in found}
@@ -190,15 +141,13 @@ def sort(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
 
 
 def labels(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict[str, str]:
-    """The labels that count, by key: on a current sentence, given on what it shows."""
+    # The labels that count, by key: on a current sentence, given on what it shows.
     return sort(conn, found)["valid"]
 
 
 def record(conn: sqlite3.Connection, found: list[Claim]) -> int:
-    """File each label from before fingerprints, where it can be vouched for,
-    with the evidence its sentence shows. Returns how many were filed. Another
-    run may have filed the same label between this one reading it and writing
-    it: the answer already there stands, and this one is not written again."""
+    # File each old label that can be vouched for with its evidence. An answer another run already
+    # filed stands.
     ensure(conn)
     old, _ = _stored(conn)
     rows = [(key, shows, *old[key]) for key, shows in _vouched(conn, found, old).items()]
@@ -211,8 +160,8 @@ def record(conn: sqlite3.Connection, found: list[Claim]) -> int:
 
 @contextmanager
 def _together(conn: sqlite3.Connection):
-    """A label's rows change as one, or not at all: a label without the
-    evidence it was given on would count for evidence it was not given on."""
+    # A label's rows change together or not at all, so it never counts for evidence it was not given
+    # on.
     conn.execute("BEGIN IMMEDIATE")
     try:
         yield
@@ -223,7 +172,7 @@ def _together(conn: sqlite3.Connection):
 
 
 def _give(conn: sqlite3.Connection, claim: Claim, label: str) -> None:
-    """File a label with the evidence it was given on, and as the key's latest."""
+    # File a label with the evidence it was given on, and as the key's latest.
     with _together(conn):
         now = _now()
         conn.execute("INSERT OR REPLACE INTO gold_answers (claim_key, evidence_hash, label,"
@@ -233,7 +182,7 @@ def _give(conn: sqlite3.Connection, claim: Claim, label: str) -> None:
 
 
 def _take_back(conn: sqlite3.Connection, claim: Claim) -> None:
-    """Delete the label on this showing; the key's latest goes with its last label."""
+    # Delete the label on this showing; the key's latest goes with its last label.
     with _together(conn):
         conn.execute("DELETE FROM gold_answers WHERE claim_key = ? AND evidence_hash = ?",
                      _unit(claim))
@@ -243,14 +192,12 @@ def _take_back(conn: sqlite3.Connection, claim: Claim) -> None:
 
 
 def order(found: list[Claim]) -> list[Claim]:
-    """A fixed shuffle: spread across relationships, the same on every session."""
+    # A fixed shuffle: spread across relationships, the same on every session.
     return sorted(found, key=lambda c: hashlib.sha256(c.key.encode()).hexdigest())
 
 
 def counts(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
-    """How many showings of the current sentences carry a label that counts, and
-    of which kind; how many were labelled before and are to label again; how
-    many labelled words wait for their sentence. Counts only."""
+    # How many showings are labelled, need labelling again, or wait for their sentence. Counts only.
     found = load_claims(conn) if found is None else found
     matched, todo, labelled = _units(conn, found)
     given = {_unit(c): matched[_place(c)] for c in found if _place(c) in matched}
@@ -262,7 +209,7 @@ def counts(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
 
 
 def _held(conn: sqlite3.Connection, claim: Claim) -> tuple:
-    """This showing's label and the key's latest, as they stand, for undo."""
+    # This showing's label and the key's latest, as they stand, for undo.
     return (conn.execute("SELECT label, labelled_at FROM gold_answers WHERE claim_key = ?"
                          " AND evidence_hash = ?", _unit(claim)).fetchone(),
             conn.execute("SELECT label, labelled_at FROM gold_labels WHERE claim_key = ?",
@@ -284,9 +231,7 @@ def _put_back(conn: sqlite3.Connection, claim: Claim, held: tuple) -> None:
 
 
 def session(conn: sqlite3.Connection, *, read=None, out=None, limit: int | None = None) -> int:
-    """Ask the owner about every current sentence still to label, once per
-    showing, until they stop. Shows text: for the owner's own terminal.
-    Returns how many labels were given."""
+    # Ask the owner about each sentence still to label. Shows text: for the owner's own terminal.
     out = out or sys.stdout
     read = read or input                 # looked up now, not when this was defined
     conn.isolation_level = None          # every label commits as it is given
@@ -294,9 +239,7 @@ def session(conn: sqlite3.Connection, *, read=None, out=None, limit: int | None 
     found = load_claims(conn)
     record(conn, found)
     matched, todo_units, labelled = _units(conn, found)
-    # One question per showing: the same sentence citing the same messages,
-    # shown the same way in two narrations, is asked once. A sentence not
-    # current waits: what it shows is not what its messages say now.
+    # One question per showing. A sentence that is not current waits.
     todo = list(todo_units.values())
     done = len(matched)
     # An answer labels every current sentence showing the same: count them all.
@@ -372,8 +315,8 @@ question is the same as before: do these messages show the sentence is true?
 
 
 def review(conn: sqlite3.Connection, *, read=None, out=None, only: str | None = None) -> dict:
-    """Go back over labels already given, and keep, change or delete each. Still
-    blind to the verifier. Shows text: for the owner's own terminal."""
+    # Go back over labels given: keep, change or delete each. Shows text: for the owner's own
+    # terminal.
     out = out or sys.stdout
     read = read or input
     conn.isolation_level = None          # every change commits as it is made

@@ -1,11 +1,7 @@
 import os
 import tempfile
 
-# Before anything imports conscience.db, which reads this once to decide where the
-# owner's data lives: no test may ever reach the real data directory, even to
-# read it. A test that did once passed on the owner's machine only because
-# their real memory.db happened to have the tables it needed, and failed on CI
-# where it did not. Subprocess tests inherit this too.
+# Must come before anything imports conscience.db: no test may ever reach the real data directory.
 _ISOLATED = tempfile.mkdtemp(prefix="conscience-tests-")
 os.environ["CONSCIENCE_DATA_DIR"] = _ISOLATED
 
@@ -16,19 +12,14 @@ from conscience import netguard  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def no_network():
-    """Every test runs with outbound networking disabled."""
+    # Every test runs with outbound networking disabled.
     netguard.install()
     yield
     netguard.uninstall()
 
 
-# -- the quick set ---------------------------------------------------------------
-# `uv run pytest -m quick`: a few seconds, one or more tests from every stage and
-# every privacy guarantee, needing neither model. The full suite (`uv run pytest`,
-# run by hand) is what catches regressions; this is the check anyone can run in
-# a moment after changing something, or before trusting a fresh clone.
-# Kept here, in one list, so the set is easy to read and change; tests/test_quick.py
-# fails if a name below stops being a real test.
+# The quick set (`uv run pytest -m quick`): a few seconds, needing neither model.
+# tests/test_quick.py checks the names.
 QUICK = {
     # privacy: nothing leaves, nothing is written where it shouldn't be
     "test_no_network.py": ["test_guard_is_active_in_tests", "test_tcp_connect_blocked",

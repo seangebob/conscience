@@ -1,12 +1,4 @@
-"""M9: the made-up history, and every step of the pipeline run on it.
-
-The demo is what the tests and a fresh clone run instead of anyone's messages, so
-these tests hold it to what it promises: it is made up (fictional numbers
-only), it is the same every time, it carries the two encoding problems the
-real chat.db has, and each relationship reads as the shape it was written to
-have. The whole pipeline then runs on it in this process — under the network
-guard, with a hook that records any attempt to reach another machine.
-"""
+# M9: the made-up history, and every step of the pipeline run on it under the network guard.
 
 import os
 import sqlite3
@@ -119,8 +111,8 @@ def test_each_run_starts_from_the_snapshot_not_the_last_run(tmp_path):
 # -- the whole pipeline, offline ---------------------------------------------
 
 class StandInModel:
-    """Answers like the local model, without one: a narration that cites the
-    first two messages it was shown, and "yes" to every judge's question."""
+    # Answers like the local model: cites the first two messages, and says "yes" to every judge's
+    # question.
     model_id = "stand-in@demo"
 
     def __init__(self, *_, **__):
@@ -142,9 +134,7 @@ LOCAL = ("127.0.0.1", "::1", "localhost")
 
 @pytest.fixture
 def offline_watch(monkeypatch):
-    """Every attempt this process makes to reach another machine: the ones the
-    guard stopped (each raises NetworkBlocked, even if the caller swallowed
-    it), and any that got past it to a real socket call."""
+    # Records every attempt to reach another machine, blocked or not.
     from conscience.netguard import NetworkBlocked
     seen, active = [], [True]
     real_init = NetworkBlocked.__init__
@@ -252,8 +242,7 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
 
 
 def fake_steps(monkeypatch, fail=None):
-    """Stand in for each `python -m conscience STEP`, recording the steps; every
-    other subprocess (the cloud-sync check's xattr) runs for real."""
+    # Records each `python -m conscience STEP` instead of running it; other subprocesses run.
     import subprocess
     real, ran = subprocess.run, []
 
@@ -279,8 +268,7 @@ def test_without_the_model_narrate_and_ground_are_skipped_and_said_to_be(tmp_pat
 
 def test_require_model_fails_before_anything_runs_without_the_model(tmp_path, monkeypatch,
                                                                     capsys):
-    """The recorded run must not skip narrate and ground: it fails before
-    building or running anything instead."""
+    # The recorded run must fail before it starts, not skip narrate and ground.
     import io
     monkeypatch.setattr(demo_script, "model_ready", lambda: False)
     ran = fake_steps(monkeypatch)
@@ -298,8 +286,7 @@ def test_require_model_runs_narrate_and_ground_when_the_model_is_ready(tmp_path,
     assert demo_script.main(["--require-model", "--dir", str(tmp_path / "d")],
                             out=io.StringIO()) == 0
     assert asked == [1]
-    # ground is told to fail without the model too: it would otherwise fall back
-    # to similarity alone if the model went away after this check
+    # ground must also fail if the model goes away after this check.
     flags = {"ground": " --require-model", "visual": " --messages"}
     assert ran == [s + flags.get(s, "") for s in demo_script.STEPS]
 
@@ -314,7 +301,7 @@ def test_require_model_needs_it_only_for_the_steps_that_use_it(tmp_path, monkeyp
 
 
 def test_build_only_never_asks_for_the_model(tmp_path, monkeypatch):
-    """--build-only runs no step, so --require-model has nothing to require."""
+    # --build-only runs no step, so --require-model has nothing to require.
     import io
     monkeypatch.setattr(demo_script, "model_ready", lambda: False)
     ran = fake_steps(monkeypatch)
