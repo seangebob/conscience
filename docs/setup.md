@@ -141,7 +141,7 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    ```sh
    uv run python -m conscience visual --messages --open
    ```
-   The page's **Messages** tab then lists every conversation, one-on-one and group. Find a person by name, number or email, search for a word, pick a date range, or show only their side or yours. Click a citation's "Read it in its conversation", or "Read your messages" on a person, to jump there from the graph. It works without the local model. This writes your **whole message history** into the page's folder (owner-only, as the rest of it), so it's off unless you ask. Running `conscience visual` again without `--messages` takes the messages back out.
+   The page's **Messages** tab then lists every conversation, one-on-one and group. Find a person by name, number or email, search for a word, pick a date range, or show only their side or yours. Click a citation's "Read it in its conversation", or "Read your messages" on a person, to jump there from the graph. It works without the local model. This writes your **whole message history** into the page's folder (owner-only, as the rest of it), so it's off unless you ask. `start` and `report --rebuild` keep the messages if they are there. Running `conscience visual` again without `--messages` takes them back out.
 10. Verify timestamps against the Messages app:
    ```sh
    uv run python -m conscience spot-check

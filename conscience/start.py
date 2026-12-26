@@ -10,7 +10,7 @@ import sys
 import time
 from pathlib import Path
 
-from conscience import db, doctor, failures, unfinished
+from conscience import db, doctor, failures, unfinished, visual
 
 BUILD = ("ingest", "resolve", "graph", "shape", "retrieve")
 SUMMARIES = ("narrate", "ground")
@@ -303,7 +303,8 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
                 " to confirm: `uv run python -m conscience suggestions` shows them (it shows"
                 " handles: run it yourself).", out)
         say("\n== visual", out)
-        code = cli.cmd_visual(open_page)
+        # Written the way its owner last made it: with every message only if it had them.
+        code = cli.cmd_visual(open_page, visual.has_explorer(db.DATA_DIR / "visual"))
         if code == 0:
             built = "nothing rebuilt: everything was current" if not ran else (
                 "built: " + ", ".join(s for s in PIPELINE if s in ran))
