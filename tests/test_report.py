@@ -233,6 +233,71 @@ def test_rebuild_does_not_add_the_messages_to_a_page_without_them(built, ran):
     assert ("visual", ()) in ran
 
 
+HEAD = "window.CONSCIENCE_MESSAGES = "
+
+
+def _index(**changes) -> str:
+    index = {"chunk": 5000, "chunks": 1, "total": 2, "people": [], "conversations": [{"count": 2}],
+             "cited": {}, "fold": {}, "generation": "0123456789abcdef"}
+    index.update(changes)
+    return HEAD + json.dumps({k: v for k, v in index.items() if v is not ...}) + ";\n"
+
+
+# Everything that is not proof the owner asked for their messages in the page.
+NOT_OPTED_IN = {
+    "empty": "", "blank": "\n", "not a script": "theirs", "no value": HEAD + ";\n",
+    "disabled": HEAD + "null;\n", "disabled, Windows line ending": HEAD + "null;\r\n",
+    "disabled, no line ending": HEAD + "null;", "disabled, spaced": HEAD + " null ;\n",
+    "false": HEAD + "false;\n", "a number": HEAD + "1;\n", "a list": HEAD + "[];\n",
+    "an empty object": HEAD + "{};\n", "not UTF-8": b"\xff\xfe" + HEAD.encode(),
+    "nested past reading": HEAD + "[" * 200_000 + ";\n",
+    "cut off": _index()[:-20], "no semicolon": _index().rstrip(";\n"),
+    "another variable": _index().replace("MESSAGES", "OTHER"),
+    "no generation": _index(generation=...), "empty generation": _index(generation=""),
+    "no conversations": _index(conversations=...), "bad conversations": _index(conversations=[1]),
+    "counts disagree": _index(total=3), "total is text": _index(total="2"),
+    "total is true": _index(total=True, conversations=[{"count": 1}]),
+    "wrong number of chunks": _index(chunks=0), "chunk size of zero": _index(chunk=0),
+    "a chunk is gone": _index(total=5001, chunks=2, conversations=[{"count": 5001}]),
+}
+
+
+def write_index(page, content) -> None:
+    # Beside a chunk an earlier export left, which is no proof either.
+    page.mkdir(exist_ok=True)
+    (page / "messages-0000.js").write_text("left behind")
+    (page / "messages.js").write_bytes(content if isinstance(content, bytes) else content.encode())
+
+
+@pytest.mark.parametrize("content", NOT_OPTED_IN.values(), ids=NOT_OPTED_IN.keys())
+def test_only_a_valid_index_counts_as_asking_for_the_messages(tmp_path, content):
+    write_index(tmp_path, content)
+    assert visual.has_explorer(tmp_path) is False
+
+
+def test_a_valid_index_counts_and_a_missing_one_does_not(tmp_path):
+    assert not visual.has_explorer(tmp_path) and not visual.has_explorer(tmp_path / "missing")
+    for good in (_index(), _index().replace("\n", "\r\n"),
+                 _index(total=0, chunks=0, conversations=[])):       # an empty history, asked for
+        write_index(tmp_path, good)
+        assert visual.has_explorer(tmp_path)
+    (tmp_path / "messages-0000.js").unlink()
+    write_index(tmp_path / "other", _index())
+    (tmp_path / "other" / "messages-0000.js").unlink()               # the owner deleted them
+    assert not visual.has_explorer(tmp_path / "other")
+
+
+@pytest.mark.parametrize("kind", ["empty", "cut off", "disabled", "disabled, Windows line ending"])
+def test_rebuild_never_adds_the_messages_on_a_damaged_index(built, monkeypatch, kind):
+    write_index(built / "visual", NOT_OPTED_IN[kind])
+    real, made = report.run_step, _passing()
+    monkeypatch.setattr(report, "run_step",
+                        lambda step, *a: (real if step == "visual" else made)(step, *a))
+    assert results(run(rebuild=True)[1])["visual"] == "passed"
+    assert not list((built / "visual").glob("messages-*.js"))
+    assert (built / "visual" / "messages.js").read_text() == NOT_OPTED_IN["disabled"]
+
+
 def test_a_page_written_again_without_its_messages_has_no_explorer(built):
     page_with_messages(built)
     assert visual.has_explorer(built / "visual")
