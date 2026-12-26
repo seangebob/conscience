@@ -7,13 +7,14 @@ from datetime import datetime
 from conscience.graph import choices
 from conscience.graph.locate import AMBIGUOUS
 
-SHOWN = 8          # places offered at once
+SHOWN = 8          # places offered at once; m shows as many again
 SNIPPETS = 3       # messages shown for each name
 WIDTH = 90         # characters of each
 
 INTRO = """\
 Each name below could be more than one place. The likeliest is first.
-Type its number, n if it is none of them, Enter to decide later, or q to stop.
+Type its number, m for more places where there are any, n if it is none of them, Enter to decide
+later, or q to stop.
 Each answer is saved as you give it."""
 
 
@@ -38,7 +39,18 @@ def _snippets(conn: sqlite3.Connection, name: str) -> list[str]:
 
 def _options(conn: sqlite3.Connection, name: str) -> list[tuple]:
     return conn.execute("SELECT geonameid, described, kind, population FROM place_options"
-                        " WHERE place = ? ORDER BY rank LIMIT ?", (name, SHOWN)).fetchall()
+                        " WHERE place = ? ORDER BY rank", (name,)).fetchall()
+
+
+def _show(options: list[tuple], start: int, out) -> int:
+    # The next few, numbered on from the last. Returns how many have been shown.
+    end = min(start + SHOWN, len(options))
+    for n, (_, described, kind, population) in enumerate(options[start:end], start + 1):
+        people = f", {population:,} people" if population else ""
+        print(f"  {n}. {described} ({kind}{people})", file=out)
+    if end < len(options):
+        print(f"  m. show more ({len(options) - end} left)", file=out)
+    return end
 
 
 def _ask(conn: sqlite3.Connection, name: str, read, out) -> str:
@@ -48,12 +60,11 @@ def _ask(conn: sqlite3.Connection, name: str, read, out) -> str:
     for line in _snippets(conn, name):
         print(f"  {line}", file=out)
     print(file=out)
-    for n, (_, described, kind, population) in enumerate(options, 1):
-        people = f", {population:,} people" if population else ""
-        print(f"  {n}. {described} ({kind}{people})", file=out)
+    shown = _show(options, 0, out)
     while True:
+        more = shown < len(options)
         try:
-            answer = read(f"\n  Which one? [1-{len(options)}/n/Enter/q] ").strip().lower()
+            answer = read(f"\n  Which one? [1-{shown}/{'m/' * more}n/Enter/q] ").strip().lower()
         except EOFError:
             return "stop"
         if answer in ("", "q"):
@@ -61,10 +72,14 @@ def _ask(conn: sqlite3.Connection, name: str, read, out) -> str:
         if answer == "n":
             choices.save(name, None)
             return "saved"
-        if answer.isascii() and answer.isdigit() and 1 <= int(answer) <= len(options):
+        if answer == "m" and more:
+            shown = _show(options, shown, out)
+            continue
+        # Only a number that has been on the screen, so nothing is chosen unseen.
+        if answer.isascii() and answer.isdigit() and 1 <= int(answer) <= shown:
             choices.save(name, options[int(answer) - 1][0])
             return "saved"
-        print(f"  Type a number from 1 to {len(options)}, n, Enter or q.", file=out)
+        print(f"  Type a number from 1 to {shown}, {'m, ' * more}n, Enter or q.", file=out)
 
 
 def session(conn: sqlite3.Connection, *, read=None, out=None) -> int:
