@@ -22,7 +22,8 @@ PLACED = "placed"
 AMBIGUOUS = "ambiguous"
 # Why a place has no position.
 NOT_MAPPABLE = ("a_building", "too_large", "not_in_list")
-NO_LIST = "no_list"          # the list isn't on this Mac: fetch it, and run `graph` again
+NO_LIST = "no_list"          # the list isn't on this Mac: fetch it, and look them up again
+LOCATE = "uv run python -m conscience places --locate"
 
 SCHEMA = f"""CREATE TABLE place_coords (
     place      TEXT PRIMARY KEY,   -- place_candidates.name
@@ -131,10 +132,37 @@ def locate_places(conn: sqlite3.Connection, entries=None) -> Counter:
     return counts
 
 
+def waiting(conn: sqlite3.Connection) -> bool:
+    # Whether kept places have no position only because the lookup hasn't run with the list.
+    tables = {name for (name,) in conn.execute("SELECT name FROM sqlite_master")}
+    if "place_candidates" not in tables:
+        return False
+    left = "" if "place_coords" not in tables else (
+        f" AND name IN (SELECT place FROM place_coords WHERE status = '{NO_LIST}')")
+    return bool(conn.execute(
+        f"SELECT 1 FROM place_candidates WHERE kept = 1{left} LIMIT 1").fetchone())
+
+
+def look_up_again(conn: sqlite3.Connection) -> Counter:
+    # The lookup alone: nothing else in the graph changes, so nothing built on it is out of date.
+    entries = gazetteer.load()      # before anything is dropped
+    conn.execute("SELECT 1 FROM place_candidates LIMIT 1")
+    conn.isolation_level = None
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute("DROP TABLE IF EXISTS place_coords")
+        counts = locate_places(conn, entries)
+        conn.execute("COMMIT")
+    except BaseException:
+        conn.execute("ROLLBACK")
+        raise
+    return counts
+
+
 def format_counts(counts: Counter) -> list[str]:
     if counts[NO_LIST]:
         return [f"places on the map               0   (the place list isn't here: `{gazetteer.FETCH}`,"
-                " then `graph --no-places`)"]
+                " then `{LOCATE}`)"]
     lines = [f"places on the map          {counts[PLACED]:>6,}"]
     for status, why in ((AMBIGUOUS, "the name belongs to more than one place"),
                         ("not_in_list", "not in the place list"),

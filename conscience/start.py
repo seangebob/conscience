@@ -8,6 +8,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from pathlib import Path
 
 from conscience import db, doctor, failures, unfinished
@@ -187,6 +188,16 @@ def count(sql: str) -> int:
         return 0
 
 
+def places_waiting() -> bool:
+    # The list was fetched, or this lookup was added, after the graph was built.
+    from conscience.graph import gazetteer, locate
+
+    if gazetteer.problems():
+        return False
+    with closing(sqlite3.connect(f"{db.MEMORY_DB.resolve().as_uri()}?mode=ro", uri=True)) as conn:
+        return locate.waiting(conn)
+
+
 # A layer that is there but out of date, and what changed under it.
 STALE = {"ingest": "Your copy of Messages", "resolve": "Contacts, or your corrections in overrides.toml,"}
 
@@ -283,6 +294,9 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
                 messages = count("SELECT count(*) FROM messages")
                 if messages < failures.LITTLE_HISTORY:
                     say(f"\n  {failures.little_history(messages)}", out)
+        if "graph" not in ran and places_waiting():
+            say("\n== places: looking them up in the place list", out)
+            cli.cmd_locate()
         failed = None
         if problem is not None:
             say(f"\n== narrate, ground: skipped. {problem}", out)

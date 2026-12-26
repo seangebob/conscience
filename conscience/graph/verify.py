@@ -77,7 +77,7 @@ def check_places_have_a_position_or_a_reason(conn) -> Finding:
     name = "every place has a position or a reason"
     if not _has(conn, "place_coords"):
         return Finding(name, False, "places not looked up yet",
-                       "Run `uv run python -m conscience graph --no-places`", advisory=True)
+                       f"Run `{locate.LOCATE}`", advisory=True)
     kept = ("SELECT name FROM place_candidates WHERE kept = 1" if _has(conn, "place_candidates")
             else "SELECT NULL AS name WHERE 0")
     wrong = _q(conn, f"""SELECT (SELECT count(*) FROM ({kept}) k WHERE NOT EXISTS
@@ -89,8 +89,7 @@ def check_places_have_a_position_or_a_reason(conn) -> Finding:
     waiting = _q(conn, f"SELECT count(*) FROM place_coords WHERE status = '{locate.NO_LIST}'")
     if waiting:
         return Finding(name, False, f"{waiting} place(s) waiting for the place list",
-                       f"Run `{gazetteer.FETCH}` once, then"
-                       " `uv run python -m conscience graph --no-places`", advisory=True)
+                       f"Run `{gazetteer.FETCH}` once, then `{locate.LOCATE}`", advisory=True)
     total = _q(conn, "SELECT count(*) FROM place_coords")
     placed = _q(conn, f"SELECT count(*) FROM place_coords WHERE status = '{locate.PLACED}'")
     return Finding(name, True, f"{placed} of {total} on the map, the rest say why not")

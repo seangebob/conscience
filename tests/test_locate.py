@@ -132,7 +132,7 @@ def test_a_graph_from_before_the_lookup_is_asked_to_run_again(mem):
     build.build_graph(mem, entries=ENTRIES)
     mem.execute("DROP TABLE place_coords")
     found = finding(mem)
-    assert found.advisory and "--no-places" in found.fix
+    assert found.advisory and "places --locate" in found.fix
 
 
 def test_the_table_refuses_a_position_without_a_place_and_the_reverse(mem):
@@ -147,3 +147,27 @@ def test_the_places_command_shows_where_each_one_is(mem, monkeypatch, capsys):
     monkeypatch.setattr("conscience.db.open_memory", lambda path: mem)
     assert cli.cmd_places(40, False) == 0
     assert "43.70, -79.42 CA" in capsys.readouterr().out
+
+
+def test_looking_up_again_changes_only_the_positions(mem, monkeypatch):
+    build.build_graph(mem)
+    assert locate.waiting(mem)
+    before = [tuple(r) for r in mem.execute("SELECT * FROM nodes")]
+    monkeypatch.setattr(gazetteer, "load", lambda: ENTRIES)
+    assert locate.look_up_again(mem)["placed"] == 1
+    assert not locate.waiting(mem)
+    assert [tuple(r) for r in mem.execute("SELECT * FROM nodes")] == before
+
+
+def test_a_graph_from_before_the_lookup_is_waiting(mem):
+    build.build_graph(mem, entries=ENTRIES)
+    assert not locate.waiting(mem)
+    mem.execute("DROP TABLE place_coords")
+    assert locate.waiting(mem)
+
+
+def test_looking_up_without_the_list_keeps_the_positions_there_are(mem):
+    build.build_graph(mem, entries=ENTRIES)
+    with pytest.raises(gazetteer.PlacesMissing):
+        locate.look_up_again(mem)
+    assert mem.execute("SELECT status FROM place_coords").fetchone()[0] == "placed"

@@ -59,7 +59,7 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    To put places on the map, fetch the list of the world's cities, regions and countries, once:
    ```sh
    uv run python scripts/fetch_places.py           # 3.7 MB, checked against a pinned hash
-   uv run python -m conscience graph --no-places   # if you had already run `graph`
+   uv run python -m conscience places --locate     # if you had already run `graph`
    ```
    The lookup happens on your Mac: the names in your messages are never sent anywhere. A name that could be more than one place, such as London, is marked as ambiguous and not guessed. Without the list everything else still works, and places have no position.
 

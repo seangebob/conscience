@@ -13,6 +13,7 @@ from pathlib import Path
 from conscience import doctor, failures, netguard
 from conscience.db import SyncedLocationError
 from conscience.narrate.llm import ModelUnavailable
+from conscience.graph.gazetteer import PlacesMissing
 from conscience.ground import ClaimsChanged
 from conscience.resolve.overrides import OverridesError
 from conscience.retrieve.model import ModelMissing
@@ -378,6 +379,15 @@ def cmd_visual(open_it: bool, messages: bool = False) -> int:
     return 0
 
 
+def cmd_locate() -> int:
+    # Counts only.
+    from conscience.db import MEMORY_DB, open_memory
+    from conscience.graph import locate
+
+    print("\n".join(locate.format_counts(locate.look_up_again(open_memory(MEMORY_DB)))))
+    return 0
+
+
 def cmd_places(n: int, rejected: bool) -> int:
     # Prints text pulled out of your messages, so it is for your own terminal.
     from conscience.db import MEMORY_DB, open_memory
@@ -572,6 +582,8 @@ def main(argv=None) -> int:
     pl = sub.add_parser("places", help="extracted places for you to judge (shows message text)")
     pl.add_argument("-n", type=int, default=40)
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
+    pl.add_argument("--locate", action="store_true",
+                    help="look every place up in the place list again (counts only)")
     g = sub.add_parser("suggestions", help="merge candidates for handles Contacts cannot link")
     g.add_argument("--write", action="store_true", help="write an overrides template if none exists")
     ppl = sub.add_parser("people", help="who you talk to, most messages first")
@@ -622,7 +634,7 @@ def main(argv=None) -> int:
         if args.command == "visual":
             return cmd_visual(args.open, args.messages)
         if args.command == "places":
-            return cmd_places(args.n, args.rejected)
+            return cmd_locate() if args.locate else cmd_places(args.n, args.rejected)
         if args.command == "suggestions":
             return cmd_suggestions(args.write)
         if args.command == "people":
@@ -634,7 +646,7 @@ def main(argv=None) -> int:
         print(f"conscience: {failures.network_blocked(str(error))}", file=sys.stderr)
         return 1
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
-            OverridesError, ModelMissing, ModelUnavailable, ClaimsChanged) as error:
+            OverridesError, ModelMissing, PlacesMissing, ModelUnavailable, ClaimsChanged) as error:
         _trace()
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):
