@@ -14,7 +14,7 @@ Written 2026-12-23. This lists what is wrong or missing today, and how to fix ea
 | 8 | [Ambiguous place names](#8-ambiguous-place-names) | medium | 7 |  |
 | 9 | [The globe in `conscience visual`](#9-the-globe-in-conscience-visual) | large | 7, 8 |  |
 
-Sections 1 and 2 can be done in a day. Sections 4–6 make it usable by others; sections 7–9 make the new design work on real data. The two tracks touch different code and can run side by side. Section 3 is the open research problem and can wait for neither.
+Sections 1 and 2 can be done in a day. Sections 4–6 make it usable by others; sections 7–9 make the new design work on real data. The two tracks touch different code and can run side by side. Section 3 is the open research problem; it needs neither track, and neither needs it.
 
 ---
 
@@ -166,7 +166,7 @@ Listed most useful first. Items 1 and 2 are the ones that need the owner.
 
 ### Problems
 
-- **Too many manual steps.** Getting from install to a page takes 12 commands: `uv sync`, the model fetch, `UV_OFFLINE=1`, `doctor`, `snapshot.sh`, then 8 pipeline steps. They must be run in order, and a stale step is silently wrong unless `doctor` is run.
+- **Too many manual steps.** Getting from install to a page takes 13 commands: `uv sync`, the model fetch, `UV_OFFLINE=1`, `doctor`, `snapshot.sh`, then 8 pipeline steps. They must be run in order, and a stale step is silently wrong unless `doctor` is run.
 - **Full Disk Access can't be requested.** macOS has no prompt for it and no app can grant it to itself. The user switches it on in System Settings, for the app they run conscience from: Terminal, iTerm, VS Code. Then they have to quit and reopen that app, because macOS doesn't apply the change to an app that's already running.
 - **The model is a separate setup** with the pitfalls in section 2.
 
@@ -251,7 +251,7 @@ One catalogue of failures in one module, used everywhere, each with a test that 
 
 ### Problem
 
-Everything has been measured on one history: one Mac, 47 contacts, Canadian phone numbers, English texts, about 23,000 messages. The README says to expect rough edges. Nobody knows yet how it behaves on someone else's Mac, and the privacy design means nobody but the tester can look at their data.
+Everything has been measured on one history: one Mac, 51 contacts, Canadian phone numbers, English texts, about 19,000 messages. The README says to expect rough edges. Nobody knows yet how it behaves on someone else's Mac, and the privacy design means nobody but the tester can look at their data.
 
 ### Solution
 
@@ -262,7 +262,7 @@ Everything has been measured on one history: one Mac, 47 contacts, Canadian phon
    - someone whose contacts are spread across accounts (iCloud and Google)
    - someone outside Canada, with different phone number formats
 2. **Give them a counts-only report.**
-   - Add `conscience report`. It prints what `doctor`, `verify` and each step already print (counts, checks, timings, versions) and nothing with a name, handle or message text, enforced by the same kind of test the other commands have.
+   - Most of it exists: [scripts/field_report.py](../scripts/field_report.py) runs the steps and prints each one's result, time and memory, and totals, with no name, handle or message text ([testing.md](testing.md)). Add what `doctor` and `verify` found, as counts, and make it a command, `conscience report`, that doesn't rebuild what is already current.
    - The tester reads it and pastes it to you. That is the only thing that ever leaves their Mac, and they see all of it first.
 3. **Ask the same questions every time:**
    - Did `conscience start` get you to the page without help? Where did you get stuck?
@@ -295,7 +295,8 @@ Everything has been measured on one history: one Mac, 47 contacts, Canadian phon
    - `countryInfo` and `admin1CodesASCII` for countries and states or provinces, so "ontario" and "japan" can be placed too.
    - `alternateNames`, filtered to the cities kept, for spellings and nicknames.
 2. **Fetch it once, like the embedding model.**
-   - Add `scripts/fetch_places.py`. It downloads the files from a pinned URL, checks them against a SHA-256 in the repo and stores them in the data folder, so after setup nothing connects.
+   - Add `scripts/fetch_places.py`. It downloads the files, checks them against a SHA-256 in the repo and stores them in the data folder, so after setup nothing connects.
+   - Don't pin GeoNames' own URLs: it rebuilds those files daily, so a hash of one stops matching the next day. Publish a dated extract, cut down to the columns and rows used, as a release of this repo, and pin that. CC BY allows it, with credit and a note that it was changed.
    - `doctor` gains a check that the files are present and match. Credit GeoNames in the README and on the page.
 3. **Add a table** `place_coords`, holding:
    - `place` (the M3 name) and `geonameid`
@@ -363,7 +364,7 @@ A wrong pick puts someone's story on the wrong continent, and it looks certain o
 - **The globe is a mock-up only.** It lives in a design file outside the repo, made for review. `conscience visual` still opens the existing graph and timeline page.
 - **The mock-up breaks the offline rule.** It loads its fonts from Google Fonts and its Earth image from the design tool. The real page ([conscience/visual/page/](../conscience/visual/page/)) is built with no downloaded library and makes no network requests, so the globe has to work the same way.
 - **The controls went.** The first concept let you click a place to turn the globe to it, with the people tied to it. Matching the reference screenshot removed that, so the current version has no controls.
-- **The data will be thin.** The owner's history has 7 kept places for 238 people, so most of the globe will be dark. That suits the idea, but the page must not imply more than it knows.
+- **The data will be thin.** The owner's history has 7 kept places for 250 people, so most of the globe will be dark. That suits the idea, but the page must not imply more than it knows.
 - **The wording can overclaim.** A place in the messages is somewhere someone *mentioned*, not proof of where they live.
 - **It hasn't been looked at.** The mock-up has only been checked by reading its code, not viewed in a browser.
 

@@ -66,6 +66,7 @@ Nothing leaves your machine. Setup downloads the dependencies and two models onc
 - [testing.md](docs/testing.md): running the tests
 - [architecture.md](docs/architecture.md) and [structure.md](docs/structure.md): how it fits together, and where each file lives
 - [milestone.md](docs/milestone.md): progress, measurements and the reasoning behind each decision
+- [next-steps.md](docs/next-steps.md): what is missing today, and the plan for it
 
 ## License
 

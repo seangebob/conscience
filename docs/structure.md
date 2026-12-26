@@ -123,7 +123,8 @@ scripts/
 └── unread.sh            unread messages, without marking them read (text)
 
 tests/                   one file per module or stage; tests/fixtures/ holds the test-only helpers
-docs/                    roadmap.md (the plan), milestone.md (status and measurements),
+docs/                    roadmap.md (the original plan), next-steps.md (what comes next),
+                         milestone.md (status and measurements),
                          scaling.md (finding 27's benchmark), setup.md, results.md,
                          privacy.md, engineering.md, testing.md (moved
                          out of the README), these docs
