@@ -47,8 +47,13 @@ def responsible_app(pid: int | None = None) -> str:
     Walks up the process tree to the outermost .app, since a shell started by
     VS Code is granted access through VS Code, not through itself.
     """
+    return responsible_process(pid)[0]
+
+
+def responsible_process(pid: int | None = None) -> tuple[str, int | None]:
+    """The app `responsible_app` names, and its process id when it was found."""
     pid = pid if pid is not None else os.getppid()
-    app = ""
+    app, app_pid = "", None
     for _ in range(24):  # bounded: pid 1 ends the walk, but never loop forever
         try:
             out = subprocess.run(
@@ -62,6 +67,7 @@ def responsible_app(pid: int | None = None) -> str:
         ppid, _, comm = out.partition(" ")
         if ".app/" in comm:
             app = comm[: comm.index(".app/") + 4].split("/")[-1][: -len(".app")]
+            app_pid = pid
         try:
             pid = int(ppid)
         except ValueError:
@@ -70,7 +76,26 @@ def responsible_app(pid: int | None = None) -> str:
             break
     if not app and os.environ.get("TERM_PROGRAM") == "vscode":
         app = "Visual Studio Code"
-    return app or "your terminal app"
+    return (app or "your terminal app"), app_pid
+
+
+def process_started(pid: int) -> float | None:
+    """When a process started, in seconds since the epoch; None if it can't be read."""
+    try:
+        out = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True,
+                             text=True, timeout=5, env={**os.environ, "LC_ALL": "C"}).stdout
+        return datetime.strptime(" ".join(out.split()), "%a %b %d %H:%M:%S %Y").timestamp()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def check_offline() -> Check:
+    from conscience import failures
+
+    ok = os.environ.get("UV_OFFLINE", "").lower() in ("1", "true")
+    failure = failures.not_offline()
+    return Check("uv kept offline", ok, "UV_OFFLINE=1" if ok else failure.message, failure.fix,
+                 advisory=True)
 
 
 def check_data_dir_local() -> Check:
@@ -170,6 +195,8 @@ def no_contacts_database() -> bool:
 
 
 def check_contacts_access() -> Check:
+    from conscience import failures
+
     candidates = contacts_dbs()
     readable = [p for p in candidates if _readable_db(p)[0]]
     if readable:
@@ -182,6 +209,7 @@ def check_contacts_access() -> Check:
         "Contacts databases readable",
         bool(readable),
         detail,
+        failures.no_contacts().fix if not candidates and no_contacts_database() else
         "Covered by the same Full Disk Access grant as above (the separate "
         "Contacts permission governs the Contacts API, not these files).\n"
         "       Without it, M2 has no names and the graph shows raw phone numbers.",
@@ -432,6 +460,7 @@ def run_checks() -> list[Check]:
     app = responsible_app()
     return [
         check_sqlite(),
+        check_offline(),
         check_netguard(),
         check_data_dir_local(),
         check_messages_access(app),

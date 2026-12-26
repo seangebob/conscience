@@ -32,7 +32,9 @@ conscience/
 ├── db.py                data paths, read-only snapshot access, the cloud-sync refusal
 ├── derived.py           every derived table, in teardown order
 ├── doctor.py            preflight: disk access, snapshot present and current, models ready
+├── failures.py          every failure a user can meet: one message, one fix (docs/troubleshooting.md)
 ├── netguard.py          blocks every non-loopback connection and DNS lookup
+├── start.py             `conscience start`: access, the copy, each step not current, the page
 │
 ├── sources/             M1, Apple-specific reading
 │   ├── base.py              the contract any message source implements
