@@ -294,7 +294,7 @@ def cmd_retrieve(person: str | None = None) -> int:
     return 0 if verify_retrieve.report(findings) else 1
 
 
-def cmd_narrate(person: str | None = None) -> int:
+def cmd_narrate(person: str | None = None, *, warn_memory: bool = True) -> int:
     # Ask the local model about every selected relationship. Counts only, unless asked for one
     # person's.
     from conscience.db import MEMORY_DB, open_memory
@@ -311,7 +311,7 @@ def cmd_narrate(person: str | None = None) -> int:
     from conscience.start import SUMMARY_RAM_GB, ram_gb
 
     ram = ram_gb()
-    if ram and ram < SUMMARY_RAM_GB:
+    if warn_memory and ram and ram < SUMMARY_RAM_GB:
         print(f"conscience: {failures.little_memory(ram, SUMMARY_RAM_GB)}", file=sys.stderr)
     mem = open_memory(MEMORY_DB)
     tick = lambda i, n: print(f"  asking about relationship {i} of {n}…",  # noqa: E731

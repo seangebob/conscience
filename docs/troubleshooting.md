@@ -1,6 +1,6 @@
 # When something goes wrong
 
-Every message below is printed the same way by `conscience start`, by the step that meets it, and by `doctor`. Each says what happened and the one thing to do. The wording lives in [conscience/failures.py](../conscience/failures.py), and a test checks that this page lists exactly the failures the code knows.
+`conscience start` and the steps print the messages below. `doctor` checks for many of the same problems, and words some of them as a check: "Messages database readable", for example. Each message says what happened and the one thing to do. The wording lives in [conscience/failures.py](../conscience/failures.py), and a test checks that this page lists exactly the failures the code knows.
 
 None of these messages names a person or quotes a message.
 

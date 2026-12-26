@@ -97,6 +97,19 @@ def test_access_given_to_another_app_names_the_one_conscience_runs_inside(no_acc
     assert "Access goes to the app conscience runs inside: here that is Terminal" in out
 
 
+def test_the_right_app_switched_on_after_the_wrong_one_still_needs_a_restart(no_access, capsys,
+                                                                            monkeypatch):
+    # The pane opened again for the wrong app: that is the time to compare with now.
+    run_without(capsys, monkeypatch, time.time() - 7200)
+    (no_access / start.ASKED).write_text(f"{time.time() - 3600:.0f}\n")       # an hour ago
+    restarted = time.time() - 1800
+    _, out, opened = run_without(capsys, monkeypatch, restarted)
+    assert opened == [1] and failures.wrong_app("Terminal").message in out
+    code, out, opened = run_without(capsys, monkeypatch, restarted)           # not since
+    assert code == 1 and opened == []
+    assert failures.not_restarted("Terminal").message in out
+
+
 def test_access_given_clears_what_was_asked(live, capsys, monkeypatch):
     data, messages = live
     (messages / "chat.db").chmod(0o000)
@@ -121,6 +134,9 @@ def test_no_messages_history_says_so_and_does_not_ask_for_access(live, capsys):
     (messages / "chat.db").unlink()
     code, out = run(capsys)                       # `run` fails the test if the pane opens
     assert code == 1 and failures.no_messages(str(messages)).message in out
+    check = doctor.check_messages_access("Terminal")       # and `doctor` gives the same advice
+    said = failures.no_messages(str(messages))
+    assert not check.ok and (check.detail, check.fix) == (said.message, said.fix)
 
 
 # --- the copy and the build ------------------------------------------------------------
@@ -132,6 +148,7 @@ def test_a_stale_copy_says_how_to_take_a_new_one(live, capsys):
     os.utime(chat, (later, later))                # Messages wrote after the copy
     code, out = run(capsys)
     assert code == 0 and failures.copy_stale().fix in out
+    assert doctor.check_snapshot_fresh().fix == failures.copy_stale().fix
 
 
 def test_a_stale_build_says_it_is_rebuilding(demo, capsys):
@@ -141,6 +158,16 @@ def test_a_stale_build_says_it_is_rebuilding(demo, capsys):
     assert code == 0
     assert "Contacts, or your corrections in overrides.toml, changed since the last build" in out
     assert "Rebuilding from the current copy" in out
+
+
+def test_a_step_run_again_after_failing_does_not_say_the_data_changed(demo, capsys, monkeypatch):
+    from conscience import unfinished
+
+    assert run(capsys)[0] == 0
+    monkeypatch.setattr(unfinished, "steps", lambda: {"resolve"})
+    code, out = run(capsys)
+    assert code == 0 and "== resolve\n" in out
+    assert "changed since the last build" not in out
 
 
 def test_a_short_history_says_so_and_the_page_is_still_written(demo, capsys, monkeypatch):
@@ -194,6 +221,14 @@ def test_little_memory_warns_before_the_summaries(demo, capsys, monkeypatch):
     code, out = run(capsys)
     assert code == 0
     assert "This Mac has 8 GB of memory; summaries need about 16 GB" in out
+
+
+def test_start_warns_of_little_memory_only_once(demo, capfd, monkeypatch):
+    monkeypatch.setattr(llm, "Ollama", StandInModel)
+    monkeypatch.setattr(start, "ram_gb", lambda: 8.0)
+    assert start.start(open_page=False, open_pane=lambda: None) == 0
+    said = capfd.readouterr()
+    assert (said.out + said.err).count("This Mac has 8 GB of memory") == 1
 
 
 # --- the Mac and the setup -------------------------------------------------------------
