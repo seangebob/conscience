@@ -7,6 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 
 from conscience.graph.build import group_posts, mentions_by_author
+from conscience.graph.locate import AMBIGUOUS
 from conscience.signal.frequency import WEEK, corpus_span
 
 ACTIVE_WINDOW = 8        # weeks: long enough to bridge a quiet fortnight, short enough to fade
@@ -84,6 +85,30 @@ def _narrations(conn, tables: set[str]) -> dict:
                       for m, mid in zip(c.cited, ids[where])],
         })
     return out
+
+
+def _positions(conn, tables: set[str]) -> dict[str, dict]:
+    # {place: where it is, or the status that says why not}. A database from before the lookup has none.
+    if "place_coords" not in tables:
+        return {}
+    fields = ("status", "lat", "lon", "kind", "country", "by")
+    return {place: dict(zip(fields, row)) for place, *row in conn.execute(
+        "SELECT place, status, lat, lon, kind, country, chosen_by FROM place_coords")}
+
+
+def _add_places(nodes: list[dict], edges: list[dict], positions: dict[str, dict]) -> None:
+    # Where each place is, and who named it, most first. Being named is not proof anyone lives there.
+    named_by = defaultdict(list)
+    for e in edges:
+        if e["kind"] == "mentions":
+            for place, person in ((e["source"], e["target"]), (e["target"], e["source"])):
+                named_by[place].append({"id": person, "count": e["weight"]})
+    for node in nodes:
+        if node["kind"] == "place":
+            where = positions.get(node["label"])
+            node["where"] = where
+            node["unsure"] = where is not None and where["status"] == AMBIGUOUS
+            node["named_by"] = sorted(named_by[node["id"]], key=lambda n: (-n["count"], n["id"]))
 
 
 def build(conn: sqlite3.Connection) -> dict:
@@ -178,6 +203,7 @@ def build(conn: sqlite3.Connection) -> dict:
         edge = {"source": key[0], "target": key[1], "kind": kind, "weight": weight, "activity": act}
         seen[key] = edge
         edges.append(edge)
+    _add_places(nodes, edges, _positions(conn, tables))
 
     start = datetime.fromtimestamp(origin, timezone.utc)
     return {"weeks": weeks, "origin": origin, "start": start.strftime("%Y-%m-%d"),
