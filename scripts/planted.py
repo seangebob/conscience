@@ -16,7 +16,7 @@ DEFAULT_CACHE = Path.home() / "Library" / "Caches" / "conscience" / "planted-jud
 
 
 def main(argv=None, out=None, embedder=None, model=None) -> int:
-    parser = argparse.ArgumentParser(description="Does the checker catch a made-up sentence? Measured on sentences planted on")
+    parser = argparse.ArgumentParser(description="Does the checker catch a made-up sentence? Measured on sentences planted on the demo history.")
     parser.add_argument("--variants", nargs="+", choices=list(trial.VARIANTS), default=["current"])
     parser.add_argument("--no-judge", action="store_true", help="similarity only")
     parser.add_argument("--list", action="store_true", help="print each planted sentence")
