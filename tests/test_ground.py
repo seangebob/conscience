@@ -18,7 +18,7 @@ from conscience.narrate.prompt import build
 from conscience.retrieve.select import build_selections
 from tests.fixtures.fake_embedder import FakeEmbedder
 from tests.fixtures.story import ADA, BOB, FAKE, story  # noqa: F401  (story is a fixture)
-from tests.test_narrate import FakeLLM, person
+from tests.test_narrate import FakeLLM, person, stand_in  # noqa: F401  (a fixture)
 
 
 @pytest.fixture
@@ -551,6 +551,28 @@ def test_ground_with_the_judge_prints_counts_only(story, tmp_path, monkeypatch, 
     assert "every judge's answer is the one it gave: all of them" in out.out
     assert "secretword" not in out.out + out.err and "dinner" not in out.out + out.err
 
+
+
+def test_ground_refuses_a_server_not_confirmed_private_and_records_nothing(
+        story, stand_in, tmp_path, monkeypatch, capsys):
+    """Without the model, ground falls back to similarity alone. A server that
+    answers but is not confirmed private is not that: it stops, and says why."""
+    import conscience.db
+    import conscience.retrieve.embed as embed
+    from conscience.__main__ import main
+    from tests.test_narrate import _Ollama
+
+    build_selections(story, model_id=FAKE)
+    narrate(story, FakeLLM(["You and them discussed the plan. [1]"] * 4))
+    story.commit()
+    monkeypatch.setattr(embed, "Embedder", FakeEmbedder)
+    monkeypatch.setattr(llm, "HOST", stand_in)
+    monkeypatch.setattr(conscience.db, "MEMORY_DB", tmp_path / "memory.db")
+    assert main(["ground"]) == 1
+    assert "refusing the local model server" in capsys.readouterr().err
+    assert _Ollama.chats == []
+    runs = story.execute("SELECT 1 FROM sqlite_master WHERE name = 'ground_runs'").fetchone()
+    assert not runs or not story.execute("SELECT 1 FROM ground_runs").fetchone()
 
 # --- M7.3: the owner's labels ---------------------------------------------------------------
 

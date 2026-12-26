@@ -360,6 +360,8 @@ def cmd_ground(label: bool = False, examples: bool = False, n: int = 5,
         return 0
     try:
         judge = llm.Ollama()
+    except llm.NotPrivate:
+        raise                        # a privacy failure stops it; it is never worked around
     except ModelUnavailable as error:
         if require_model:
             raise

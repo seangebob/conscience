@@ -86,7 +86,9 @@ QUICK = {
                         "test_a_sentence_without_a_citation_is_rejected_not_repaired",
                         "test_a_server_off_this_machine_is_refused_before_anything_is_sent",
                         "test_a_clean_narration_passes_every_check",
-                        "test_the_setup_hint_starts_ollama_with_its_cloud_features_off"],
+                        "test_the_setup_hint_starts_ollama_with_its_cloud_features_off",
+                        "test_a_server_not_confirmed_private_is_refused_with_what_to_do",
+                        "test_the_real_check_refuses_the_stand_in_and_sends_it_nothing"],
     # M7: the check, and saying so when it fails
     "test_ground.py": ["test_a_fresh_judged_run_passes_every_invariant", "test_a_verifier_below_the_bar_says_so",
                        "test_agreement_is_scored_on_the_held_out_half_only"],

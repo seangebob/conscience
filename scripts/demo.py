@@ -87,7 +87,8 @@ def main(argv=None, out=None) -> int:
         if step in NEEDS_MODEL:
             ready = model_ready() if ready is None else ready
             if not ready:
-                print(f"\n=== {step}: skipped — the local model is not running (docs/setup.md, step 9)",
+                print(f"\n=== {step}: skipped — the local model is not ready"
+                      " (`uv run python -m conscience doctor` says why; docs/setup.md, step 9)",
                       file=out, flush=True)
                 continue
         print(f"\n=== {step}", file=out, flush=True)

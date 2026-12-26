@@ -95,6 +95,11 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    uv run python -m conscience narrate
    ```
    Run the server this way rather than with the Ollama app or `brew services`. With Ollama's defaults, its server contacts ollama.com for its cloud features, and the app checks for updates every hour (it updated itself once during this project). The network log caught both ([privacy.md](privacy.md)). With `OLLAMA_NO_CLOUD=1` and no app, it reaches nothing.
+
+   This is checked, not only advised. Before `narrate` or `ground` asks the model anything, they look up the process listening on its port. They go on only if it is your own `ollama serve`, started with `OLLAMA_NO_CLOUD=1`; otherwise they stop and say why, having sent nothing. `doctor` runs the same check and fails on it. Three things trip it:
+   - **An `ollama` command with no server running.** `ollama pull` or `ollama list` can start the Ollama app, which then takes the port. Start `OLLAMA_NO_CLOUD=1 ollama serve` first, and keep its window open.
+   - **The app at login.** Turn it off in System Settings › General › Login Items.
+   - **An app that won't quit.** If Quit Ollama in the menu bar, or `osascript -e 'quit app "Ollama"'`, is refused, run `pkill -x Ollama`.
    A local model (Qwen3.5 9B, served by Ollama on 127.0.0.1 only, with its step-by-step "thinking" turned off) writes a few sentences about each relationship from the windows `retrieve` picked. Every sentence must end with the numbers of the messages behind it. One that doesn't, or that cites a message it was never shown, is rejected and counted, never repaired, and the database refuses it as well. The model is pinned to one build; `doctor` says whether it is installed. Counts only.
 
    To read what it wrote about someone, each sentence over the messages it cites, and the lines it was not allowed to keep, run this in your own terminal:

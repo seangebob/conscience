@@ -381,12 +381,15 @@ def check_local_model() -> Check:
 
     Advisory: nothing before M6 needs it, and installing it is the owner's
     call. Asking the server which models it has is a loopback request, which
-    the network guard allows.
+    the network guard allows. But a server that answers and is not confirmed
+    private fails: that is the privacy promise, not a setup step.
     """
     from conscience.narrate import llm
 
     try:
         llm.Ollama()
+    except llm.NotPrivate as error:
+        return Check("Local language model is private", False, error.reason, error.fix)
     except llm.ModelUnavailable as error:
         return Check("Local language model (M6)", False, str(error).split("\n")[0],
                      f"Set it up once — the only step that downloads: {llm.SETUP}",

@@ -13,11 +13,20 @@ there.
 
 Installing Ollama and pulling the model are the owner's setup steps, like
 `scripts/fetch_model.py`. Nothing here downloads.
+
+Answering on 127.0.0.1 is not enough: the Ollama app's server answers there
+too, and reaches ollama.com. So before anything is asked, the process
+listening on the port is looked up, and only a plain `ollama serve` of this
+user, started with OLLAMA_NO_CLOUD=1, is used (`confirm_private`).
 """
 
 import json
+import os
+import re
+import subprocess
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 
@@ -46,6 +55,114 @@ SETUP = (f"brew install ollama, then keep `OLLAMA_NO_CLOUD=1 ollama serve` runni
 
 class ModelUnavailable(RuntimeError):
     pass
+
+
+class NotPrivate(ModelUnavailable):
+    """A server answers, but nothing confirms it keeps to this machine: a
+    privacy failure, never a reason to carry on without it quietly."""
+
+    def __init__(self, reason: str, fix: str):
+        super().__init__(f"refusing the local model server: {reason}; nothing of yours"
+                         f" was sent to it. {fix}")
+        self.reason, self.fix = reason, fix
+
+
+# Absolute paths: a PATH that put another `ps` first could answer for it.
+LSOF, PS = "/usr/sbin/lsof", "/bin/ps"
+# The app starts its own server as a child of itself. Its `ollama` is also the
+# one on PATH (/usr/local/bin/ollama links into the app), so the program alone
+# can't tell the app's server from one the owner started: the parent can.
+APP = "/Ollama.app/Contents/MacOS/"
+# Ollama reads the variable as a Go bool; only the plain spellings of true count here.
+NO_CLOUD = re.compile(r"(?:^|\s)OLLAMA_NO_CLOUD=(\S*)")
+RUN_PRIVATELY = "keep `OLLAMA_NO_CLOUD=1 ollama serve` running in a terminal instead"
+QUIT_APP = ("Quit the Ollama app (menu bar › Quit Ollama; if it will not quit:"
+            f" `pkill -x Ollama`), and {RUN_PRIVATELY}")
+
+
+@dataclass(frozen=True)
+class Listener:
+    """A process listening on the model's port, as lsof and ps report it."""
+    pid: int
+    uid: int
+    executable: str
+    command: str
+    parent: str         # the parent's executable: the app, for the app's own server
+    environment: str    # what `ps -E` adds after the command: empty when it can't be read
+
+
+def _run(*argv: str) -> str:
+    try:
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+    return done.stdout
+
+
+def listeners(port: int) -> list[Listener]:
+    """Every process listening on `port`, read from lsof (no DNS, no port names)."""
+    found, pid = {}, None
+    for line in _run(LSOF, "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpu").splitlines():
+        if line[:1] == "p" and line[1:].isdigit():
+            pid = int(line[1:])
+            found.setdefault(pid, -1)
+        elif line[:1] == "u" and line[1:].isdigit() and pid is not None:
+            found[pid] = int(line[1:])
+    out = []
+    for pid, uid in found.items():
+        executable = _run(PS, "-ww", "-o", "comm=", "-p", str(pid)).strip()
+        command = _run(PS, "-ww", "-o", "command=", "-p", str(pid)).rstrip("\n")
+        full = _run(PS, "-ww", "-E", "-o", "command=", "-p", str(pid)).rstrip("\n")
+        environment = full[len(command):] if command and full.startswith(command) else ""
+        ppid = _run(PS, "-o", "ppid=", "-p", str(pid)).strip()
+        parent = _run(PS, "-ww", "-o", "comm=", "-p", ppid).strip() if ppid.isdigit() else ""
+        out.append(Listener(pid, uid, executable, command, parent, environment))
+    return out
+
+
+def private_problem(found: list[Listener], uid: int) -> tuple[str, str] | None:
+    """None when every process on the port is this user's own `ollama serve`
+    started with OLLAMA_NO_CLOUD=1; otherwise why not, and what to do.
+
+    The environment comes from `ps -E` as one line, so a value with a space in
+    it could imitate the variable. That is the owner's own process: this guards
+    against a server started the wrong way, not against one built to deceive."""
+    if not found:
+        return ("a server answers on the model's port, but no process of yours is listening"
+                " there, so nothing confirms it is private",
+                f"It may be another user's, or forwarded from elsewhere: stop it, and {RUN_PRIVATELY}")
+    for p in found:
+        stop = f"Stop it (Ctrl-C in its terminal, or `kill {p.pid}`), and {RUN_PRIVATELY}"
+        if APP in p.parent:
+            return (f"the server on the model's port is the Ollama app's (pid {p.pid}),"
+                    " which reaches ollama.com and checks for updates", QUIT_APP)
+        if p.uid != uid:
+            return (f"the server on the model's port (pid {p.pid}) belongs to another user,"
+                    " so its settings can't be read",
+                    f"Ask them to stop it, and {RUN_PRIVATELY}")
+        if os.path.basename(p.executable) != "ollama" or "serve" not in p.command.split()[1:2]:
+            name = os.path.basename(p.executable) or "unknown"
+            return (f"the process on the model's port (pid {p.pid}, `{name}`) is not"
+                    " `ollama serve`", stop)
+        match = NO_CLOUD.search(p.environment)
+        if not match:
+            return (f"the Ollama server (pid {p.pid}) was started without OLLAMA_NO_CLOUD=1,"
+                    " so its cloud features are on", stop)
+        if match.group(1).lower() not in ("1", "true"):
+            return (f"the Ollama server (pid {p.pid}) was started with"
+                    f" OLLAMA_NO_CLOUD={match.group(1)}, not 1, so its cloud features may be on",
+                    stop)
+    return None
+
+
+def confirm_private(host: str) -> None:
+    """Raise NotPrivate unless the server at `host` is confirmed private."""
+    port = urllib.parse.urlsplit(host).port
+    problem = private_problem(listeners(port), os.getuid()) if port else (
+        f"no port in {host}, so the process serving it can't be looked up",
+        f"Use the default, {HOST}")
+    if problem:
+        raise NotPrivate(*problem)
 
 
 @dataclass(frozen=True)
@@ -93,6 +210,9 @@ class Ollama:
                 f"{MODEL} here is build {found[MODEL][:12]}, not the pinned {DIGEST[:12]}."
                 " Every narration and M7's numbers are tied to the pinned build: pull that"
                 " one, or change the pin in conscience/narrate/llm.py on purpose.")
+        # Looked up after it answers, so "nothing there" keeps its own message;
+        # asking which models it has sends nothing of the owner's.
+        confirm_private(host)
 
     def generate(self, system: str, user: str, *, seed: int, think: bool = THINK,
                  num_predict: int | None = None) -> Reply:
