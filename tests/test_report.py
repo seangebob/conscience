@@ -572,3 +572,19 @@ def test_the_command_passes_its_flags_on(monkeypatch, flags, asked):
 
 def test_the_tests_never_point_at_the_real_folder(built):
     assert memdb.DATA_DIR == built
+
+
+@pytest.mark.parametrize("locked", [False, True], ids=["no database", "locked database"])
+def test_only_contacts_that_cannot_be_read_fail_the_report(built, ran, monkeypatch, locked):
+    # The real Contacts check, on a folder of the test's own.
+    book = doctor.ADDRESSBOOK_DIR
+    assert book.parent == built.parent and not list(book.iterdir())
+    if locked:
+        (book / "AddressBook-v22.abcddb").touch(mode=0o000)
+    monkeypatch.setattr(doctor, "run_checks", lambda: [doctor.check_contacts_access()])
+    code, text = run()
+    said = section(text, "doctor")
+    if locked:
+        assert code == 1 and "- FAIL: Contacts databases readable" in said
+    else:
+        assert code == 0 and "- warn: Contacts databases readable" in said
