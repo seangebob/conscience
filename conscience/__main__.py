@@ -393,9 +393,15 @@ def cmd_places(n: int, rejected: bool) -> int:
         print("No places extracted yet. Run `uv run python -m conscience graph` first.")
         return 1
     day = lambda ts: datetime.fromtimestamp(ts).strftime("%Y-%m-%d")  # noqa: E731
-    print(f"{'place':<28} {'kind':<5} {'says':>5} {'msgs':>5} {'who':>4}  span")
+    where_is = {}
+    if mem.execute("SELECT 1 FROM sqlite_master WHERE name = 'place_coords'").fetchone():
+        where_is = {place: f"{lat:.2f}, {lon:.2f} {country}" if lat is not None
+                    else status.replace("_", " ")
+                    for place, status, lat, lon, country in mem.execute(
+                        "SELECT place, status, lat, lon, country FROM place_coords")}
+    print(f"{'place':<28} {'kind':<5} {'says':>5} {'msgs':>5} {'who':>4}  {'span':<22}  on the map")
     for name, label, mentions, messages, people, caps, first, last, why in rows:
-        note = f"   [dropped: {why}]" if why else ""
+        note = f"  [dropped: {why}]" if why else f"  {where_is.get(name, 'not looked up')}"
         print(f"{name[:28]:<28} {label:<5} {mentions:>5} {messages:>5} {people:>4}  "
               f"{day(first)}..{day(last)}{note}")
     kept = mem.execute("SELECT count(*) FROM place_candidates WHERE kept = 1").fetchone()[0]

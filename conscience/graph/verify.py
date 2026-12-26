@@ -3,6 +3,7 @@
 import json
 import sqlite3
 
+from conscience.graph import gazetteer, locate
 from conscience.resolve.verify import Finding, _q
 
 WEAK_EVIDENCE = 1     # a place only one person ever named is thin
@@ -69,6 +70,30 @@ def check_places_are_reachable(conn) -> Finding:
     return Finding("every place was named by someone", stranded == 0,
                    "all places reachable" if not stranded
                    else f"{stranded} place(s) with no one behind them")
+
+
+def check_places_have_a_position_or_a_reason(conn) -> Finding:
+    # Every kept place is on the map or says why not, so none is silently left off.
+    name = "every place has a position or a reason"
+    if not _has(conn, "place_coords"):
+        return Finding(name, False, "places not looked up yet",
+                       "Run `uv run python -m conscience graph --no-places`", advisory=True)
+    kept = ("SELECT name FROM place_candidates WHERE kept = 1" if _has(conn, "place_candidates")
+            else "SELECT NULL AS name WHERE 0")
+    wrong = _q(conn, f"""SELECT (SELECT count(*) FROM ({kept}) k WHERE NOT EXISTS
+                                 (SELECT 1 FROM place_coords c WHERE c.place = k.name))
+        + (SELECT count(*) FROM place_coords WHERE place NOT IN ({kept}))""")
+    if wrong:
+        return Finding(name, False, f"{wrong} place(s) missing, or no longer kept",
+                       "Re-run `conscience graph`")
+    waiting = _q(conn, f"SELECT count(*) FROM place_coords WHERE status = '{locate.NO_LIST}'")
+    if waiting:
+        return Finding(name, False, f"{waiting} place(s) waiting for the place list",
+                       f"Run `{gazetteer.FETCH}` once, then"
+                       " `uv run python -m conscience graph --no-places`", advisory=True)
+    total = _q(conn, "SELECT count(*) FROM place_coords")
+    placed = _q(conn, f"SELECT count(*) FROM place_coords WHERE status = '{locate.PLACED}'")
+    return Finding(name, True, f"{placed} of {total} on the map, the rest say why not")
 
 
 def check_undirected_edges_are_single(conn) -> Finding:
@@ -141,7 +166,8 @@ def review_isolated_people(conn) -> Finding:
 
 
 INVARIANTS = [check_evidence_exists, check_nodes_have_people, check_weights_match_m2,
-              check_places_are_reachable, check_undirected_edges_are_single,
+              check_places_are_reachable, check_places_have_a_position_or_a_reason,
+              check_undirected_edges_are_single,
               check_copresence_evidence_covers_both_people,
               check_gaps_are_recorded]
 REVIEWS = [review_thin_places, review_isolated_people]

@@ -4,6 +4,8 @@ import tempfile
 # Must come before anything imports conscience.db: no test may ever reach the real data directory.
 _ISOLATED = tempfile.mkdtemp(prefix="conscience-tests-")
 os.environ["CONSCIENCE_DATA_DIR"] = _ISOLATED
+# Nor the fetched place list: results must not depend on whether this Mac has it.
+os.environ["CONSCIENCE_PLACES_DIR"] = os.path.join(_ISOLATED, "places")
 
 import pytest  # noqa: E402
 
