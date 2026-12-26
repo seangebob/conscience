@@ -4,7 +4,8 @@ One command for someone who is not the owner: check the Mac, ask for access
 (and stop there, since macOS applies it only after a restart), copy the
 messages, build each layer that is not already current, write the summaries
 if the local model is ready and private, and open the page. Run twice, it
-builds nothing the second time.
+builds nothing the second time. The summaries are optional: if they fail
+partway, it says so and still opens the page.
 
 It prints counts only, like every step it runs. Its own lines name the app
 that needs access and the data folder, never a person or a message.
@@ -85,7 +86,8 @@ def is_demo() -> bool:
 def access(open_pane=None, out=None) -> None:
     """Full Disk Access can't be asked for: open the pane, say what to switch on, stop.
 
-    A Mac with no Contacts database has nothing more to unlock, so it goes on without."""
+    A Mac with no Contacts database has nothing more to unlock, so it goes on without.
+    One with no Messages database has nothing to build from: it stops, and says that."""
     app = doctor.responsible_app()
     messages, contacts = doctor.check_messages_access(app), doctor.check_contacts_access()
     if messages.ok and contacts.ok:
@@ -94,6 +96,12 @@ def access(open_pane=None, out=None) -> None:
         say("  No Contacts database on this Mac: names may be missing, and people shown by"
             " phone number or email.", out)
         return
+    if doctor.no_messages_database():
+        raise Stop(
+            f"There is no Messages history on this Mac: no chat.db in {doctor.MESSAGES_DIR}."
+            " Full Disk Access is not what is missing.\n"
+            "  Open Messages, sign in, and let your conversations arrive. Then run"
+            " `uv run python -m conscience start` again.")
     (open_pane or _open_pane)()
     raise Stop(
         f'conscience needs Full Disk Access to read Messages and Contacts.'
@@ -195,6 +203,25 @@ def run_step(step: str) -> int:
             "narrate": cli.cmd_narrate, "ground": cli.cmd_ground}[step]()
 
 
+def summary_step(step: str) -> str | None:
+    """Run `narrate` or `ground`: None if it worked, otherwise why not. The page doesn't
+    need them, so whatever the model or its server does, `start` goes on to write it."""
+    from conscience import __main__ as cli
+    from conscience.narrate.llm import ModelUnavailable
+    from conscience.netguard import NetworkBlocked
+
+    try:
+        code = cli.tracked(step, lambda: run_step(step))
+    except NetworkBlocked:
+        raise                         # an attempt to leave this Mac is never a detail
+    except (ModelUnavailable, OSError) as error:
+        return f"{type(error).__name__}: {error}"
+    except Exception as error:
+        # Only its kind: what it says could quote a reply, or a message.
+        return type(error).__name__
+    return None if code == 0 else f"exit {code}"
+
+
 def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = True,
           out=None, open_pane=None) -> int:
     from conscience import __main__ as cli
@@ -238,9 +265,8 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
                 " `conscience start --refresh` takes a new one.", out)
 
         ran: set[str] = set()
-        steps = BUILD + (SUMMARIES if problem is None else ())
-        for step in steps:
-            if step in BUILD and current(step, ran):
+        for step in BUILD:
+            if current(step, ran):
                 say(f"\n== {step}: current, skipped", out)
                 continue
             say(f"\n== {step}", out)
@@ -251,8 +277,24 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
                     " fixed.", out)
                 return code
             ran.add(step)
+        failed = None
         if problem is not None:
             say(f"\n== narrate, ground: {problem}", out)
+        else:
+            for step in SUMMARIES:
+                say(f"\n== {step}", out)
+                why = summary_step(step)
+                if why is None:
+                    ran.add(step)
+                    continue
+                failed = step
+                left = ("Summaries already written are kept; any new ones have not been checked."
+                        if step == "narrate" else
+                        "The summaries are written, but have not been checked.")
+                say(f"\n  `{step}` failed ({why}). {left} The page doesn't need them. To finish"
+                    " them, run `uv run python -m conscience start` again with the local model"
+                    " running.", out)
+                break
 
         suggestions = count("SELECT count(*) FROM merge_suggestions")
         if suggestions:
@@ -264,7 +306,8 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
         if code == 0:
             built = "nothing rebuilt: everything was current" if not ran else (
                 "built: " + ", ".join(s for s in PIPELINE if s in ran))
-            say(f"\nconscience start: done ({built}).", out)
+            say("\nconscience start: done" + (", without all the summaries" if failed else "")
+                + f" ({built}).", out)
         return code
     except Stop as stop:
         say(f"\nconscience start: {stop}", out)

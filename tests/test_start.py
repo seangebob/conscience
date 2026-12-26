@@ -6,6 +6,8 @@ check, which needs a folder that is not a demo's: there, a demo history
 stands in for the live Messages and Contacts, and snapshot.sh copies it.
 """
 
+import http.client
+import json
 import shutil
 import sqlite3
 import subprocess
@@ -363,3 +365,104 @@ def test_contacts_that_are_there_but_locked_still_ask_for_access(live, capsys, l
     out = capsys.readouterr().out
     assert code == 1 and opened == [1] and "Full Disk Access" in out
     assert not (data / "snapshots").exists()
+
+
+# --- a summary step that fails: the page is still written ------------------------------------
+
+def model_that_fails(error, after: int, on_judge: bool = False):
+    """The stand-in model, until `after` answers have been given; then `error`."""
+    from conscience.ground import judge
+
+    class Fails(StandInModel):
+        answered = 0
+
+        def generate(self, system, user, *, seed, **kw):
+            if (system == judge.SYSTEM) == on_judge:
+                if Fails.answered == after:
+                    raise error
+                Fails.answered += 1
+            return super().generate(system, user, seed=seed, **kw)
+    return Fails
+
+
+@pytest.mark.parametrize("error, says", [
+    (llm.NotPrivate("no process of yours is listening on the model's port", "Start it again"),
+     "no process of yours is listening"),
+    (ConnectionResetError(54, "Connection reset by peer"), "Connection reset by peer"),
+    (http.client.IncompleteRead(b"PARTIAL REPLY"), "IncompleteRead"),
+    (json.JSONDecodeError("Expecting value", "PARTIAL REPLY", 0), "JSONDecodeError"),
+], ids=["server gone", "reset", "cut off", "not JSON"])
+def test_a_model_that_dies_partway_leaves_the_page_and_says_so(demo, monkeypatch, capsys,
+                                                               error, says):
+    monkeypatch.setattr(llm, "Ollama", model_that_fails(error, after=2))
+    code, out = run(capsys)
+    assert code == 0, out
+    assert says in out and "PARTIAL REPLY" not in out
+    assert "`narrate` failed" in out and "conscience start` again" in out
+    assert "== ground\n" not in out
+    assert "done, without all the summaries" in out
+    assert (demo / "visual" / "index.html").exists()
+    conn = sqlite3.connect(demo / "memory.db")
+    assert conn.execute("SELECT count(*) FROM narrations").fetchone()[0] == 2     # kept
+    conn.close()
+    monkeypatch.setattr(llm, "Ollama", StandInModel)
+    code, out = run(capsys)                       # and the next run finishes them
+    assert code == 0 and "== retrieve: current, skipped" in out and "== ground\n" in out
+    assert "without all the summaries" not in out
+
+
+def test_a_judge_that_dies_leaves_the_page_and_says_the_sentences_are_unchecked(
+        demo, monkeypatch, capsys):
+    monkeypatch.setattr(llm, "Ollama",
+                        model_that_fails(TimeoutError("timed out"), after=0, on_judge=True))
+    code, out = run(capsys)
+    assert code == 0, out
+    assert "`ground` failed" in out and "not been checked" in out
+    assert (demo / "visual" / "index.html").exists()
+
+
+def test_a_summary_step_that_returns_an_error_leaves_the_page_too(demo, monkeypatch, capsys):
+    monkeypatch.setattr(llm, "Ollama", StandInModel)
+    real = start.run_step
+    monkeypatch.setattr(start, "run_step", lambda step: 1 if step == "narrate" else real(step))
+    code, out = run(capsys)
+    assert code == 0 and "`narrate` failed" in out
+    assert (demo / "visual" / "index.html").exists()
+
+
+def test_a_blocked_connection_during_a_summary_still_stops_the_run(demo, monkeypatch, capsys):
+    """Something tried to reach outside this Mac: never a detail beside a finished page."""
+    from conscience.netguard import NetworkBlocked
+
+    monkeypatch.setattr(llm, "Ollama", model_that_fails(NetworkBlocked("example.com"), after=0))
+    with pytest.raises(NetworkBlocked):
+        run(capsys)
+    assert not (demo / "visual").exists()
+
+
+# --- no Messages database -------------------------------------------------------------------
+
+@pytest.mark.parametrize("folder", ["empty", "missing"])
+def test_with_no_messages_database_it_says_so_and_does_not_ask_for_access(live, capsys, folder):
+    data, messages = live
+    (messages / "chat.db").unlink()
+    if folder == "missing":
+        messages.rmdir()
+    code, out = run(capsys)                       # `run` fails the test if the pane opens
+    assert code == 1
+    assert "no Messages history on this Mac" in out and "Open Messages" in out
+    assert "Switch on" not in out
+    assert not (data / "snapshots").exists()
+
+
+def test_a_messages_folder_that_cannot_be_listed_still_asks_for_access(live, capsys):
+    """As macOS leaves it without Full Disk Access: whether chat.db is there can't be known."""
+    _, messages = live
+    messages.chmod(0o000)
+    opened = []
+    try:
+        code = start.start(open_page=False, open_pane=lambda: opened.append(1))
+    finally:
+        messages.chmod(0o700)
+    out = capsys.readouterr().out
+    assert code == 1 and opened == [1] and "Switch on" in out
