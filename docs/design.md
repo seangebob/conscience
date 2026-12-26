@@ -206,6 +206,43 @@ Gives each kept place a position, or the reason it has none. A wrong pick looks 
 | `MUCH_LARGER` | `10` | Times the population. Judgement for the factor: at 10, 253 of the list's 36,400 names are caught, "Holland" among them. |
 | `SMALL_TOWN` | `15_000` | People. The size below which a town is in the list only to put a name in doubt. Without it, 408 names moved to a small town: "Bruges" went to one in France. |
 
+### `conscience/graph/choose.py`
+Decides which of several places a name means, or that it is too close to call. Each place gets a score, and the best is used only if it leads every other by `MARGIN`. The scores are in powers of ten, so a lead of 1 means ten times as likely.
+
+- **Size:** the power of ten of its population.
+- **Home:** the country of the owner's own number, or else of more than half the numbers they write to, and the city there they name most. Together these add at most 1, so living near a place never settles its name against one just as large.
+- **Places named with it:** the certain places named in the same chat within a day. Home is left out: someone in Toronto names Toronto beside everything. One day of this isn't enough, because "flying from Guelph to London" could mean England.
+- **Another name** makes a place harder to pick, but not easier to rule out. "Odessa" is a city in Texas, and also a spelling of Odesa in Ukraine.
+
+So for someone in Toronto, "London" is asked about, with Ontario's offered first. It is placed in Ontario only if they often name somewhere like Guelph with it.
+
+**How often it is wrong.** 110 shared names were each given a meaning for someone living in Ontario, England, Texas, Australia and India, or "ask" where nobody could be sure. 27 more cases name other places beside them. One person's judgement, written down before the scoring was run on them, and public names only (`tests/fixtures/meant.tsv`, `meant_beside.tsv`). `tests/test_choose.py` checks these figures.
+
+| Names | Placed rightly | Placed somewhere else | Placed, but should ask | Asked, rightly | Asked, but was clear |
+|---|---|---|---|---|---|
+| Used to set the numbers | 45 | 0 | 3 | 46 | 18 |
+| Held out, first run | 96 | 4 | 4 | 82 | 84 |
+| Held out, after the fix | 95 | 0 | 4 | 82 | 89 |
+| Written after that, before the fix was run on them | 40 | 0 | 5 | 88 | 62 |
+
+- **The first held-out run found a flaw:** "Odessa" went to Texas for everyone. The last row is the fair test of the fix.
+- **It asks about nearly half the names whose meaning is clear.** That is the price of `MARGIN`, and each costs one keypress.
+- **Four of the last row's five** put "Delta" in Nigeria's Delta state, which counts everyone living there. The numbers weren't changed for it, because that would have used up the last fair test.
+- **It can only weigh places in the list.** The list has no English counties, so "Surrey" has one match, in British Columbia, and is placed there even for someone in England. "Sudbury" doesn't offer Ontario's, which the list calls Greater Sudbury. `places --change` can set such a name aside, but can't add a place.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MARGIN` | `1.0` | Ten times as likely. Judgement: a wrong pin looks certain, and asking is cheap. |
+| `COUNTRY` | `0.5` | With `NEAR`, no more than `MARGIN`, so home alone can't decide between equals. From a grid of 972 settings on the first row's names: all of those with the fewest mistakes had `NEAR` at 0.5, and most had this at 0.5. |
+| `NEAR` | `0.5` | As above. |
+| `BESIDE` | `2.0` | From the same grid. What people name together says more than where they live. |
+| `OTHER_NAME` | `2.0` | From the same grid, where 1.5 to 2.5 did about equally well. |
+| `REGION` | `0.5` | A region's population is everyone in it, so it would beat its own cities. The grid did as well with 0, but then "Victoria" leans further toward the Australian state for a Canadian. |
+| `FADE_KM` | `500` | Nearness falls to about a third over this distance. From the same grid; 300 asks more. |
+| `FEWEST` | `1_000` | People, for a place whose population the list doesn't know. |
+| `BESIDE_SECONDS` | `86_400` | A day either way. Judgement. |
+| `ENOUGH_DAYS` | `3` | Days with a place named beside it before that counts in full, so one trip doesn't decide. Judgement. |
+
 ### `conscience/graph/choices.py`
 The owner's choices, in `places.toml` in the data folder: which place a name means, or "none" for none of those offered. They aren't in `overrides.toml`, because `resolve` has to run again when that changes, and that clears the summaries. Choosing a place changes only positions. A file that can't be read is an error and is never overwritten.
 
