@@ -37,7 +37,7 @@ The first time, `start` opens System Settings at Full Disk Access and stops: mac
 
 `uv run python -m conscience report` prints a report you can share if you're testing conscience or need help: counts and check results, with no names, numbers or messages ([docs/testers.md](docs/testers.md)).
 
-The steps it runs, one at a time, as [docs/setup.md](docs/setup.md) describes them:
+The steps `start` runs, one at a time, as [docs/setup.md](docs/setup.md) describes them:
 
 ```sh
 uv run python -m conscience doctor      # names the app that needs Full Disk Access
