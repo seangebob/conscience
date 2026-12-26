@@ -5,6 +5,7 @@ import sqlite3
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 
+from conscience.graph import drop_positions
 from conscience.retrieve import drop_selections
 
 MODEL = "en_core_web_sm"
@@ -197,7 +198,7 @@ def extract_places(conn: sqlite3.Connection, nlp=None, *,
         conn.execute("BEGIN IMMEDIATE")
     try:
         drop_selections(conn)   # M5 anchors windows to these places
-        conn.execute("DROP TABLE IF EXISTS place_coords")
+        drop_positions(conn)
         conn.execute("DROP TABLE IF EXISTS place_mentions")
         conn.execute("DROP TABLE IF EXISTS place_candidates")
         for stmt in SCHEMA:

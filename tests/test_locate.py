@@ -115,7 +115,8 @@ def test_without_the_list_the_graph_is_built_and_says_what_to_fetch(mem):
     assert mem.execute("SELECT status FROM place_coords").fetchone()[0] == "no_list"
     found = finding(mem)
     assert not found.ok and found.advisory and gazetteer.FETCH in found.fix
-    assert gazetteer.FETCH in build.format_report(report)
+    printed = build.format_report(report)
+    assert gazetteer.FETCH in printed and locate.LOCATE in printed and "{" not in printed
 
 
 def test_a_place_left_out_without_a_reason_fails(mem):

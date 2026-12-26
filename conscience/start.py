@@ -189,7 +189,7 @@ def count(sql: str) -> int:
 
 
 def places_waiting() -> bool:
-    # The list was fetched, or this lookup was added, after the graph was built.
+    # The list, your choices or this lookup are newer than what the graph has.
     from conscience.graph import gazetteer, locate
 
     if gazetteer.problems():
@@ -297,6 +297,11 @@ def start(*, no_narrate: bool = False, refresh: bool = False, open_page: bool = 
         if "graph" not in ran and places_waiting():
             say("\n== places: looking them up in the place list", out)
             cli.cmd_locate()
+        unclear = count("SELECT count(*) FROM place_coords WHERE status = 'ambiguous'")
+        if unclear:
+            say(f"\n  {unclear:,} place name(s) could be more than one place, and are left off the map:"
+                " `uv run python -m conscience places --ambiguous` asks which (it shows message"
+                " text: run it yourself).", out)
         failed = None
         if problem is not None:
             say(f"\n== narrate, ground: skipped. {problem}", out)

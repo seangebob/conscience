@@ -188,13 +188,16 @@ A candidate is dropped if it is a contact's name (the most common mistake), an o
 Which place list is used, pinned by size and hash, and how it is read. It never downloads. The list sits beside the embedding model and not in the data folder: it isn't personal, and the demo, which has its own data folder, reads the same copy.
 
 ### `conscience/graph/locate.py`
-Gives each kept place a position, or the reason it has none. A wrong pick looks certain on a map, so a name that could be two places is marked ambiguous and never settled by size.
+Gives each kept place a position, or the reason it has none. A wrong pick looks certain on a map, so a name that could be two places is placed only if the owner says which, or if `choose.py` finds evidence that clearly favours one. Otherwise it is marked ambiguous.
 
 - A place's own name is tried first, and its other names only if nothing has that name. "Waterloo" is also an old nickname for Austin, Texas.
 - A much larger place that also goes by the name puts it in doubt. Without this, "Holland" would be placed in Michigan with certainty, because the list calls the country "The Netherlands". The cost is that Kanata, a suburb of Ottawa, becomes ambiguous: it is also another name for Canada.
 - Matches close together are one place, and the city is used: Singapore is both a country and a city.
 - `KNOWN` settles short names by hand ("ny", "uk", and "usa", which is also in Japan and Tanzania). "New York" is there because only the state has exactly that name; the list calls the city "New York City".
 - Buildings, and areas too large for one point such as the EU, are never placed.
+- The owner's choices are applied first, and win even over a name with one match. They and the certain names are the evidence for the rest. A place that `choose.py` settled is never evidence for another, so one guess can't support the next.
+- `place_options` holds every place a name could be, likeliest first, for `ask.py` to offer.
+- `place_lookup` records which list and which choices were used, so `start` and `verify` can tell when to look again.
 - Without the list, the graph still builds, and `verify` says what is waiting. `places --locate` does the lookup alone, and `start` runs it by itself once the list is there. Rebuilding the graph would mark the summaries unfinished, though only positions changed.
 
 | Threshold | Value | Why |
@@ -202,6 +205,17 @@ Gives each kept place a position, or the reason it has none. A wrong pick looks 
 | `SAME_PLACE_KM` | `50` | Judgement. Wide enough for a country and its only city: Singapore's two entries are 10 km apart, Luxembourg's 16. The province and city of Quebec are 580 km apart and stay ambiguous. |
 | `MUCH_LARGER` | `10` | Times the population. Judgement for the factor: at 10, 253 of the list's 36,400 names are caught, "Holland" among them. |
 | `SMALL_TOWN` | `15_000` | People. The size below which a town is in the list only to put a name in doubt. Without it, 408 names moved to a small town: "Bruges" went to one in France. |
+
+### `conscience/graph/choices.py`
+The owner's choices, in `places.toml` in the data folder: which place a name means, or "none" for none of those offered. They aren't in `overrides.toml`, because `resolve` has to run again when that changes, and that clears the summaries. Choosing a place changes only positions. A file that can't be read is an error and is never overwritten.
+
+### `conscience/graph/ask.py`
+Asks the owner about each ambiguous name, most mentioned first, with up to three of the messages that name it. Asking costs one keypress, and a wrong pin looks certain on a map, so anything unclear comes here. "None of them" is an answer too, because the list leaves out most towns under 15,000 people: Paris, Ontario isn't in it. Each answer is saved as it is given.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `SHOWN` | `8` | Places offered at once. Judgement: a screen's worth. |
+| `SNIPPETS` | `3` | Messages shown for each name: the first, a middle one and the last. |
 
 ### `conscience/graph/verify.py`
 Checks that cited messages exist, that weights match M2, that every recorded loss is a gap, and that every place has a position or a reason it has none.

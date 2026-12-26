@@ -10,8 +10,8 @@ Written 2026-12-23. This lists what is wrong or missing today, and how to fix ea
 | 4 | [`conscience start`](#4-conscience-start-usable-by-someone-who-isnt-the-owner) | medium | 2 | **built** (#34); not yet run on a Mac new to it |
 | 5 | [Clear messages for common failures](#5-clear-messages-for-common-failures) | medium | 4 (alongside) | **built** (#35), all but partial history |
 | 6 | [Testers](#6-testers) | medium | 4, 5 | the report and guide are **built** (#37); no testers yet |
-| 7 | [Offline place lookup](#7-offline-place-lookup) | medium | nothing | **built** (#38); ambiguous names wait for section 8 |
-| 8 | [Ambiguous place names](#8-ambiguous-place-names) | medium | 7 |  |
+| 7 | [Offline place lookup](#7-offline-place-lookup) | medium | nothing | **built** (#38) |
+| 8 | [Ambiguous place names](#8-ambiguous-place-names) | medium | 7 | **built** (#42) |
 | 9 | [The globe in `conscience visual`](#9-the-globe-in-conscience-visual) | large | 7, 8 |  |
 
 Sections 1 and 2 can be done in a day. Sections 4–6 make it usable by others; sections 7–9 make the new design work on real data. The two tracks touch different code and can run side by side. Section 3 is the open research problem; it needs neither track, and neither needs it.
@@ -332,6 +332,15 @@ The plan as it was written:
 ---
 
 ## 8. Ambiguous place names
+
+**Built**, with these changes from the plan below:
+
+- **Choices are in `places.toml`,** not `overrides.toml`. A change to `overrides.toml` makes `resolve` run again, which clears the summaries.
+- **It asks more than the plan expected.** A wrong pin looks certain and an answer takes one keypress, so where the evidence isn't clear the likeliest place is offered first and not used.
+- **The owner's address isn't read.** That would mean storing a new piece of personal data. Phone numbers' countries and the most-mentioned certain city are used.
+- **`places --ambiguous` asks and saves the answer,** so no file has to be edited by hand. `places --change NAME` decides one again.
+
+The plan as it was written:
 
 ### Problem
 

@@ -90,6 +90,9 @@ def check_places_have_a_position_or_a_reason(conn) -> Finding:
     if waiting:
         return Finding(name, False, f"{waiting} place(s) waiting for the place list",
                        f"Run `{gazetteer.FETCH}` once, then `{locate.LOCATE}`", advisory=True)
+    if locate.waiting(conn):
+        return Finding(name, False, "looked up with an older place list, or before your last choice",
+                       f"Run `{locate.LOCATE}`", advisory=True)
     total = _q(conn, "SELECT count(*) FROM place_coords")
     placed = _q(conn, f"SELECT count(*) FROM place_coords WHERE status = '{locate.PLACED}'")
     return Finding(name, True, f"{placed} of {total} on the map, the rest say why not")

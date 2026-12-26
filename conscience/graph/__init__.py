@@ -4,6 +4,8 @@ import sqlite3
 
 # Children first: an edge points at nodes, a gap points at a node.
 GRAPH_OBJECTS = [
+    ("table", "place_lookup"),
+    ("table", "place_options"),
     ("table", "place_coords"),
     ("table", "edges"),
     ("table", "graph_gaps"),
@@ -13,6 +15,12 @@ GRAPH_OBJECTS = [
 # Everything this layer owns, for M1 and M2 to tear down when they rebuild.
 ALL_OBJECTS = GRAPH_OBJECTS + [("table", "place_mentions"),
                                ("table", "place_candidates")]
+
+
+def drop_positions(conn: sqlite3.Connection) -> None:
+    # Where the places are, keeping the places.
+    for name in ("place_lookup", "place_options", "place_coords"):
+        conn.execute(f"DROP TABLE IF EXISTS {name}")
 
 
 def drop_graph(conn: sqlite3.Connection) -> None:

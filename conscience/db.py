@@ -13,6 +13,7 @@ CHAT_DB = SNAPSHOT_DIR / "chat.db"
 CONTACTS_DIR = SNAPSHOT_DIR / "contacts"
 MEMORY_DB = DATA_DIR / "memory.db"
 OVERRIDES = DATA_DIR / "overrides.toml"   # your corrections (M2.7); holds handles, so it lives with the data
+PLACE_CHOICES = DATA_DIR / "places.toml"  # which place a name means, where you have said
 
 
 # Set on folders synced by iCloud Drive, Dropbox, Google Drive or OneDrive.
