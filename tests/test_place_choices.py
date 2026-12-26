@@ -60,10 +60,12 @@ def answers(*given):
 def test_choices_are_kept_exactly_and_only_for_the_owner(folder):
     assert choices.load() == {}
     choices.save('st. "john\'s"\\', 6324729)
+    choices.save("odd\x7fname", 7)
     choices.save("münchen", None)
     choices.save("münchen", 2867714)
     choices.save("eu", None)
-    assert choices.load() == {'st. "john\'s"\\': 6324729, "münchen": 2867714, "eu": None}
+    assert choices.load() == {'st. "john\'s"\\': 6324729, "münchen": 2867714, "eu": None,
+                              "odd\x7fname": 7}
     choices.forget("eu")
     choices.forget("never there")
     assert "eu" not in choices.load()
@@ -76,7 +78,7 @@ def test_choices_are_kept_exactly_and_only_for_the_owner(folder):
 def test_a_file_that_cannot_be_read_is_an_error_and_is_left_alone(text):
     db.PLACE_CHOICES.write_text(text)
     for act in (choices.load, lambda: choices.save("paris", 1), lambda: choices.forget("london")):
-        with pytest.raises(choices.ChoicesError):
+        with pytest.raises(choices.ChoicesError, match="delete the file"):
             act()
     assert db.PLACE_CHOICES.read_text() == text
 
@@ -192,6 +194,46 @@ def test_the_session_shows_each_place_and_saves_the_answer(london):
 def test_none_later_and_stop(london, given, kept):
     assert ask.session(london, read=answers(*given), out=io.StringIO()) == len(kept)
     assert choices.load() == kept
+
+
+@pytest.fixture
+def many(london, monkeypatch):
+    # 17 places called London, as the list has 17 Belmonts. The largest is first: ids 1 to 17.
+    entries = [e for e in PLACES if e.name != "London"] + [
+        gazetteer.Entry(i, "city", "London", 0.0, i * 5.0, "US", f"A{i}", 1_000_000 - i, ())
+        for i in range(1, 18)]
+    monkeypatch.setattr(gazetteer, "load", lambda: entries)
+    locate.look_up_again(london)
+    return london, entries
+
+
+@pytest.mark.parametrize("asked", ["session", "change"])
+@pytest.mark.parametrize("given, chosen", [(("m", "9"), 9), (("m", "m", "17"), 17), (("m", "3"), 3)])
+def test_a_place_past_the_first_screen_can_be_chosen_and_outlives_a_rebuild(many, asked, given, chosen):
+    conn, entries = many
+    out, read = io.StringIO(), answers(*given)
+    assert (ask.session(conn, read=read, out=out) if asked == "session" else
+            ask.change(conn, "london", read=read, out=out)) == 1
+    assert "m. show more (9 left)" in out.getvalue() and "\n  9. London" in out.getvalue()
+    build.build_graph(conn, entries=entries)
+    assert status(conn) == ("placed", chosen, "owner")
+    build.build_graph(conn, entries=entries)
+    assert status(conn) == ("placed", chosen, "owner")
+
+
+def test_only_what_has_been_shown_can_be_chosen(many):
+    out = io.StringIO()
+    assert ask.session(many[0], read=answers("9", "q"), out=out) == 0
+    assert "Type a number from 1 to 8, m, n, Enter or q." in out.getvalue()
+    assert choices.load() == {}
+
+
+def test_more_is_offered_only_while_there_is_more(many):
+    out, prompts, left = io.StringIO(), [], ["m", "m", "m", "q"]
+    ask.session(many[0], read=lambda prompt: (prompts.append(prompt), left.pop(0))[1], out=out)
+    assert ["/m/" in p for p in prompts] == [True, True, False, False]
+    assert out.getvalue().count("show more") == 2
+    assert "Type a number from 1 to 17, n, Enter or q." in out.getvalue()
 
 
 def test_with_nothing_unclear_it_says_so(london):

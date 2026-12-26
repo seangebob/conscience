@@ -251,7 +251,7 @@ Asks the owner about each ambiguous name, most mentioned first, with up to three
 
 | Threshold | Value | Why |
 |---|---|---|
-| `SHOWN` | `8` | Places offered at once. Judgement: a screen's worth. |
+| `SHOWN` | `8` | Places offered at once. Judgement: a screen's worth. `m` shows the next ones, numbered on, because 120 of the list's names have more: Belmont has 17. |
 | `SNIPPETS` | `3` | Messages shown for each name: the first, a middle one and the last. |
 
 ### `conscience/graph/verify.py`
