@@ -13,6 +13,7 @@ Where everything lives. For how the pieces fit together, see [architecture.md](a
 ├── memory.db                              everything derived (M1–M7)
 ├── overrides.toml                         your corrections to M2 (merges, names, services)
 ├── review.md                              written by scripts/review_run.py; holds message text
+├── report-STEP.log                        a step that failed in `conscience report`; may hold names
 └── visual/                                conscience visual's page: holds message text
     └── messages*.js                       every message, only with `conscience visual --messages`
 
@@ -35,6 +36,7 @@ conscience/
 ├── failures.py          every failure a user can meet: one message, one fix (docs/troubleshooting.md)
 ├── netguard.py          blocks every non-loopback connection and DNS lookup
 ├── start.py             `conscience start`: access, the copy, each step not current, the page
+├── report.py            `conscience report`: a counts-only report a tester can send
 │
 ├── sources/             M1, Apple-specific reading
 │   ├── base.py              the contract any message source implements
@@ -113,7 +115,6 @@ scripts/
 ├── fetch_model.py       the one download: the embedding model, hash-checked
 ├── demo.py              build the demo history and run every step on it
 ├── variety.py           run every step on each of variety.py's made-up histories
-├── field_report.py      run the steps on your snapshot; a counts-only report to share
 ├── planted.py           score the checker on the planted sentences
 ├── netlog.py            the operating system's log of a run's connections: must show none outside
 ├── offline_demo.sh      the wifi-off run, ready to screen-record: offline check, demo, page
@@ -127,6 +128,7 @@ scripts/
 tests/                   one file per module or stage; tests/fixtures/ holds the test-only helpers
 docs/                    roadmap.md (the original plan), next-steps.md (what comes next),
                          milestone.md (status and measurements),
+                         testers.md (for someone trying it on their own messages),
                          design.md (each file's choices and thresholds),
                          scaling.md (finding 27's benchmark), setup.md, results.md,
                          privacy.md, engineering.md, testing.md (moved

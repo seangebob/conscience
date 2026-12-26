@@ -1,0 +1,411 @@
+# `conscience report`: what a tester can send. Made-up histories only.
+
+import contextlib
+import re
+import shutil
+import sqlite3
+from contextlib import closing
+from io import StringIO
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+from conscience import __main__ as cli
+from conscience import db as memdb
+from conscience import doctor, report, start, unfinished
+from conscience.demo import history
+from conscience.narrate import llm
+from conscience.retrieve import model
+from tests.test_start import no_model, point_at, private_words
+
+ROOT = Path(__file__).resolve().parents[1]
+ROW = re.compile(r"^\| (\w+) \| ([a-z ]+) \| ([\d.]+|-) \| (\d+|-) \|$", re.M)
+HANDLE, NAME = "+16135550142", "Ada Lovelace"
+
+
+def results(text: str) -> dict[str, str]:
+    return {step: result for step, result, _, _ in ROW.findall(text) if step != "step"}
+
+
+def section(text: str, title: str) -> list[str]:
+    return text.split(f"\n## {title}\n\n", 1)[1].split("\n\n## ", 1)[0].strip().splitlines()
+
+
+def run(**options) -> tuple[int, str]:
+    out = StringIO()
+    return report.report(out=out, **options), out.getvalue()
+
+
+@pytest.fixture(scope="module")
+def first(tmp_path_factory):
+    # One real report on a history nothing has been built from. The tests below work on copies.
+    if model.problems():
+        pytest.skip(f"embedding model not fetched: run {model.FETCH}")
+    folder = tmp_path_factory.mktemp("report") / "demo"
+    history.build(folder)
+    aside = StringIO()
+    with pytest.MonkeyPatch.context() as patch, contextlib.redirect_stderr(aside):
+        point_at(folder, patch)
+        patch.setattr(llm, "Ollama", no_model)
+        code, text = run()
+    return SimpleNamespace(folder=folder, code=code, text=text, aside=aside.getvalue())
+
+
+def healthy():
+    return [doctor.Check("All well", True, "fine")]
+
+
+@pytest.fixture
+def built(first, tmp_path, monkeypatch):
+    # A copy of the built history, with a doctor that finds nothing wrong.
+    folder = tmp_path / "demo"
+    shutil.copytree(first.folder, folder)
+    point_at(folder, monkeypatch)
+    monkeypatch.setattr(llm, "Ollama", no_model)
+    monkeypatch.setattr(doctor, "run_checks", healthy)
+    return folder
+
+
+@pytest.fixture
+def ran(monkeypatch):
+    # Records the steps asked for instead of running them.
+    steps = []
+
+    def record(step, folder, logs, extra=()):
+        steps.append((step, tuple(extra)))
+        log = logs / f"{step}.txt"
+        log.write_text("")
+        return {"step": step, "exit": 0, "seconds": 1.0, "MB": 1.0, "log": log}
+
+    monkeypatch.setattr(report, "run_step", record)
+    return steps
+
+
+# --- the whole report ----------------------------------------------------------------------
+
+def test_the_first_report_builds_what_is_missing(first):
+    assert results(first.text) == {**dict.fromkeys(start.BUILD, "passed"), "narrate": "not built",
+                                   "ground": "not built", "visual": "passed"}
+    timed = {step: (seconds, mb) for step, _, seconds, mb in ROW.findall(first.text)}
+    assert timed["narrate"] == ("-", "-") and "-" not in timed["graph"]
+    assert (first.folder / "visual" / "index.html").exists()
+
+
+def test_the_report_holds_nothing_about_anyone(first):
+    words = private_words(first.folder)
+    assert len(words) > 100                       # names, handles and texts to look for
+    assert not [w for w in words if w in first.text]
+    assert str(Path.home()) not in first.text and str(first.folder.parent) not in first.text
+    assert report.LEFT_OUT not in first.text      # and it didn't need the safety net
+
+
+def test_the_counts_are_the_database_s(first):
+    lines = section(first.text, "Counts")
+    with closing(sqlite3.connect(first.folder / "memory.db")) as conn:
+        messages = conn.execute("SELECT count(*) FROM messages").fetchone()[0]
+        places = conn.execute("SELECT count(*) FROM place_candidates WHERE kept = 1").fetchone()[0]
+    assert f"- messages: {messages:,}" in lines and f"- places: {places}" in lines
+    # Only the model's steps haven't run: any other "-" is a query that no longer fits the tables.
+    assert {line for line in lines if line.endswith(": -")} == {
+        "- relationships summarized: -", "- sentences kept: -", "- sentences refused: -"}
+
+
+def test_every_layer_is_checked(first):
+    layers = [line for line in section(first.text, "verify") if not line.startswith(" ")]
+    assert len(layers) == len(cli.verify_layers()) == 6
+    assert all(re.fullmatch(r"- .+: \d+ ok, \d+ to review, 0 failed", line) for line in layers), layers
+
+
+def test_the_reminder_to_read_it_is_not_part_of_what_is_pasted(first):
+    assert "read this before you send it" in first.aside
+    assert "before you send" not in first.text
+    assert first.text.startswith("# conscience report\n")
+
+
+# --- which steps run -----------------------------------------------------------------------
+
+def test_a_second_report_runs_nothing(built, ran):
+    code, text = run()
+    assert code == 0 and ran == []
+    assert results(text) == {**dict.fromkeys(start.BUILD, "current"), "narrate": "not built",
+                             "ground": "not built", "visual": "current"}
+
+
+def test_an_out_of_date_step_is_marked_and_not_run(built, ran):
+    (built / "overrides.toml").write_text("# a correction, as the owner would add one\n")
+    code, text = run()
+    assert ran == [] and results(text)["resolve"] == "out of date"
+    assert code == 0                              # worth knowing, not a failure
+
+
+def test_an_unfinished_step_runs_again_with_those_built_on_it(built, ran):
+    assert unfinished.track("shape", lambda: 1) == 1
+    code, text = run()
+    assert [step for step, _ in ran] == ["shape", "retrieve"]
+    assert results(text)["graph"] == "current" and results(text)["shape"] == "passed"
+    assert results(text)["visual"] == "out of date"       # written before the steps just run
+
+
+def test_an_unfinished_model_step_is_said_and_left_alone(built, ran):
+    with closing(sqlite3.connect(built / "memory.db")) as conn, conn:
+        conn.execute("CREATE TABLE narrations (id INTEGER)")
+    assert unfinished.track("narrate", lambda: 1) == 1
+    assert results(run()[1])["narrate"] == "not finished"
+    assert ran == []
+
+
+def test_rebuild_runs_every_step_but_the_model_s(built, ran):
+    run(rebuild=True)
+    assert [step for step, _ in ran] == [*start.BUILD, "visual"]
+
+
+def test_the_model_runs_only_when_asked(built, ran):
+    run(with_model=True)
+    assert [step for step, _ in ran] == list(start.SUMMARIES)
+
+
+def test_the_page_is_never_given_every_message(first, built, ran):
+    # The old field report wrote the whole history into the page.
+    assert not list((first.folder / "visual").glob("messages-*.js"))
+    shutil.rmtree(built / "visual")
+    run()
+    assert ran == [("visual", ())]
+
+
+def test_a_page_with_every_message_is_left_as_its_owner_made_it(built, ran):
+    chunk = built / "visual" / "messages-0001.js"
+    chunk.write_text("theirs")
+    run()
+    assert chunk.read_text() == "theirs"
+
+
+def test_without_a_copy_of_the_messages_no_step_runs(tmp_path, monkeypatch, ran):
+    folder = tmp_path / "nothing"
+    point_at(folder, monkeypatch)
+    monkeypatch.setattr(doctor, "run_checks", healthy)
+    code, text = run()
+    assert code == 1 and ran == []
+    assert "conscience start" in text and "\n## doctor\n" in text and "| ingest |" not in text
+    assert not (folder / "memory.db").exists()
+
+
+# --- what doctor and verify found ------------------------------------------------------------
+
+def finding(ok, advisory=False, name="handles mapped", detail="3 of 9"):
+    return SimpleNamespace(name=name, ok=ok, detail=detail, advisory=advisory)
+
+
+def layer(monkeypatch, check):
+    monkeypatch.setattr(cli, "verify_layers",
+                        lambda: [("People (M2)", SimpleNamespace(run_checks=check))])
+
+
+def test_doctor_is_reported_by_check_name_alone(monkeypatch):
+    private = f"{Path.home()}/secret-folder/{NAME}"
+    monkeypatch.setattr(doctor, "run_checks", lambda: [
+        doctor.Check("First", True, private, private),
+        doctor.Check("Second", False, private, private),
+        doctor.Check("Third", False, private, private, advisory=True)])
+    lines, ok = report.doctor_lines()
+    assert lines == ["1 ok, 1 warnings, 1 failed", "- FAIL: Second", "- warn: Third"]
+    assert not ok
+
+
+@pytest.mark.parametrize("check, code", [
+    (doctor.Check("A check", False, "x"), 1),
+    (doctor.Check("A check", False, "x", advisory=True), 0),
+], ids=["failure", "warning"])
+def test_only_a_doctor_failure_fails_the_report(built, ran, monkeypatch, check, code):
+    monkeypatch.setattr(doctor, "run_checks", lambda: [check])
+    assert run()[0] == code
+
+
+def test_a_healthy_mac_s_report_passes_with_the_real_doctor(first, tmp_path, monkeypatch):
+    folder, messages, book = tmp_path / "demo", tmp_path / "Messages", tmp_path / "AddressBook"
+    shutil.copytree(first.folder, folder)
+    point_at(folder, monkeypatch)
+    monkeypatch.setattr(llm, "Ollama", no_model)
+    messages.mkdir()
+    book.mkdir()
+    shutil.copy(folder / "snapshots" / "chat.db", messages / "chat.db")
+    shutil.copy(folder / "snapshots" / "contacts" / "main.abcddb", book / "AddressBook-v22.abcddb")
+    (folder / "snapshots" / "chat.db").chmod(0o400)          # as scripts/snapshot.sh leaves it
+    monkeypatch.setattr(doctor, "MESSAGES_DIR", messages)
+    monkeypatch.setattr(doctor, "ADDRESSBOOK_DIR", book)
+    code, text = run()
+    assert code == 0, text
+    assert not [line for line in section(text, "doctor") if "FAIL" in line]
+    assert "- warn: Local language model (M6)" in text       # a warning, so still 0
+
+
+@pytest.mark.parametrize("found, code, line", [
+    (finding(False), 1, "  - FAIL: handles mapped: 3 of 9"),
+    (finding(False, advisory=True), 0, "  - review: handles mapped: 3 of 9"),
+], ids=["failure", "review"])
+def test_only_a_verify_failure_fails_the_report(built, ran, monkeypatch, found, code, line):
+    layer(monkeypatch, lambda conn: [finding(True), found])
+    got, text = run()
+    assert got == code and line in section(text, "verify")
+
+
+def test_a_layer_that_cannot_be_checked_gives_only_the_kind_of_error(built, ran, monkeypatch):
+    def broken(conn):
+        raise ValueError(f"no such person: {NAME}")
+
+    layer(monkeypatch, broken)
+    code, text = run()
+    assert code == 1 and "- People (M2): could not be checked (ValueError)" in text
+    assert NAME not in text
+
+
+# --- the safety net --------------------------------------------------------------------------
+
+def somebody(folder) -> str:
+    with closing(sqlite3.connect(folder / "memory.db")) as conn:
+        return conn.execute("SELECT name FROM persons WHERE name LIKE '% %'").fetchone()[0]
+
+
+def test_a_line_that_holds_a_name_is_left_out(built, ran, monkeypatch):
+    name = somebody(built)
+    layer(monkeypatch, lambda conn: [finding(False, detail=f"{name.split()[0]} is in two groups"),
+                                     finding(False, name="another", detail="2 of 9")])
+    _, text = run()
+    assert f"  - FAIL: handles mapped: {report.LEFT_OUT}" in text and name.split()[0] not in text
+    assert "  - FAIL: another: 2 of 9" in text    # only that line
+
+
+def test_the_report_s_own_words_are_never_left_out(built, ran):
+    # Macs come with a contact called "Apple Inc.", and the chip is an Apple one.
+    with closing(sqlite3.connect(built / "memory.db")) as conn, conn:
+        conn.execute("UPDATE persons SET name = 'Apple messages People' WHERE name = ?", (somebody(built),))
+    _, text = run()
+    assert report.machine() in text and "- messages: " in text and "- People (M2): " in text
+
+
+def test_a_failure_s_place_is_screened_too(built, monkeypatch):
+    first_name = somebody(built).split()[0]
+    monkeypatch.setattr(report, "run_step", _failing_with(
+        "Traceback (most recent call last):\n"
+        f'  File "/somewhere/{first_name}.py", line 3, in helper\nValueError: x\n'))
+    _, text = run(rebuild=True)
+    assert f"    {report.LEFT_OUT}" in text and first_name not in text
+    assert "error: ValueError (message left out)" in text
+
+
+def test_the_net_knows_every_name_handle_and_place(built):
+    net = report._pattern(report.private_words())
+    with closing(sqlite3.connect(built / "memory.db")) as conn:
+        def column(sql):
+            return [value for (value,) in conn.execute(sql) if value]
+        names = column("SELECT name FROM persons") + column("SELECT name FROM contacts")
+        names += column("SELECT name FROM chats")
+        handles = column("SELECT raw FROM handles") + column("SELECT key FROM person_handles")
+        places = column("SELECT name FROM place_candidates WHERE kept = 1")
+    assert names and handles and places
+    # Places are stored in lowercase; a message would show them capitalized.
+    for word in (*names, *handles, *places, *(place.title() for place in places)):
+        assert report.screened(f"found {word} here", net) == report.LEFT_OUT, word
+
+
+def test_a_handle_that_no_person_has_is_in_the_net_too(built):
+    with closing(sqlite3.connect(built / "memory.db")) as conn, conn:
+        conn.execute("INSERT INTO handles (source, raw) SELECT source, ? FROM handles LIMIT 1", (HANDLE,))
+    net = report._pattern(report.private_words())
+    assert report.screened(f"from {HANDLE}", net) == report.LEFT_OUT
+
+
+def test_a_two_character_name_is_in_the_net(built):
+    with closing(sqlite3.connect(built / "memory.db")) as conn, conn:
+        conn.execute("UPDATE persons SET name = '王伟' WHERE name = ?", (somebody(built),))
+    net = report._pattern(report.private_words())
+    for line in ("found 王伟 here", "昨天王伟说"):      # no spaces around a name in Chinese
+        assert report.screened(line, net) == report.LEFT_OUT
+
+
+def test_the_net_takes_whole_words_only():
+    net = report._pattern({"Sam"})
+    assert report.screened("Sam: 3", net) == report.LEFT_OUT
+    for line in ("Samples: 3", "the same: 3"):
+        assert report.screened(line, net) == line
+    assert report.screened("anything", report._pattern(set())) == "anything"
+
+
+def test_a_name_that_is_also_a_word_matches_only_as_written():
+    net = report._pattern({"Will", "toronto"})
+    assert report.screened("it will pass", net) == "it will pass"
+    for line in ("Will: 3", "Toronto: 3", "toronto: 3"):       # places are stored in lowercase
+        assert report.screened(line, net) == report.LEFT_OUT
+
+
+# --- a step that fails -------------------------------------------------------------------------
+
+def test_a_real_failure_names_the_error_and_place_but_never_its_message(built):
+    # `resolve` refuses this file with a message that quotes the handle.
+    (built / "overrides.toml").write_text(f'[name]\n"tel:{HANDLE}" = ""\n')
+    code, text = run(rebuild=True)
+    assert code == 1 and "`resolve` failed:" in text
+    assert results(text)["ingest"] == "passed" and results(text)["resolve"] == "failed"
+    assert "passed" not in [results(text)[s] for s in ("graph", "shape", "retrieve", "visual")]
+    assert re.search(r"error: \S*OverridesError \(message left out\)", text)
+    assert "at conscience/resolve/overrides.py:" in text
+    assert HANDLE not in text and "non-empty string" not in text and str(built) not in text
+    kept = built / "report-resolve.log"           # the full log, for the owner
+    assert HANDLE in kept.read_text() and (kept.stat().st_mode & 0o777) == 0o600
+    assert "as report-resolve.log in your data folder" in text
+
+
+def _failing_with(log_text):
+    def failing(step, folder, logs, extra=()):
+        log = logs / f"{step}.txt"
+        log.write_text(log_text)
+        return {"step": step, "exit": 1, "seconds": 0.0, "MB": 1.0, "log": log}
+    return failing
+
+
+def test_a_failure_without_a_traceback_shows_none_of_its_output(built, monkeypatch):
+    monkeypatch.setattr(report, "run_step", _failing_with(f"conscience: unknown key tel:{HANDLE}\n"))
+    code, text = run(rebuild=True)
+    assert code == 1 and "no Python traceback" in text and HANDLE not in text
+
+
+def test_a_traceback_is_cut_down_to_its_kind_and_places():
+    home = str(Path.home())
+    log = (f"resolved handles for {NAME}\n"
+           "Traceback (most recent call last):\n"
+           f'  File "{ROOT}/conscience/resolve/people.py", line 120, in build_people\n'
+           '    raise OverridesError(f"conflicting name overrides for {keys}")\n'
+           f'  File "{home}/.venv/lib/python3.13/site-packages/phonenumbers/util.py", line 9, in parse\n'
+           f'  File "{home}/secret-folder/helper.py", line 3, in helper\n'
+           f"conscience.resolve.overrides.OverridesError: conflicting name overrides for tel:{HANDLE}\n"
+           f"  {NAME} appears twice\n")
+    assert report.failure_summary(log) == [
+        "error: conscience.resolve.overrides.OverridesError (message left out)",
+        "  at conscience/resolve/people.py:120 in build_people",
+        "  at phonenumbers/util.py:9 in parse",
+        "  at helper.py:3 in helper"]
+
+
+def test_the_last_of_chained_tracebacks_is_the_one_reported():
+    log = ("Traceback (most recent call last):\n  File \"a.py\", line 1, in first\nKeyError: 'tel:x'\n\n"
+           "During handling of the above exception, another exception occurred:\n\n"
+           "Traceback (most recent call last):\n  File \"b.py\", line 2, in second\nValueError\n")
+    assert report.failure_summary(log) == ["error: ValueError (message left out)", "  at b.py:2 in second"]
+
+
+# --- the command ---------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("flags, asked", [
+    ([], {"rebuild": False, "with_model": False}),
+    (["--rebuild"], {"rebuild": True, "with_model": False}),
+    (["--with-model"], {"rebuild": False, "with_model": True}),
+])
+def test_the_command_passes_its_flags_on(monkeypatch, flags, asked):
+    seen = []
+    monkeypatch.setattr(report, "report", lambda **options: seen.append(options) or 0)
+    assert cli.main(["report", *flags]) == 0
+    assert seen == [asked]
+
+
+def test_the_tests_never_point_at_the_real_folder(built):
+    assert memdb.DATA_DIR == built

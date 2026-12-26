@@ -78,6 +78,16 @@ macOS has no way to ask for Full Disk Access, so `start` opens the settings pane
 | `BASE_SPACE` | `400 * 2**20` | Bytes. The models, the environment and an empty build. |
 | `SPACE_PER_MESSAGE` | `4 * 2**10` | Bytes. The copy and `memory.db`, measured on this history. |
 
+### `conscience/report.py`
+What a tester sends back: counts, step results and check names. [testers.md](testers.md) is the tester's side of it.
+
+- It runs only steps that are missing or didn't finish, and those built on them. A step that is out of date is marked and left alone, because rebuilding clears the summaries. `--rebuild` runs every step, for timings.
+- The page is written only if there is none, and never with every message. An existing page isn't rewritten, since that would drop the messages from one made with `visual --messages`.
+- `doctor`'s checks are given by name only: their details hold folder paths and error text. `verify`'s details are written as counts, so they are shown.
+- A failed step gives the kind of error and where in the code, never the message, which can quote a phone number. The full log stays in the data folder, private to the owner.
+- Text that varies is also searched for every name, handle and place in `memory.db`, and left out if it holds one. This is a safety net for a mistake in a later check, not the main protection. The report's fixed words aren't searched: Macs come with an "Apple Inc." contact, which would hide the chip's name.
+- Names match as written, so "Will" doesn't hide "will". Places match in any case, because they are stored in lowercase. Names in scripts without spaces between words match anywhere in the text.
+
 ### `conscience/messages.py`
 The rules for filtering one person's messages, shared by the terminal script and the page so they always agree. Days are whole local days, the last included. Text is matched with Python's `casefold`, because SQLite only ignores case for English letters and its `LIKE` treats `_` as a wildcard.
 
@@ -462,9 +472,6 @@ Builds the demo and runs every step. `--require-model` fails if the model isn't 
 
 ### `scripts/variety.py`
 Runs every step that needs no model on the varied histories, recording time and memory.
-
-### `scripts/field_report.py`
-Runs the steps on your data and prints a report that is safe to share. For a failure it gives only the kind of error and where in the code, because an error message can quote a phone number.
 
 ### `scripts/planted.py`
 Scores the checker on the planted sentences.

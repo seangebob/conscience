@@ -9,7 +9,7 @@ Written 2026-12-23. This lists what is wrong or missing today, and how to fix ea
 | 3 | [What the checker needs](#3-what-the-checker-needs) | large | 1 |  |
 | 4 | [`conscience start`](#4-conscience-start-usable-by-someone-who-isnt-the-owner) | medium | 2 | **built** (#34); not yet run on a Mac new to it |
 | 5 | [Clear messages for common failures](#5-clear-messages-for-common-failures) | medium | 4 (alongside) | **built** (#35), all but partial history |
-| 6 | [Testers](#6-testers) | medium | 4, 5 |  |
+| 6 | [Testers](#6-testers) | medium | 4, 5 | the report and guide are **built** (#37); no testers yet |
 | 7 | [Offline place lookup](#7-offline-place-lookup) | medium | nothing |  |
 | 8 | [Ambiguous place names](#8-ambiguous-place-names) | medium | 7 |  |
 | 9 | [The globe in `conscience visual`](#9-the-globe-in-conscience-visual) | large | 7, 8 |  |
@@ -263,7 +263,7 @@ Everything has been measured on one history: one Mac, 51 contacts, Canadian phon
    - someone whose contacts are spread across accounts (iCloud and Google)
    - someone outside Canada, with different phone number formats
 2. **Give them a counts-only report.**
-   - Most of it exists: [scripts/field_report.py](../scripts/field_report.py) runs the steps and prints each one's result, time and memory, and totals, with no name, handle or message text ([testing.md](testing.md)). Add what `doctor` and `verify` found, as counts, and make it a command, `conscience report`, that doesn't rebuild what is already current.
+   - **Built:** `conscience report` prints each step's result, totals, and what `doctor` and `verify` found, with no name, handle or message text, and doesn't rebuild what is already there ([testing.md](testing.md)). [testers.md](testers.md) is the guide to send with it, including the questions below.
    - The tester reads it and pastes it to you. That is the only thing that ever leaves their Mac, and they see all of it first.
 3. **Ask the same questions every time:**
    - Did `conscience start` get you to the page without help? Where did you get stuck?
