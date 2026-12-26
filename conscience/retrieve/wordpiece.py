@@ -1,16 +1,5 @@
-"""BERT's uncased WordPiece tokenizer, which is what all-MiniLM-L6-v2 reads.
-
-Written here rather than taken from Hugging Face's `tokenizers`, because that
-package depends on `huggingface-hub` — a client for downloading from their
-servers, with its own native transfer library — which a project whose rule is
-"nothing leaves the machine" has no use for. The algorithm is small and fixed.
-
-It reproduces the Rust implementation that sentence-transformers runs, not the
-older Python one, which differs at the edges: a control character that is also
-whitespace is removed, not turned into a space, and lowercasing happens one
-character at a time, after accents are stripped. The test suite holds it to
-the reference token for token (tests/fixtures/minilm_reference.json).
-"""
+# BERT's WordPiece tokenizer, written here because `tokenizers` pulls in a client for downloading.
+# Tests hold it to the reference.
 
 import re
 import unicodedata

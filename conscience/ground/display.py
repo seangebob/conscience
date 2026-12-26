@@ -1,13 +1,4 @@
-"""Owner-facing view of M7: what the verifier caught, and where it disagrees with you.
-
-For the owner's own terminal only — it prints what a model wrote and the
-messages behind it. This is where the milestone's "3–5 real examples of caught
-fabrications" come from: the owner reads them here and decides which to quote.
-
-Disagreements are shown as well as catches, and say whether the label was one
-the fit was scored on: a verifier is described by its misses as much as by
-what it found.
-"""
+# What the verifier caught and missed. Prints message text: for the owner's own terminal only.
 
 import sqlite3
 import sys

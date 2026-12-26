@@ -1,4 +1,4 @@
-"""M6: the prompt, the parser, and the rule that nothing uncited is ever kept."""
+# M6: the prompt, the parser, and the rule that nothing uncited is ever kept.
 
 import io
 import os
@@ -105,8 +105,7 @@ def test_every_line_is_accounted_for_in_order():
 # --- the prompt ------------------------------------------------------------------
 
 def test_the_wording_cannot_change_without_a_new_version():
-    """M7's numbers are attributed to a prompt version. If the text could drift
-    under a version, they would be attributed to nothing."""
+    # M7's numbers name a prompt version, so the text must not drift under one.
     assert VERSIONS[PROMPT_VERSION] == wording_hash(), (
         "The prompt's wording changed: add a new version to VERSIONS and use it.")
 
@@ -584,8 +583,8 @@ def test_a_server_whose_process_cannot_be_found_is_not_taken_as_private():
 
 
 def test_the_listener_is_read_from_lsof_and_ps(monkeypatch):
-    """Recorded output, shaped as macOS prints it: lsof -F gives a p line and a
-    u line per process; ps -E puts the environment after the command."""
+    # Recorded output, shaped as macOS prints it: lsof -F gives a p line and a u line per process;
+    # ps -E puts the environment after the command.
     asked = []
     out = {
         ("lsof",): "p25385\nu501\nf3\nf4\np777\nu0\nf5\n",
@@ -621,16 +620,15 @@ def test_the_listener_is_read_from_lsof_and_ps(monkeypatch):
 
 
 def test_the_real_check_refuses_the_stand_in_and_sends_it_nothing(stand_in):
-    """No patching: lsof and ps find this test process on the port, which is
-    not `ollama serve`, so nothing is ever asked of it."""
+    # No patching: lsof and ps find this test process on the port, which is not `ollama serve`, so
+    # nothing is ever asked of it.
     with pytest.raises(llm.NotPrivate, match=f"pid {os.getpid()}, .*is not `ollama serve`"):
         llm.Ollama(stand_in)
     assert _Ollama.chats == []
 
 
 def test_a_server_that_takes_the_port_mid_run_is_sent_nothing(stand_in, monkeypatch):
-    """A run lasts minutes. The owner's server was there when it started; by the
-    next request something else (here, this test process) has the port."""
+    # The owner's server was there at the start; by the next request another process has the port.
     real = llm.listeners
     monkeypatch.setattr(llm, "listeners", lambda port: [own()])
     model = llm.Ollama(stand_in)
@@ -855,9 +853,7 @@ def test_the_setup_hint_starts_ollama_with_its_cloud_features_off():
 
 
 def test_only_a_narration_that_kept_nothing_is_asked_again(selected):
-    """One relationship narrated, the other's every attempt came back empty:
-    the next run asks the empty one again — at most ATTEMPTS times, each
-    recorded — and reuses the one that kept its sentences."""
+    # The next run asks only the empty one again, at most ATTEMPTS times.
     rels = selected.execute("SELECT DISTINCT person_id, chat_kind FROM selections"
                             " ORDER BY 1, 2").fetchall()
     assert len(rels) == 2
@@ -886,9 +882,7 @@ def test_only_a_narration_that_kept_nothing_is_asked_again(selected):
 
 
 def test_a_slower_empty_retry_keeps_what_a_faster_run_saved(selected):
-    """Two runs retry the same empty narration. The faster one saves its
-    sentences while the slower one is still asking; the slower one, empty
-    again, must not overwrite them."""
+    # A slower retry that comes back empty must not overwrite what a faster run saved.
     from conscience.db import open_memory
 
     narrate(selected, FakeLLM([CLEAN] + [""] * ATTEMPTS))
@@ -914,9 +908,7 @@ def test_a_slower_empty_retry_keeps_what_a_faster_run_saved(selected):
 
 
 def test_a_retry_whose_prompt_changed_meanwhile_keeps_the_newer_narration(selected):
-    """A retry of an empty narration waits on the model; meanwhile a message in
-    its prompt is edited and another run narrates the new prompt. The retry,
-    empty again and asked about the old prompt, must keep the newer one (#17)."""
+    # A retry about an old prompt must not replace a newer narration (#17).
     from conscience.db import open_memory
 
     narrate(selected, FakeLLM([CLEAN] + [""] * ATTEMPTS))

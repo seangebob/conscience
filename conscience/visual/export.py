@@ -1,24 +1,5 @@
-"""M8: everything the page shows, read from memory.db into one JSON object.
-
-The page is static files and this data, opened from disk: no server, no
-library downloaded, nothing fetched — so it works with wifi off and cannot
-reach anything with it on. Two things are worked out here rather than in the
-browser, so tests can hold them:
-
-  activity   for every person, place and edge, week by week: the share of
-             the last ACTIVE_WINDOW weeks with any message. The scrubber sets
-             each one's opacity from it, which is what makes M4's shapes
-             visible — a fade is a run of zeros, a return is the climb after.
-             An edge counts only its own messages: a pair's posts in a room
-             they share, a person's mentions of that place.
-  citations  every narrated sentence with the messages it cites, laid out
-             exactly as the prompt showed them (M7's evidence), so each
-             citation in the panel opens the real message text — and, with
-             the explorer written, the message in its conversation.
-
-This holds message text, names and handles: it is written to the data folder,
-never the repo, and the command that writes it prints counts only.
-"""
+# M8: everything the page shows, as one JSON object. Holds message text and names: data folder only,
+# never the repo.
 
 import json
 import sqlite3
@@ -53,11 +34,7 @@ def _weekly(rows, origin: int, weeks: int) -> dict:
 
 
 def _edge_evidence(conn, node_activity: dict, place_labels: dict[int, str]):
-    """Each co-presence and mention edge's own posts, from the evidence the graph
-    built it from: the edges table keeps only a sample, which misses weeks.
-
-    Returns ({node: {chat: [ts, …]}}, {(place, person node): [ts, …]}).
-    """
+    # Each edge's own posts. The edges table keeps only a sample, which misses weeks.
     persons = {person: node for node, (_, person, _) in node_activity.items()
                if node not in place_labels}
     self_node = next((node for node, (_, _, is_self) in node_activity.items() if is_self), None)
@@ -189,9 +166,7 @@ def build(conn: sqlite3.Connection) -> dict:
             other = b if a[2] else a
             act = activity(direct.get(other[1], zero))
         elif kind == "co_present":
-            # Lit while both are posting in a room they share — not while each
-            # is busy somewhere else. You read every room you are in, so your
-            # side is the room itself, as your node is always lit.
+            # Lit while both post in a room they share, not while each is busy elsewhere.
             pair = {source: a, target: b}
             act = [0.0] * weeks
             for chat in rooms.get(source, {}).keys() & rooms.get(target, {}).keys():

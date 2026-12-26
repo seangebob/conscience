@@ -1,4 +1,4 @@
-"""scripts/messages.py: one person's messages, filtered."""
+# scripts/messages.py: one person's messages, filtered.
 
 import importlib.util
 import io

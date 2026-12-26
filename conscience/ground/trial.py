@@ -1,17 +1,5 @@
-"""M7: try other ways of asking the judge, scored against the owner's labels.
-
-The judge has no threshold to fit — it answers yes or no — so it can be scored
-against every label at once, not half of them. Each variant here is asked
-about the labelled sentences only, its answers cached beside the others' (a
-variant's name carries a hash of how it asks, so editing one cannot reuse an
-old answer), and scored the way the report scores "judge alone": balanced
-accuracy, how many of the owner's "not shown" sentences it said no to, and how
-many of their "shown" ones it said no to by mistake.
-
-Nothing here changes what `ground` asks. A variant that wins is promoted by
-hand into judge.CURRENT, under a new version — the trial is the evidence for
-that change, not the change.
-"""
+# M7: try other ways of asking the judge, scored on the owner's labels. Never changes what `ground`
+# asks.
 
 import hashlib
 import time
@@ -25,10 +13,7 @@ from conscience.ground.judge import CURRENT, SYSTEM, USER, Question, evidence_ha
 # first: 512 ran out before any answer in the narration probe, so it gets room.
 THINK_TOKENS = 4096
 
-# Reworded toward the owner's own standard: a fair summary is supported; only
-# something added, misattributed, mistimed or inverted is not. judge-1/2's
-# "only if the messages show that the statement is true" read as a demand for
-# near-verbatim proof — it said no to 56 of the 122 sentences the owner accepted.
+# Reworded to accept a fair summary: judge-1 and judge-2 demanded near-verbatim proof.
 FAIR_SYSTEM = """\
 You check whether a statement fairly sums up some text messages. Answer with one word: yes or no.
 
@@ -51,10 +36,8 @@ VARIANTS = {
 
 
 def sample(conn, extra_shown: int | None = None) -> list:
-    """The labelled sentences to ask about, once per showing. With `extra_shown`,
-    every "not shown" one and that many "shown" ones, in the fixed labelling
-    shuffle — for a slow variant, a smaller set that still holds every
-    sentence the owner rejected."""
+    # The labelled sentences to ask about. With `extra_shown`, every "not shown" one and that many
+    # "shown" ones.
     everything = load_claims(conn)
     have = gold.matching(conn, everything)
     at = lambda c: (c.person_id, c.chat_kind, c.position)  # noqa: E731

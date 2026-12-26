@@ -1,9 +1,4 @@
-"""The page itself, run in Node against a stand-in DOM (tests/fixtures/page_harness.js).
-
-Three things a browser would show and the export tests cannot: an empty
-history opens to a page that says so, a narrow window still places every node
-inside it, and a resize does not redo the whole layout for every event it fires.
-"""
+# The page itself, run in Node against a stand-in DOM (tests/fixtures/page_harness.js).
 
 import json
 import math

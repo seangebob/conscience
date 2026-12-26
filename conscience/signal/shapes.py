@@ -1,16 +1,5 @@
-"""M4.2: run the detector over every eligible relationship and keep the answer.
-
-Every changepoint is written with its date and the two messages that bracket
-it — the last one before the change and the first one after. That is the
-milestone's bar, and it is what lets anyone check a detected shift against the
-conversation instead of taking a curve's word for it. `first_after` is NULL
-only when nothing has been said since: a relationship that stopped has no
-"after" message, and inventing one would be the worst kind of evidence.
-
-The current week is left out. The snapshot is taken part-way through it, so its
-count is a fraction of a week's, and a relationship would appear to drop off at
-exactly the moment it was measured.
-"""
+# M4.2: find every eligible relationship's shape, with the messages either side of each change. The
+# unfinished current week is left out.
 
 import sqlite3
 from bisect import bisect_right
@@ -26,10 +15,8 @@ from conscience.signal.changepoints import shape_of
 
 SHAPES = ("steady", "faded", "new", "reawakened", "seasonal")
 CHANGES = ("start", "stop")
-# Shapes that make a claim about who stopped talking to whom. None of the five
-# above do — they are read from volume alone — so this is empty. It exists so
-# that adding one ("one-sided", say) is guarded from the first commit: M4.3's
-# invariant refuses any of these where M2 lost your side of the conversation.
+# Shapes that say who stopped talking to whom. None do yet; M4.3 refuses any listed here where your
+# side was lost.
 DIRECTION_DEPENDENT: tuple[str, ...] = ()
 
 SCHEMA = [
@@ -78,12 +65,8 @@ def _drop(conn: sqlite3.Connection) -> None:
 
 
 def _brackets(conn, changes: dict[tuple[int, str], list[int]]) -> dict[tuple[int, str, int], tuple]:
-    """For each relationship's change dates (in order), the last message before
-    each and the first at or after it: (person, kind, date) -> their ids, None
-    where there is none.
-
-    One pass over the messages, whatever the number of changes: asked one
-    person at a time, SQLite reads every message to find theirs."""
+    # The last message before each change date and the first at or after it. One pass, because a
+    # query per person is slow.
     # The dates cut a relationship's messages into stretches. The two ends of
     # each stretch, (ts, id), are all a bracket can need.
     first = {key: [None] * (len(dates) + 1) for key, dates in changes.items()}
@@ -108,8 +91,7 @@ def _brackets(conn, changes: dict[tuple[int, str], list[int]]) -> dict[tuple[int
 
 
 def _series(conn):
-    """Each relationship's weeks, [(week_start, messages), …], one relationship
-    in memory at a time."""
+    # Each relationship's weeks, [(week_start, messages), …], one relationship in memory at a time.
     rows = conn.execute("SELECT person_id, chat_kind, week_start, messages FROM relationship_weeks"
                         " ORDER BY person_id, chat_kind, week")
     for key, weeks in groupby(rows, key=lambda row: (row[0], row[1])):

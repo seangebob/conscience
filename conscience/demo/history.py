@@ -1,33 +1,5 @@
-"""M9: a made-up message history that runs every step without anyone's data.
-
-Three years of texts between "you" and people who do not exist, written as a
-snapshot laid out exactly as `scripts/snapshot.sh` lays out a real one: a
-chat.db, a Contacts database and a manifest. Point CONSCIENCE_DATA_DIR at it and
-`ingest`, `resolve`, `graph`, `shape`, `retrieve`, `narrate` and `ground` run
-as they would on a real Mac — which is how the tests run the whole pipeline, and how
-anyone can try it from a fresh clone.
-
-It is built to exercise what the real data made hard, so each piece is there
-for a reason:
-
-  Maya    steady: weekly for three years, on a phone number and an email
-          address that Contacts links into one person
-  Theo    faded: a roommate, most days, until he moves to Vancouver
-  Sam     reawakened: a bandmate, a year of silence, then back
-  Priya   new: a coworker from April 2025
-  Mom     steady, a few times a week
-  Jonah   seasonal: a cousin, only around Thanksgiving, three years running
-  a landlord's number that is not in Contacts, a verification-code sender,
-  and a climbing group chat with Maya, Theo and Sam
-
-and the two encoding problems the real chat.db has: messages before 2024
-store their date in seconds rather than nanoseconds, and from 2025 about a
-third keep their text only in `attributedBody`. Tapbacks are mixed in, to be
-skipped. Every phone number is in the 555-01xx range reserved for fiction.
-
-Deterministic: the same seed writes the same messages, so the pipeline's
-counts on it can be asserted.
-"""
+# A made-up three-year message history, laid out like a real snapshot. The same seed writes the same
+# messages.
 
 import hashlib
 import json
@@ -61,9 +33,8 @@ def is_real_data_folder(path: Path) -> bool:
 
 
 def check_folder(path: Path, tool: str = "the demo") -> None:
-    """Only ever write into an empty folder or one a made-up-history tool made
-    (it holds MARKER): never over real data, and never into the real data
-    folder, whatever it holds. Call it before writing anything."""
+    # Only write into an empty folder or one marked as made-up, never over real data. Call before
+    # writing anything.
     path = Path(path).expanduser()
     if is_real_data_folder(path):
         raise NotADemoFolder(f"{path} is your real data folder; {tool} needs its own")

@@ -1,4 +1,4 @@
-"""Offline demo output must agree with the observed page-opening result."""
+# Offline demo output must agree with the observed page-opening result.
 
 import os
 import subprocess

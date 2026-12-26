@@ -1,14 +1,5 @@
-"""Compare ways of asking the judge, against your labels. Counts only.
-
-    uv run python scripts/judge_trial.py                         # every variant, every label
-    uv run python scripts/judge_trial.py --variants current fair
-    uv run python scripts/judge_trial.py --variants think --sample 28
-
-`--sample N` asks about every sentence you said is not shown plus N you said
-is shown — for the slow `think` variant. Answers are cached, so a re-run only
-asks what it has not. Nothing here changes what `conscience ground` asks; see
-conscience/ground/trial.py.
-"""
+# Compares ways of asking the judge against your labels. Counts only. Never changes what `ground`
+# asks.
 
 import argparse
 import sys
@@ -24,7 +15,7 @@ NO_LABELS = "No labels yet: run `uv run python -m conscience ground --label` fir
 
 
 def main(argv=None, db: Path = MEMORY_DB, model=None, out=None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description="Compare ways of asking the judge, against your labels. Counts only.")
     parser.add_argument("--variants", nargs="+", choices=list(trial.VARIANTS),
                         default=list(trial.VARIANTS))
     parser.add_argument("--sample", type=int, default=None, metavar="N",

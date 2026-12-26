@@ -1,4 +1,4 @@
-"""M2.8: the checks must fire on the problems they name, and stay quiet otherwise."""
+# M2.8: the checks must fire on the problems they name, and stay quiet otherwise.
 
 import pytest
 

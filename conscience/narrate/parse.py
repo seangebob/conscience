@@ -1,16 +1,5 @@
-"""M6.1: read what the model wrote, and keep only sentences that cite what it saw.
-
-Parsing is where "every sentence carries a citation" becomes structural rather
-than hoped for. Each line is either a sentence ending in the numbers of the
-messages behind it, all of which the model was shown — or it is rejected,
-with the reason, and never repaired. Adding a citation the model did not
-write, or dropping the one number it got wrong and keeping the rest, would
-record a source the model never used: its failures to cite are the finding M7
-measures, not noise to clean up.
-
-The only thing forgiven is layout: a leading bullet or list number is not part
-of what the model claimed, so it is removed before the line is read.
-"""
+# M6.1: keep only sentences that cite messages the model was shown. Bad lines are rejected, never
+# repaired.
 
 import re
 from dataclasses import dataclass
@@ -30,12 +19,8 @@ _ABBREVIATION = re.compile(r"\b(?:e\.g|i\.e)\.(?=\s+[a-z0-9])")
 
 
 def one_sentence(text: str) -> bool:
-    """Reject internal sentence endings rather than treating a paragraph as a claim.
-
-    This deliberately conservative grammar allows decimals and common titles /
-    abbreviations. Other internal terminal punctuation is ambiguous, so it is
-    rejected rather than guessed away. Nothing in the stored text is rewritten.
-    """
+    # Reject a line that holds more than one sentence. Decimals and common abbreviations are
+    # allowed.
     body = _TERMINAL.sub("", text.rstrip())
     allowed = {i for pattern in (_TITLE, _ABBREVIATION)
                for match in pattern.finditer(body)

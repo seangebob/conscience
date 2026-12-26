@@ -1,24 +1,5 @@
-"""M6.2: ask, parse, retry, and keep only what is cited.
-
-Each relationship is asked up to three times, each attempt with its own fixed
-seed. An attempt is clean when it has sentences and every line it wrote is a
-cited sentence (a stray heading aside); the first clean one ends the asking.
-If none is, the attempt with the most accepted sentences is kept. Either way
-only its accepted sentences become claims. Nothing is repaired, and every
-attempt's rejected lines are recorded with their reasons — the rate at which
-the model writes what it cannot cite is a finding for M7, and keeping only
-the winning attempt's rejections would hide it.
-
-"Every stored sentence cites a message it was shown" does not rest on the
-parser alone. The database refuses a claim with no citation (a CHECK) and a
-claim citing a message its prompt did not show (a trigger), so no future code
-path can store one either.
-
-Narrations are kept across runs, keyed by exactly what was asked: the prompt
-version, its text, and the model. A re-run only asks where one of those
-changed, and each relationship is committed as it finishes, so an interrupted
-run keeps what it finished — the same bargain as M5's embedding cache.
-"""
+# M6.2: ask up to three times and keep only cited sentences. Each relationship is committed as it
+# finishes, so an interrupted run keeps its work.
 
 import json
 import sqlite3
@@ -48,11 +29,8 @@ SCHEMA = [
         PRIMARY KEY (person_id, chat_kind),
         CHECK (chosen < attempts)
     )""",
-    # What the prompt numbered: number n showed message_id, as `speaker: text`
-    # under the date heading `day`. Claims may cite these and nothing else, and
-    # M7 checks them against this, not against the messages as they read now.
-    # (speaker, text and day are NULL only in rows narrated before they were
-    # kept; narrate fills them in when it next finds that prompt unchanged.)
+    # What the prompt numbered. Claims may cite only these. speaker, text and day are NULL only in
+    # older rows.
     """CREATE TABLE IF NOT EXISTS narration_messages (
         person_id  INTEGER NOT NULL,
         chat_kind  TEXT NOT NULL,
@@ -131,8 +109,7 @@ SHOWN_COLUMNS = ("speaker", "text", "day")
 
 
 def _keep_what_was_shown(conn: sqlite3.Connection) -> None:
-    """A narration_messages table from before the shown lines were kept gets
-    their columns, empty until narrate next finds that prompt unchanged."""
+    # Adds the columns for the shown lines to an older narration_messages table.
     have = {row[1] for row in conn.execute("PRAGMA table_info(narration_messages)")}
     for column in SHOWN_COLUMNS:
         if column not in have:
@@ -260,12 +237,8 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
         narration = ask(llm, p)
         conn.execute("BEGIN IMMEDIATE")
         try:
-            # Asking takes minutes. Should the messages have changed meanwhile,
-            # this answers a prompt that is no longer the one they give: it is
-            # not kept, and whatever is saved (newer, or the last) stands.
-            # Should another run have saved a narration of this same prompt and
-            # model, one that kept sentences stands: this one, perhaps empty,
-            # must not overwrite it.
+            # Asking takes minutes. Don't save an answer to an outdated prompt, or overwrite one
+            # another run saved.
             now = prompts.build(conn, person_id, kind)
             outdated = now is None or now.digest != p.digest
             theirs = not outdated and _usable_narration(conn, p, llm.model_id)
@@ -298,11 +271,8 @@ def _usable_narration(conn: sqlite3.Connection, prompt: prompts.Prompt, model: s
 
 
 def _cached_claims_valid(conn: sqlite3.Connection, prompt: prompts.Prompt) -> bool:
-    """Whether the stored narration is worth reusing: it kept at least one
-    sentence, and each cites only what this prompt shows. A narration that kept
-    none (every attempt refused, or a bad reply from the server) is asked again
-    on the next run rather than reused forever; each run still makes at most
-    ATTEMPTS attempts, and their refusals are recorded as always."""
+    # Whether the stored narration can be reused: it kept a sentence, and each cites only what this
+    # prompt shows.
     allowed = set(prompt.message_ids)
     kept = 0
     for text, raw in conn.execute(

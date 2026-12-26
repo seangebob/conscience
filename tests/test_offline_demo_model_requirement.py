@@ -1,4 +1,4 @@
-"""The recorded workflow requires a pinned model beyond a responsive server."""
+# The recorded workflow requires a pinned model beyond a responsive server.
 
 import os
 import subprocess
@@ -9,9 +9,7 @@ from textwrap import dedent
 
 ROOT = Path(__file__).resolve().parents[1]
 
-# Replace the watched command with the demo driver's real stage selection.
-# All paths under the driver point to the fixture, even if the shell supplies
-# its usual data-directory argument.
+# Replaces the watched command with the demo driver's real stage selection, on the fixture's paths.
 UV_STUB = dedent("""\
     exec "$DEMO_TEST_PYTHON" - "$@" <<'PY'
     import os
@@ -90,8 +88,8 @@ def test_offline_demo_runs_both_model_stages_when_the_pinned_model_is_there(tmp_
 
 
 def test_offline_demo_fails_when_the_model_is_gone_by_the_time_ground_asks(tmp_path):
-    """The model passes the check before the run and answers narrate, then is
-    gone when ground starts: ground must fail, not fall back to similarity."""
+    # The model passes the check before the run and answers narrate, then is gone when ground
+    # starts: ground must fail, not fall back to similarity.
     result = _offline_demo(tmp_path, "gone at ground")
     assert result.returncode != 0, result.stdout + result.stderr
     assert "=== narrate\n" in result.stdout and "=== ground\n" in result.stdout

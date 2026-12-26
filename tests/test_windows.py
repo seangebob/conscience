@@ -1,4 +1,4 @@
-"""M5.2: conversations cut into windows, and embeddings that are only computed once."""
+# M5.2: conversations cut into windows, and embeddings that are only computed once.
 
 import numpy as np
 import pytest
@@ -97,8 +97,7 @@ def test_an_hour_of_silence_ends_a_conversation_and_exactly_an_hour_does_not(mem
 
 
 def test_a_person_is_one_conversation_across_chats_and_without_one(mem):
-    """434 real direct messages have no chat at all; the same person on SMS and
-    iMessage is one conversation. Keying by chat would split or lose them."""
+    # Keying by chat would split people, or lose messages that have no chat.
     chat = add_chat(mem, [ADA], kind="direct")
     add_message(mem, sender=ADA, counterpart=ADA, ts=T0, chat_id=chat, text="on imessage")
     add_message(mem, from_me=1, counterpart=ADA, ts=T0 + MIN, chat_id=None,
@@ -217,8 +216,7 @@ def test_new_messages_embed_only_the_windows_they_changed(mem):
 
 
 def test_the_cache_does_not_care_what_the_messages_are_numbered(mem):
-    """Re-ingesting hands out message ids afresh. A cache keyed by id would
-    re-embed everything; one keyed by text re-embeds nothing."""
+    # Re-ingesting renumbers messages; a cache keyed by text re-embeds nothing.
     talk(mem, ADA, 10)
     windowed(mem)
     embed_windows(mem, FakeEmbedder())

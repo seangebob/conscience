@@ -1,4 +1,4 @@
-"""No cloud SDK may enter the dependency tree."""
+# No cloud SDK may enter the dependency tree.
 
 import tomllib
 from pathlib import Path
@@ -10,9 +10,7 @@ BANNED = {
     "google-generativeai", "google-genai", "google-cloud-aiplatform",
     "langchain-openai", "langchain-anthropic", "boto3", "replicate",
     "sentry-sdk", "posthog", "segment-analytics-python",
-    # A client for downloading from Hugging Face, which `tokenizers` and
-    # `transformers` pull in. The embedding model is fetched once by
-    # scripts/fetch_model.py, so nothing in the pipeline needs one (M5).
+    # A client for downloading from Hugging Face; nothing in the pipeline needs one.
     "huggingface-hub", "hf-xet",
 }
 

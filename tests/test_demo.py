@@ -1,12 +1,4 @@
-"""M9: the made-up history, and every step of the pipeline run on it.
-
-The demo is what the tests and a fresh clone run instead of anyone's messages, so
-these tests hold it to what it promises: it is made up (fictional numbers
-only), it is the same every time, it carries the two encoding problems the
-real chat.db has, and each relationship reads as the shape it was written to
-have. The whole pipeline then runs on it in this process — under the network
-guard, with a hook that records any attempt to reach another machine.
-"""
+# M9: the made-up history, and every step of the pipeline run on it under the network guard.
 
 import os
 import sqlite3
@@ -119,8 +111,8 @@ def test_each_run_starts_from_the_snapshot_not_the_last_run(tmp_path):
 # -- the whole pipeline, offline ---------------------------------------------
 
 class StandInModel:
-    """Answers like the local model, without one: a narration that cites the
-    first two messages it was shown, and "yes" to every judge's question."""
+    # Answers like the local model: cites the first two messages, and says "yes" to every judge's
+    # question.
     model_id = "stand-in@demo"
 
     def __init__(self, *_, **__):
@@ -142,9 +134,7 @@ LOCAL = ("127.0.0.1", "::1", "localhost")
 
 @pytest.fixture
 def offline_watch(monkeypatch):
-    """Every attempt this process makes to reach another machine: the ones the
-    guard stopped (each raises NetworkBlocked, even if the caller swallowed
-    it), and any that got past it to a real socket call."""
+    # Records every attempt to reach another machine, blocked or not.
     from conscience.netguard import NetworkBlocked
     seen, active = [], [True]
     real_init = NetworkBlocked.__init__
@@ -252,8 +242,8 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
 
 
 def fake_steps(monkeypatch, fail=None):
-    """Stand in for each `python -m conscience STEP`, recording the steps; every
-    other subprocess (the cloud-sync check's xattr) runs for real."""
+    # Stand in for each `python -m conscience STEP`, recording the steps; every other subprocess
+    # (the cloud-sync check's xattr) runs for real.
     import subprocess
     real, ran = subprocess.run, []
 
@@ -279,8 +269,8 @@ def test_without_the_model_narrate_and_ground_are_skipped_and_said_to_be(tmp_pat
 
 def test_require_model_fails_before_anything_runs_without_the_model(tmp_path, monkeypatch,
                                                                     capsys):
-    """The recorded run must not skip narrate and ground: it fails before
-    building or running anything instead."""
+    # The recorded run must not skip narrate and ground: it fails before building or running
+    # anything instead.
     import io
     monkeypatch.setattr(demo_script, "model_ready", lambda: False)
     ran = fake_steps(monkeypatch)

@@ -1,21 +1,5 @@
-"""M5 as one step: windows, their vectors, and the picks — replaced together.
-
-The windows and the picks are derived tables, rebuilt from scratch each run,
-but the picks are what M6 narrates from: they must never be lost to a run
-that fails half way. Embedding is the slow part, and the part that can fail
-(a model that will not load, a batch it cannot do), so it runs between two
-transactions that leave the last picks standing:
-
-  1. The new windows are built and their texts read inside a transaction
-     that is then rolled back: the old windows and picks are untouched.
-  2. Every text without a usable vector is embedded into the cache, which
-     outlives every rebuild. Each batch commits as it is made, so a failure
-     keeps what was made for the next try.
-  3. One transaction rebuilds the windows, checks they need exactly the texts
-     just embedded, prunes the cache, picks, and runs M5's checks on the
-     result. Only its COMMIT replaces the last windows and picks: a failure
-     anywhere in it, or picks that fail a check, leave them.
-"""
+# M5 as one step. Embedding runs between two transactions, so the last windows and picks stand until
+# the new ones pass their checks.
 
 import sqlite3
 
@@ -26,8 +10,8 @@ KEPT = "The last windows and picks are kept: run `conscience retrieve` again."
 
 
 class Interrupted(RuntimeError):
-    """Something changed under the run between embedding and picking: nothing
-    was replaced, and running again is the fix."""
+    # Something changed under the run: nothing was replaced, and running again is the fix.
+    pass
 
 
 class MessagesChanged(Interrupted):
@@ -44,9 +28,8 @@ class PicksFailed(RuntimeError):
 
 
 def retrieve(conn: sqlite3.Connection, embedder) -> tuple[dict, dict, dict, list]:
-    """Rebuild windows, embed what they need, and pick; the last windows and
-    picks stand until all of it has worked and passed M5's checks. Returns the
-    three reports and the checks' findings."""
+    # Rebuild windows, embed what they need, and pick. Returns three reports and the checks'
+    # findings.
     conn.isolation_level = None
     conn.execute("BEGIN IMMEDIATE")
     try:

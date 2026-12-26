@@ -1,14 +1,5 @@
-"""M2.8: check the resolution before anything is built on top of it.
-
-Two halves. The invariants are facts the data must satisfy — if one fails, the
-graph is wrong and every later number inherits it. The reviews are judgement
-calls a machine cannot settle: a person who should be named, a service that
-answers back, two cards for one human. They are counted, never guessed at, and
-they point at `overrides.toml`.
-
-Identity itself stays with the owner: no query can tell whether two numbers are
-the same person. `conscience people` prints the top correspondents for that.
-"""
+# M2.8: check the resolution. A failed invariant is an error; a review is counted for the owner to
+# judge.
 
 import sqlite3
 from dataclasses import dataclass
@@ -155,9 +146,8 @@ def review_one_way_relationships(conn) -> Finding:
 
 def review_merged_overlap(conn) -> Finding:
     """A merged person whose handles were both busy in the same week is worth a look."""
-    # Each message is attributed to the handle it actually came from — joining
-    # a person's handles against their messages would pair every handle with
-    # every message and flag every merge.
+    # By the handle each message came from: joining all of a person's handles would flag every
+    # merge.
     n = _q(conn, """SELECT count(*) FROM (
         SELECT ph.person_id, strftime('%Y-%W', m.ts_unix, 'unixepoch') week
         FROM messages m

@@ -1,1 +1,1 @@
-"""Message sources. Each one reads a history and yields canonical records."""
+# Message sources: each reads one history and yields canonical records.

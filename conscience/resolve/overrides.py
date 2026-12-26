@@ -1,26 +1,5 @@
-"""M2.7: your corrections, applied after automatic resolution.
-
-Automatic matching is deliberately conservative: it merges only what Contacts
-proves. Everything it cannot prove — the Apple IDs, a service that looks like a
-person — is yours to decide here, with the suggestions from M2.6 as input.
-
-TOML, parsed with the standard library, so the file needs no dependency and
-cannot execute anything. It lives beside your data (never in the repo, since it
-contains your handles):
-
-    [[merge]]                       # these keys are one person
-    keys = ["tel:+16135550123", "mailto:someone@icloud.com"]
-    note = "confirmed: she switched phones in 2024"
-
-    [separate]                      # pull keys out of the person they landed in
-    keys = ["mailto:shared@example.com"]
-
-    [name]                          # name a person by any of their keys
-    "tel:+16135550123" = "Ada Lovelace"
-
-    [kind]                          # person | organization | unknown
-    "raw:99999999" = "organization"
-"""
+# M2.7: your corrections from overrides.toml, applied after automatic resolution: [[merge]],
+# [separate], [name] and [kind]. The file holds handles, so it stays out of the repo.
 
 import tomllib
 from dataclasses import dataclass, field

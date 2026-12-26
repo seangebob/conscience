@@ -1,19 +1,5 @@
-"""M4.2: where a relationship's pace changed, and what shape that makes.
-
-Weekly counts here are extremely bursty — the variance of an active week's
-count is ~20x its mean — so a changepoint detector run on raw counts finds one
-at every burst. Three decisions follow from that, each chosen by measuring
-against synthetic series with the same statistics as the real ones
-(tests/fixtures/series.py), since tuning on the real relationships would mean
-reading them:
-
-  signal   whether a week had any message at all, not how many. A friendship
-           is not closer in a week someone sent forty photos.
-  penalty  scaled by each series' own variance, so a quiet relationship and a
-           chatty one are judged against their own noise.
-  meaning  segments are then read as "on" or "off" from the raw data, and only
-           a switch between the two counts as a change of shape.
-"""
+# M4.2: where a relationship's pace changed, and its shape. Reads whether a week had any message,
+# not how many, because counts are too bursty.
 
 import math
 from dataclasses import dataclass
@@ -78,19 +64,8 @@ def detect(counts: np.ndarray, *, signal: str = SIGNAL, cost: str = COST,
 
 
 def _pelt_l2(y: np.ndarray, pen: float, min_size: int) -> list[int]:
-    """PELT with the l2 cost: ruptures' answer, break for break, without
-    measuring every candidate segment's variance from scratch.
-
-    Prefix sums of y and y² give a segment's cost in constant time, and every
-    candidate for one week is costed in a single array operation.
-
-    On/off weeks make ties: two different cuts of the same weeks can cost
-    exactly the same, and ruptures then keeps whichever its rounding left
-    smaller. Prefix sums round differently, so on their own they move a few
-    changepoints. Wherever a choice is closer than rounding can tell, it is
-    therefore made on ruptures' own arithmetic (`exact`). Most ties are cuts
-    inside one unbroken silence, whose cost needs no measuring: it is 0.
-    """
+    # PELT with the l2 cost: ruptures' answers, but faster. Near-ties use ruptures' own arithmetic
+    # (`exact`) so the results stay identical.
     n = len(y)
     sums, squares = np.r_[0.0, np.cumsum(y)], np.r_[0.0, np.cumsum(y * y)]
     near = 1e-9 * (1 + squares[-1] + n * pen)       # far above rounding, far below a real gap
@@ -107,8 +82,7 @@ def _pelt_l2(y: np.ndarray, pen: float, min_size: int) -> list[int]:
     came_from = [0] * (n + 1)
 
     def exact(starts: np.ndarray, end: int) -> np.ndarray:
-        """The cost of the first `end` weeks, cut last at each of `starts`, on
-        ruptures' arithmetic."""
+        # The cost of the first `end` weeks, cut last at each of `starts`, on ruptures' arithmetic.
         cost = np.zeros(len(starts))
         for i in np.flatnonzero(starts < run_start[end]):
             start = int(starts[i])
@@ -149,20 +123,8 @@ def _span(counts: np.ndarray, start: int, end: int, on: bool) -> "Segment":
 
 def segments(counts: np.ndarray, breaks: list[int], *, off_rate: float = OFF_RATE,
              min_active: int = MIN_ACTIVE, min_gap: int = MIN_QUIET) -> list[Segment]:
-    """Read each regime off the raw counts, then merge neighbours in the same state.
-
-    A segment is "on" only if it has enough active weeks in absolute terms as
-    well as in proportion: a lone message inside a short segment is 25% active
-    and still not a regime. Without that, one stray text in a long silence
-    turned "new" into "reawakened" 23 times in 60 on the calibration set.
-
-    A quiet spell between two active stretches must last `min_gap` weeks to
-    count, the same as a silence at either end — otherwise it is folded into
-    the activity around it. On the real data, a parent texted almost every
-    week was called "reawakened" after an 8-week pause: statistically clear,
-    because the relationship was so busy, and meaningless all the same. The
-    calibration never caught it because every gap it planted was 20+ weeks.
-    """
+    # Read each regime off the raw counts and merge equal neighbours. A stray message is not "on",
+    # and a pause under `min_gap` weeks is not "off".
     edges = [0, *breaks, len(counts)]
     raw = []
     for start, end in zip(edges, edges[1:]):
@@ -203,13 +165,8 @@ def _weeks_with_messages(seg: Segment) -> int:
 
 def classify(segs: list[Segment], weeks: int, *, counts: np.ndarray | None = None,
              label=None) -> tuple[str, str]:
-    """(shape, why). Where the relationship is now decides first.
-
-    `why` is written for a person checking it against their memory, so it
-    says a date where it can (`label` turns a week index into one) and never
-    calls a stretch silent that had a message in it: "quiet" is a regime,
-    "silent" is a claim about every week.
-    """
+    # (shape, why). Where the relationship is now decides first. `why` never says silent if there
+    # was a message.
     label = label or (lambda w: f"week {w}")
     on = [s for s in segs if s.on]
     if not on:
@@ -243,16 +200,8 @@ def classify(segs: list[Segment], weeks: int, *, counts: np.ndarray | None = Non
 
 def seasonal_by_year(counts: np.ndarray, *, width: int = SEASON_WINDOW,
                      share: float = SEASON_SHARE) -> str | None:
-    """Active in the same stretch of every year, and mostly only then.
-
-    Checked on the raw weeks rather than on the segments, because a seasonal
-    burst is often only one or two active weeks and the segmentation drops the
-    sparsest of them. Reading segments alone caught 25% of seasonal
-    relationships and called the rest "faded" — they are quiet between seasons,
-    which is true and misleading. Folding by year catches 75%, and on the
-    calibration series it never once called a relationship seasonal that was
-    not.
-    """
+    # Active in the same stretch of every year. Read from raw weeks, because segments drop the short
+    # bursts.
     active = counts > 0
     total = int(active.sum())
     cycles = (len(counts) - width) // SEASON + 1

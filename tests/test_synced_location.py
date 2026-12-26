@@ -1,4 +1,4 @@
-"""Personal data must never be written into a cloud-synced folder."""
+# Personal data must never be written into a cloud-synced folder.
 
 import os
 import sqlite3
@@ -20,9 +20,7 @@ def synced_dir(tmp_path):
     marked = subprocess.run(["xattr", "-w", SYNC_MARKER, "com.apple.CloudDocs.iCloudDriveFileProvider/X",
                              str(d)], capture_output=True, text=True)
     if marked.returncode != 0:
-        # Some setups (a sandboxed terminal, a File Provider that guards the
-        # marker) refuse to let a test set it. Nothing is wrong with the check
-        # then, only with faking a synced folder: say so, rather than error.
+        # Some setups refuse to let a test set the marker: say so, rather than error.
         pytest.skip(f"macOS refused to set the File Provider marker: {marked.stderr.strip()}")
     return d
 

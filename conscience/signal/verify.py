@@ -1,14 +1,5 @@
-"""M4.3: check the series and shapes before anyone reads a story into them.
-
-Same split as M2.8 and M3.4: an invariant is a fact the data must satisfy, and
-a review is a judgement call handed to the owner. Counts only — a relationship
-is named here only by how many there are.
-
-The honest test of M4 is not in this file. Whether a shape matches what the
-owner remembers can only be judged by the owner (`conscience shape --list`).
-These checks make sure that when they judge it, they are judging the detector
-and not a bookkeeping error underneath it.
-"""
+# M4.3: check the series and shapes. Whether a shape is right is for the owner to judge. Counts
+# only.
 
 import sqlite3
 
@@ -41,13 +32,8 @@ def check_every_relationship_has_a_shape(conn) -> Finding:
 
 
 def check_series_are_zero_filled(conn) -> Finding:
-    """Every series covers every week of the corpus. The gaps are the signal.
-
-    The expected span comes from the messages' own timestamps, never from the
-    table being checked: counting the weeks present in `relationship_weeks`
-    would shrink to match if every series lost its empty weeks at once, and
-    the check would pass the exact failure it exists to catch.
-    """
+    # Every series covers every week. The span comes from the messages, not the table being checked,
+    # which could hide the fault.
     span = corpus_span(conn)
     weeks = span[1] + 1 if span else 0
     short = _q(conn, f"""SELECT count(*) FROM (
@@ -62,9 +48,7 @@ def check_series_are_zero_filled(conn) -> Finding:
 
 def check_series_match_m2(conn) -> Finding:
     """The weekly counts add up to the messages M2 attributed, no more and no fewer."""
-    # Each side counted in one pass: asked per relationship, SQLite reads every
-    # message each time. No rows at all is a count of 0, not a NULL that
-    # compares as neither equal nor different.
+    # One pass, because a query per relationship is slow. No rows is a count of 0, not NULL.
     off = _q(conn, """WITH said AS MATERIALIZED (
             SELECT person_id, chat_kind, count(*) AS n FROM person_messages GROUP BY 1, 2),
         weekly AS MATERIALIZED (
@@ -78,12 +62,7 @@ def check_series_match_m2(conn) -> Finding:
 
 
 def check_brackets_are_true(conn) -> Finding:
-    """Each change cites the nearest message on either side of it, of that
-    relationship — and a missing one really means nothing was said. Messages
-    sent in the same second go by id.
-
-    Worked out here from the messages, not with the builder's code: every
-    change is compared with every message of its relationship, in one pass."""
+    # Each change cites the nearest message on either side; a missing one means nothing was said.
     changes: dict[tuple, list] = {}
     for person_id, kind, date, last_before, first_after in conn.execute(
             "SELECT person_id, chat_kind, week_start, last_before, first_after FROM changepoints"):
@@ -108,9 +87,8 @@ def check_brackets_are_true(conn) -> Finding:
 
 def check_shapes_agree_with_their_pattern(conn) -> Finding:
     """A shape is read off its on/off pattern; the two must not contradict."""
-    # 'on' never occurs inside 'off', so counting it counts "on" segments. A new
-    # relationship can have gone briefly quiet since (off-on-off), and a steady
-    # one can have short silences at either end — but never two "on" stretches.
+    # 'on' never occurs inside 'off', so counting it counts "on" segments. A new or steady shape has
+    # at most one.
     ons = "(length(s.pattern) - length(replace(s.pattern, 'on', ''))) / 2"
     bad = _q(conn, f"""SELECT count(*) FROM shapes s WHERE
            (s.shape = 'faded' AND s.pattern NOT LIKE '%off')

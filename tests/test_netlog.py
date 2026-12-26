@@ -1,4 +1,4 @@
-"""M9: the operating system's view of a run — how scripts/netlog.py reads it."""
+# M9: the operating system's view of a run — how scripts/netlog.py reads it.
 
 import io
 import sys
@@ -178,8 +178,8 @@ def test_an_lsof_connection_to_an_ipv6_link_local_peer_is_outside():
 
 
 def test_link_local_over_loopback_is_still_this_mac():
-    """macOS gives lo0 its own link-local address, fe80::1%lo0: a connection to
-    it never leaves the machine, in either tool's view."""
+    # macOS gives lo0 its own link-local address, fe80::1%lo0: a connection to it never leaves the
+    # machine, in either tool's view.
     found = netlog.parse(log(row("Python.100"),
                              row("tcp6 fe80::1%lo0.50000<->fe80::1%lo0.11434", "lo0")))
     assert len(found) == 1 and not netlog.outside(found[0])
@@ -187,9 +187,7 @@ def test_link_local_over_loopback_is_still_this_mac():
 
 
 @pytest.mark.parametrize("connection, away", [
-    # lsof drops the %lo0 zone: a loopback link-local connection runs from
-    # lo0's own address to itself, spelled bare or with the interface index
-    # embedded (fe80:1::, as this Mac's lsof writes it)
+    # lsof drops the %lo0 zone and may embed the interface index (fe80:1::).
     ("[fe80::1]:50000->[fe80::1]:11434", False),
     ("[fe80:1::1]:50050->[fe80:1::1]:50049", False),
     # a peer on the network has an address of its own, also without a zone

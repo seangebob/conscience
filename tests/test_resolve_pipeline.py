@@ -1,4 +1,4 @@
-"""The full M2 resolve command replaces all stages atomically."""
+# The full M2 resolve command replaces all stages atomically.
 
 import sqlite3
 
@@ -158,9 +158,7 @@ def test_people_before_resolve_points_to_resolve(tmp_path, monkeypatch, capsys):
 
 
 def test_people_with_stale_m2_schema_points_to_resolve(tmp_path, monkeypatch, capsys):
-    """A stale M2 schema means ingest has run and resolve is out of date.
-    The test sets that state up rather than assuming it — it once passed only
-    because the owner's real memory.db supplied the ingested messages."""
+    # Ingest has run and resolve is out of date; the test sets that state up itself.
     import conscience.__main__ as cli
 
     configure(tmp_path, monkeypatch)

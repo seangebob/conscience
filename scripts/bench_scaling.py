@@ -1,23 +1,5 @@
-"""Finding 27: runtime of retrieval and of graph construction, old beside new.
-
-    uv run python scripts/bench_scaling.py            # the recorded run: a few minutes
-    uv run python scripts/bench_scaling.py --small    # seconds; the tests run this
-
-Synthetic histories only, so everything it prints can be shown. The two paths
-are benchmarked separately, each varying one size at a time:
-
-  retrieval   window count, then eligible-relationship count: the selector's
-              candidates for every relationship, and the verifier's candidate
-              map for one verification pass (the old pass built it 3 times);
-  graph       one busy room's posters, then its posts: co-presence edges,
-              time and, in a second run under tracemalloc, peak memory.
-
-Every case checks old and new give the same result before it is reported.
-"Old" is the code as it was before finding 27, kept verbatim beside the
-equivalence tests in tests/test_audit_batch_scaling.py. The old verifier
-query grows with relationships × windows; past --old-verifier-limit of that
-product it is reported as skipped rather than left to run for hours.
-"""
+# Times retrieval and graph building, old code beside new, on made-up histories. `--small` takes
+# seconds.
 
 import argparse
 import platform
@@ -61,8 +43,7 @@ def clock(work):
 # -- retrieval ---------------------------------------------------------------------------
 
 def history(n_windows, people, seed=1):
-    """Windows of five messages, half one-on-one, half in groups, each group
-    message after the first two written by someone at random."""
+    # Windows of five messages, half direct, half in groups.
     rng = random.Random(seed)
     windows, members, authored = {}, {}, defaultdict(set)
     for wid in range(1, n_windows + 1):
@@ -83,9 +64,8 @@ def as_tables(windows, members, authored, people):
     for stmt in WINDOW_SCHEMA + RELATIONSHIP_SCHEMA:
         conn.execute(stmt.replace("REFERENCES persons(id)", "").replace("REFERENCES chats(id)", "")
                      .replace("REFERENCES windows(id)", "").replace("REFERENCES messages(id)", ""))
-    # person_messages is a view over the resolve tables, which a message's id
-    # reaches by primary keys; a table keyed the same way stands in, so the old
-    # query gets the plan it gets on a real memory.db.
+    # Stands in for the person_messages view, keyed the same way so the old query gets the same
+    # plan.
     conn.execute("CREATE TABLE person_messages (person_id INTEGER, message_id INTEGER, chat_kind TEXT,"
                  " PRIMARY KEY (message_id, person_id)) WITHOUT ROWID")
     conn.executemany("INSERT INTO relationships (person_id, chat_kind, messages, from_me, active_weeks,"
@@ -196,7 +176,7 @@ def table(rows, columns, out):
 
 
 def main(argv=None, out=sys.stdout) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description="Finding 27: runtime of retrieval and of graph construction, old beside new.")
     parser.add_argument("--small", action="store_true", help="tiny sizes: a check that it runs")
     parser.add_argument("--old-verifier-limit", type=int, default=100_000_000,
                         help="time the old verifier query only up to windows × relationships")

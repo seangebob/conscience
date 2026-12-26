@@ -1,15 +1,5 @@
-"""Regenerate minilm_reference.json: what the real model says, for our code to match.
-
-Not part of the test suite, and not runnable in the project's environment on
-purpose — it needs sentence-transformers and PyTorch, which conscience does not
-depend on. Run it in a throwaway environment, with network, from the repo root:
-
-    uv venv /tmp/ref && VIRTUAL_ENV=/tmp/ref uv pip install sentence-transformers
-    /tmp/ref/bin/python tests/fixtures/make_minilm_reference.py
-
-Every string below is made up. Each one aims at a place where a tokenizer
-written from scratch could quietly disagree with the reference.
-"""
+# Regenerates minilm_reference.json. Needs sentence-transformers, so run it in a throwaway
+# environment, from the repo root.
 
 import json
 import sys

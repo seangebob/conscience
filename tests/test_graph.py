@@ -1,4 +1,4 @@
-"""M3.1: nodes, evidence-bearing edges, and the absences the graph must state."""
+# M3.1: nodes, evidence-bearing edges, and the absences the graph must state.
 
 import json
 import sqlite3
@@ -223,11 +223,7 @@ def place(conn, name):
 
 
 def extracted(conn, name, message_ids):
-    """Stand in for M3.2's output: a kept place and the messages naming it.
-
-    Written after `resolve`, never before — re-resolving drops extracted places,
-    because they quote message ids and are filtered against contact names.
-    """
+    # Stand in for M3.2's output. Write it after `resolve`, which drops extracted places.
     from conscience.graph.ner import SCHEMA as PLACE_SCHEMA
 
     if "place_candidates" not in tables(conn):
@@ -262,8 +258,7 @@ def test_a_place_someone_named_becomes_a_node_with_an_edge_from_them(mem):
 
 
 def test_a_mention_belongs_to_whoever_wrote_it_not_whoever_read_it(mem):
-    """`person_messages` names the recipient of a message you sent. A mention
-    is the writer's, or every place you named becomes one they named."""
+    # A mention belongs to whoever typed it, not to the person the message is with.
     add_handle(mem, ADA)
     ids = said(mem, ADA, 3, from_me=1)
     resolve(mem)
@@ -295,8 +290,7 @@ def test_a_rejected_place_never_reaches_the_graph(mem):
 
 
 def test_every_place_node_is_reachable_from_a_message(mem):
-    """The milestone's bar, enforced by construction: a place nobody in the
-    graph can be shown to have named is a claim with no evidence behind it."""
+    # A place nobody can be shown to have named has no evidence behind it.
     add_handle(mem, ADA)
     add_handle(mem, "262966")
     mine = said(mem, ADA, 3)
@@ -370,14 +364,8 @@ def test_an_edge_to_nowhere_is_refused(mem):
 # --- the teardown list, which has now gone stale three times ------------------
 
 def test_every_derived_table_is_also_torn_down():
-    """M1 and M2 drop everything above them by name. A table added to a layer's
-    schema and not to that list breaks both of them with a foreign key error,
-    which is how this went wrong four times — once per table added, and once
-    more when this guard listed its schemas by hand and a new module was not
-    among them. It now finds every SCHEMA in the derived layers itself — every
-    package but the three underneath, so a new layer (M6's, say) is covered
-    the day it is created, not the day someone remembers to list it.
-    """
+    # Finds every layer's SCHEMA itself, so a new table missing from the teardown list fails here,
+    # not in the pipeline.
     import importlib
     import pkgutil
     import re
@@ -442,8 +430,7 @@ def test_rebuilding_replaces_the_graph_rather_than_adding_to_it(mem):
 
 
 def test_resolving_again_is_not_blocked_by_the_graph(mem):
-    """The graph holds a foreign key into `persons`. Without a teardown order,
-    every M2 step fails outright once a graph exists."""
+    # The graph points at `persons`, so `resolve` must tear it down first.
     add_handle(mem, ADA)
     add_message(mem, sender=ADA, counterpart=ADA)
     build(mem)
@@ -452,8 +439,8 @@ def test_resolving_again_is_not_blocked_by_the_graph(mem):
 
 
 def test_rebuilding_the_people_takes_the_extracted_places_too(mem):
-    """Places quote message ids and are filtered against your contact names.
-    A re-resolve changes the second, a re-ingest changes the first."""
+    # Places quote message ids and are filtered against contact names, so either rebuild makes them
+    # stale.
     from conscience.graph.ner import SCHEMA as PLACE_SCHEMA
 
     add_handle(mem, ADA)
@@ -467,8 +454,8 @@ def test_rebuilding_the_people_takes_the_extracted_places_too(mem):
 
 
 def test_re_ingesting_is_not_blocked_by_the_graph(mem, tmp_path):
-    """Message ids are handed out afresh by ingest, so stored evidence would
-    point at whatever message inherited the number."""
+    # Message ids are handed out afresh by ingest, so stored evidence would point at whatever
+    # message inherited the number.
     from conscience.ingest.pipeline import SCHEMA
 
     add_handle(mem, ADA)

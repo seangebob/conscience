@@ -1,14 +1,5 @@
-"""M2.2: read the macOS Contacts databases.
-
-Contacts is the only place a handle acquires a name. It is read, never written,
-and it is sparse: on this machine 46 contacts carry 44 phone numbers and 1
-email, against 263 handles. Most people will therefore stay anonymous, which is
-a fact about the data, not a failure of matching.
-
-Numbers are stored in whatever form they were typed, so they go through the
-same normalizer as message handles (M2.1) — otherwise `(613) 555-0123` in
-Contacts never meets `+16135550123` in a message.
-"""
+# M2.2: read the macOS Contacts databases, never writing. Numbers go through the same normalizer as
+# message handles.
 
 import re
 import sqlite3

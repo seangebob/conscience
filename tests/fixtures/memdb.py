@@ -1,10 +1,4 @@
-"""A memory.db carrying M1's real schema, for M2 tests.
-
-M2 is built on the tables M1 writes, so testing it against a hand-written
-approximation of those tables proves less than it appears to: the approximation
-drifts, and the tests keep passing while the real query breaks. The schema here
-comes from the pipeline itself.
-"""
+# A memory.db with M1's real schema, taken from the pipeline so it can't drift.
 
 import sqlite3
 

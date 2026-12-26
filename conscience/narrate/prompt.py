@@ -1,21 +1,5 @@
-"""M6.1: the prompt — numbered messages in, one cited sentence per line out.
-
-The model sees only the windows M5 picked for one relationship, oldest first,
-each message numbered from 1. Nothing else is in the prompt: not the shape M4
-found, not the moment M5 picked a window for. Every fact the model is given
-is a message, so every fact it states can be checked against one — a label
-like "last before it went quiet" would invite a sentence no message supports.
-
-Numbers are local to the prompt, not message ids: short numbers are harder to
-garble, and "cited something it was never shown" becomes a range check. The
-input and the citations use the same brackets, so the likeliest drift — the
-model copying the brackets it was shown — is the format itself.
-
-Every wording of the prompt has a version, and every claim records the
-version it came from. A test holds the text to its version's hash, so the
-wording cannot change without a new version, and M7's numbers always name the
-prompt they measure.
-"""
+# M6.1: the prompt. It holds only numbered messages, so every fact can be checked against one. New
+# wording needs a new version; a test checks.
 
 import hashlib
 import sqlite3

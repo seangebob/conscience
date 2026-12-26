@@ -1,18 +1,5 @@
-"""M8: the graph and the timeline, as a page that opens from disk.
-
-`conscience visual` writes the page into the data folder: its markup, scripts
-and style (copied from page/ here), data.js, the export, and messages.js, the
-message explorer's index. The page loads nothing else — no library, no font,
-no server, not even on loopback — so it opens with wifi off and cannot reach
-anything with it on. It shows message text, so it lives with the data:
-owner-only, never cloud-synced, never in the repo.
-
-The explorer's messages are the whole history, so they are written only with
-`--messages`: then messages.js lists every conversation and messages-NNNN.js
-hold the messages, a chunk each. Without it messages.js says there are none,
-and any chunk an earlier export left is removed, so leaving the flag off takes
-the history back out of the folder.
-"""
+# M8: write the graph and timeline page into the data folder. It loads nothing from outside. Your
+# whole history is added only with `--messages`.
 
 import fcntl
 import json
@@ -32,32 +19,12 @@ class UnsafeDestination(OSError):
 
 
 def write(conn, folder: Path, messages: bool = False) -> dict:
-    """Export memory.db and write the page into `folder`. Returns counts only.
-    With `messages`, every message too, for the explorer.
-
-    The page holds names and message text, so it is written only into a real
-    folder, never through a link: if `folder` or any of its files is a
-    symlink, or a file with a second name elsewhere (a hard link), nothing is
-    written and UnsafeDestination says which. O_NOFOLLOW guards only the last
-    name, so the folder actually opened must be the one checked (same device
-    and inode: paths can't tell, since on a case-sensitive volume Visual and
-    visual are two folders), and is checked again where the system says it
-    is. Every write then goes through that open folder. Each file is written to a
-    temporary name of its own (so overlapping exports never share one) and
-    moved into place, which replaces a directory entry and never writes into
-    whatever an entry points at.
-
-    Out of scope: a parent swapped for a link to another *local* folder before
-    the checked folder's identity is taken, or visual/ itself moved after it is
-    opened. Either takes someone who can already rename folders in the data
-    folder, and so read memory.db; a swap into a synced folder is still caught.
-    """
+    # Write the page into `folder`; returns counts only. It holds message text, so links are refused
+    # and every write goes through the opened folder.
     from conscience.db import ensure_local
     from conscience.visual import explore, export
 
-    # Every export is a generation of its own, named in data.js, messages.js and
-    # each chunk: a page opened before this export was written reads the chunks
-    # by its own index, so it must be able to tell that they are not its own.
+    # Each export has its own id, so a page left open can tell that newer chunks are not its own.
     generation = secrets.token_hex(8)
     data = {**export.build(conn), "generation": generation}
     index, chunks = explore.build(conn) if messages else (None, [])
@@ -100,9 +67,7 @@ def write(conn, folder: Path, messages: bool = False) -> dict:
 
 
 def _script(head: str, value, tail: str) -> bytes:
-    """A value as a script that hands it to the page. ASCII only: every other
-    character, U+2028 and emoji included, goes in as an escape, so no text can
-    end the statement or be misread by an encoding."""
+    # A value as a script. ASCII only, so no text can end the statement.
     return (head + json.dumps(value, ensure_ascii=True, separators=(",", ":")) + tail).encode()
 
 

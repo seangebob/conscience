@@ -1,18 +1,11 @@
-"""Database access.
-
-Snapshots (copies of chat.db and the Contacts DB) are opened read-only at the
-SQLite level, so a bug in any later stage fails loudly instead of mutating the
-source data. Everything derived goes into memory.db, the only writable store.
-"""
+# Database access. Snapshots open read-only; everything derived goes into memory.db.
 
 import os
 import sqlite3
 import subprocess
 from pathlib import Path
 
-# Personal data lives outside the repo by default: the repo may sit in a
-# cloud-synced folder (~/Documents is iCloud-synced on many Macs), and a
-# snapshot there would upload the whole message history.
+# Outside the repo by default: a repo in a synced folder would upload the whole message history.
 DEFAULT_DATA_DIR = Path.home() / "Library" / "Application Support" / "conscience"
 DATA_DIR = Path(os.environ.get("CONSCIENCE_DATA_DIR", DEFAULT_DATA_DIR))
 SNAPSHOT_DIR = DATA_DIR / "snapshots"
@@ -33,11 +26,7 @@ class SyncedLocationError(RuntimeError):
 
 
 def synced_location(path: Path) -> str | None:
-    """Describe why `path` is cloud-synced, or return None if it is local.
-
-    Symlinks are resolved first, so a local-looking link into a synced folder
-    is still caught.
-    """
+    # Why `path` is cloud-synced, or None if it is local. Symlinks are resolved first.
     resolved = Path(path).expanduser().resolve()
     as_dir = f"{resolved}/"
     for synced in _SYNCED_DIRS:
@@ -65,8 +54,7 @@ def ensure_local(path: Path) -> None:
 
 
 def file_sha256(path: Path) -> str:
-    """The sha256 of a file's bytes as they are now: what a snapshot's manifest
-    and ingest_runs record, checked against the file itself."""
+    # The sha256 of a file's bytes as they are now.
     import hashlib
 
     digest = hashlib.sha256()
@@ -89,11 +77,7 @@ def open_snapshot(path: Path = CHAT_DB) -> sqlite3.Connection:
 
 
 def open_memory(path: Path = MEMORY_DB) -> sqlite3.Connection:
-    """Open (creating if needed) the derived database.
-
-    memory.db holds message text from M1 onward, so it gets the same
-    never-in-a-synced-folder rule as the snapshots.
-    """
+    # Open (creating if needed) memory.db. It holds message text, so never in a synced folder.
     path = Path(path).expanduser().resolve()
     ensure_local(path)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -118,11 +102,5 @@ def open_memory(path: Path = MEMORY_DB) -> sqlite3.Connection:
 
 
 def sql_values(values) -> str:
-    """('a', 'b') for a CHECK constraint, from the tuple that declares them.
-
-    Every CHECK that restricts a column to a set of words builds its list from
-    the Python constant naming that set. Two copies of a list drift, and a
-    source emitting a value its own contract allows would then fail ingest on a
-    constraint written somewhere else.
-    """
+    # ('a', 'b') for a CHECK constraint, built from the Python constant so the two can't drift.
     return "(" + ", ".join("'" + str(v).replace("'", "''") + "'" for v in values) + ")"

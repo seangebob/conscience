@@ -1,10 +1,4 @@
-"""`conscience start`: one command from nothing to the page, run on made-up histories.
-
-Each test points every module at a folder of its own, as the demo tests do,
-and runs the real steps in this process. The one exception is the access
-check, which needs a folder that is not a demo's: there, a demo history
-stands in for the live Messages and Contacts, and snapshot.sh copies it.
-"""
+# `conscience start`, run on made-up histories. No test reaches the live Messages or Contacts.
 
 import http.client
 import json
@@ -31,8 +25,8 @@ def _needs_the_embedding_model():
 
 
 def point_at(folder, monkeypatch):
-    """Every path at `folder`, and the live Messages and Contacts at empty folders beside
-    it: whatever `start` does, no test can reach the owner's own data."""
+    # Points every path at `folder`, and the live ones at empty folders, so no test can reach the
+    # owner's data.
     for name, env in (("MESSAGES_DIR", "CONSCIENCE_MESSAGES_DIR"),
                       ("ADDRESSBOOK_DIR", "CONSCIENCE_ADDRESSBOOK_DIR")):
         empty = folder.parent / f"no-live-{name.lower()}"
@@ -247,8 +241,7 @@ def run_cli_once(folder) -> tuple[int, str]:
 # --- a step that wrote its output and then failed ----------------------------------------------
 
 def test_ingest_that_fails_its_coverage_check_is_not_skipped_next_time(demo, monkeypatch, capsys):
-    """`ingest` commits its tables, then checks how much text it could read. The tables, and
-    the snapshot they record, are what a good run leaves too: only the exit code differs."""
+    # `ingest` commits before it checks, so a failed run leaves the same tables as a good one.
     from conscience.ingest import pipeline
 
     real = pipeline.ingest

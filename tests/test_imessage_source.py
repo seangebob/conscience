@@ -1,5 +1,4 @@
-"""The iMessage reader: which room an unlinked message belongs to, messages with
-no date, and one pass over chat_message_join instead of two lookups a message."""
+# The iMessage reader: unlinked messages, missing dates, and one pass over the join table.
 
 import pytest
 
@@ -51,8 +50,8 @@ def test_one_room_on_another_transport_is_not_the_room(db):
 
 @pytest.mark.parametrize("room_services", [("iMessage",), (None, "iMessage"), (None,)])
 def test_a_message_with_no_transport_is_put_in_no_room(db, room_services):
-    """Without the message's transport nothing says which room it was in, even
-    where one room also has none."""
+    # Without the message's transport nothing says which room it was in, even where one room also
+    # has none.
     for i, service in enumerate(room_services, 1):
         db.chat(i, STYLE_GROUP, [1, 2], "shared-identifier", service=service)
     db.message(chat=None, date=ns(T), text="no transport", handle=1,
@@ -126,8 +125,8 @@ def test_both_encodings_still_give_the_same_instant(db):
 
 
 def test_a_date_of_zero_is_a_date(db):
-    """0 is Apple's epoch itself, a value like any other (as apple_time_to_unix
-    reads it): only a missing date is no date."""
+    # 0 is Apple's epoch itself, a value like any other (as apple_time_to_unix reads it): only a
+    # missing date is no date.
     db.chat(1, STYLE_DIRECT, [1], identifier="+16135550123")
     db.message(chat=1, date=0, text="at the epoch", handle=1)
     data, by = read(db)

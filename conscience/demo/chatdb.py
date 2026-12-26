@@ -1,4 +1,4 @@
-"""Build synthetic chat.db files with the real schema's relevant columns."""
+# Build synthetic chat.db files with the real schema's relevant columns.
 
 import sqlite3
 from pathlib import Path

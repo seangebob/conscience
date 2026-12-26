@@ -1,4 +1,4 @@
-"""M3.2: most of what a news-trained model finds in text messages is not a place."""
+# M3.2: most of what a news-trained model finds in text messages is not a place.
 
 import pytest
 
@@ -92,11 +92,7 @@ def test_a_number_is_not_a_place():
 
 
 def test_a_word_never_used_as_somewhere_you_go_is_not_a_place():
-    """The rule that separates a first name the model misread from a country.
-
-    "in Toronto" and "at the airport" put a noun in a location. "angelica said"
-    and "tell jordan" never read that way, however often they are capitalized.
-    """
+    # "in Toronto" is a location; "angelica said" never reads that way.
     assert rejection(candidate("angelica", mentions=9, prepositional=0)) == "no_place_context"
 
 
@@ -152,8 +148,8 @@ def test_a_string_with_more_other_labels_than_place_labels_is_ambiguous():
 
 
 def test_the_reported_reason_is_the_most_conclusive_one():
-    """A one-mention lowercase two-letter string has three problems; naming the
-    cheapest one first keeps the report stable as thresholds move."""
+    # A one-mention lowercase two-letter string has three problems; naming the cheapest one first
+    # keeps the report stable as thresholds move.
     assert rejection(candidate("ok", mentions=1, capitalized=0)) == "too_short"
 
 
@@ -167,8 +163,7 @@ def test_a_city_in_ordinary_writing_is_found(nlp):
 
 
 def test_a_persons_name_is_not_a_place(nlp):
-    """The corpus is full of names. Every one that leaked in would become a
-    location someone supposedly went to."""
+    # A name that leaked in would become a place someone supposedly went to.
     rows = [(i, "Michael is coming too", T0 + i, 1) for i in range(5)]
     assert "michael" not in extract(rows, nlp=nlp)
 
@@ -226,6 +221,6 @@ def test_a_message_without_text_is_skipped(nlp, mem):
 
 
 def test_the_model_runs_with_networking_blocked(nlp):
-    """conftest blocks outbound connections for every test; loading a model
-    that reached for the network would fail here rather than in the field."""
+    # conftest blocks outbound connections for every test; loading a model that reached for the
+    # network would fail here rather than in the field.
     assert extract([(1, "meet me in Toronto", T0, None)], nlp=nlp)

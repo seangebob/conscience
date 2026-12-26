@@ -1,10 +1,4 @@
-"""Every failure in the catalogue, met as a user would meet it, says its message.
-
-docs/next-steps.md, section 5: each row has a test that triggers it and
-asserts the message, and none reaches the user as a traceback. The access
-tests run on a made-up history laid out as macOS keeps the real one; the
-live Messages and Contacts are never reached (tests/test_start.py).
-"""
+# Every failure in the catalogue, triggered, says its message and never shows a traceback.
 
 import inspect
 import os

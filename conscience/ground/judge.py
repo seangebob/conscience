@@ -1,29 +1,5 @@
-"""M7.2: tier 2 — ask the local model whether the cited messages show a sentence.
-
-Tier 1 can tell a sentence that wandered off-topic from one that did not. It
-cannot tell "you grew close" from "you drifted apart": both are about the same
-thing, and sit close together. So every sentence is also put to the pinned
-local model as a yes/no question: here are the messages it cites, here is the
-sentence — do the messages show it is true? Which tier's answer counts for a
-sentence is decided by its similarity (see checks.py), and calibrated against
-the owner's labels in M7.4; asking about every sentence, not only the middle
-band, is what lets the cut move without asking again.
-
-The answer is parsed like the narration is: `yes` or `no`, nothing else.
-Anything else is recorded as `unparsed` and the sentence stays undecided —
-never read as a lean one way. The wording is versioned and hashed like the
-narration prompt's, so a number in the report always names the question that
-produced it.
-
-Answers are cached by what was asked — the sentence, the text of its sources,
-the question's version, the model — never by an id, so a re-ingest asks
-nothing again. Only the answer is kept, not the model's words, and answers
-about sentences that no longer exist are removed.
-
-One weakness is structural and stays visible rather than hidden: the judge is
-the same model that wrote the sentence. The owner's labels are the check on
-that, and the report gives the judge's agreement with them on its own.
-"""
+# M7.2: ask the local model, yes or no, whether the cited messages show a sentence. Anything else is
+# left undecided. Answers are cached by what was asked.
 
 import hashlib
 import sqlite3
@@ -31,9 +7,8 @@ from dataclasses import dataclass
 
 from conscience.ground.evidence import Claim
 
-# judge-2: the cited messages under the date headings the narrator saw. judge-1
-# showed them undated, and rejected 53% of the sentences the owner accepted
-# that mention a time, against 38% of those that do not.
+# judge-2 shows the date headings; judge-1 left them out and wrongly rejected sentences that mention
+# a time.
 JUDGE_VERSION = "judge-2"
 RENDERING = "dated"      # part of what a version means, so part of its hash
 SEED = 7
@@ -75,17 +50,14 @@ PERSISTENT = ("judgements",)
 
 
 def wording_hash(system: str = SYSTEM, user: str = USER, rendering: str | None = RENDERING) -> str:
-    """The question's wording — and, from judge-2, how its messages are laid out,
-    which changes what is asked as surely as a reworded sentence does."""
+    # A hash of the question's wording and, from judge-2, its layout.
     text = f"{system}\x00{user}" + (f"\x00{rendering}" if rendering else "")
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 @dataclass(frozen=True)
 class Question:
-    """One way of asking the judge: wording, layout, and how it may answer.
-    `ground` asks CURRENT; scripts/judge_trial.py compares others against the
-    owner's labels before any replaces it."""
+    # One way of asking the judge. `ground` uses CURRENT; scripts/judge_trial.py compares others.
     version: str
     system: str
     user: str
@@ -107,8 +79,7 @@ def question(claim: Claim, q: Question | None = None) -> str:
 
 
 def evidence_hash(claim: Claim) -> str:
-    """The cited messages as laid out — not the question's wording, which its
-    version names — so every way of asking about one sentence shares a key."""
+    # A hash of the cited messages as laid out, without the question's wording.
     return hashlib.sha256(claim.shown().encode("utf-8")).hexdigest()
 
 
@@ -120,9 +91,8 @@ def parse_answer(text: str) -> str:
 
 def judge_all(conn: sqlite3.Connection, found: list[Claim], llm, *, progress=None,
               q: Question | None = None, prune: bool = True) -> dict:
-    """Every claim's answer from `llm` to `q`, asking only what the cache does not
-    hold. `prune` removes answers about sentences gone: only safe when `found`
-    is every current sentence, so a trial over the labelled ones never prunes."""
+    # Every claim's answer, asking only what is not cached. `prune` is only safe when `found` is
+    # every current sentence.
     q = q or CURRENT                 # looked up now, not when this was defined
     conn.isolation_level = None
     for stmt in JUDGE_SCHEMA:
@@ -148,11 +118,8 @@ def judge_all(conn: sqlite3.Connection, found: list[Claim], llm, *, progress=Non
 
 
 def prune_gone(conn: sqlite3.Connection, found: list[Claim]) -> int:
-    """Nothing about a sentence outlives it: answers about claims gone are
-    removed. `found` must be every current sentence. ground calls this only
-    once it knows the sentences did not change while it asked, inside the
-    transaction that keeps its verdicts: a run that gives way to a newer one
-    must not prune the newer one's answers."""
+    # Remove answers about sentences that are gone. `found` must be every current sentence, and call
+    # it only inside the transaction that keeps the verdicts.
     live = {(c.key, evidence_hash(c)) for c in found}
     stale = [tuple(r) for r in conn.execute("SELECT claim_key, evidence_hash FROM judgements")
              if tuple(r) not in live]

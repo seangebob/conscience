@@ -1,15 +1,4 @@
-"""M3.4: check the graph before anything is built on top of it.
-
-Same split as M2.8. An invariant is a fact the graph must satisfy — if one
-fails, every edge weight, ranking and cited sentence downstream inherits the
-error. A review is a judgement call a query cannot settle, counted and handed
-to the owner.
-
-One property is free here and worth stating: a graph that exists is current.
-Re-running any earlier step drops it, so there is no such thing as a graph
-built from people who have since been rebuilt. That is enforced by the teardown
-order rather than checked here, which is the stronger place for it.
-"""
+# M3.4: check the graph. A failed invariant is an error; a review is counted for the owner to judge.
 
 import json
 import sqlite3
@@ -49,13 +38,8 @@ def check_nodes_have_people(conn) -> Finding:
 
 
 def check_weights_match_m2(conn) -> Finding:
-    """`messaged` weights are message counts M2 already arrived at.
-
-    Direction is anchored on the owner's own node. A source that never says
-    which handles are the owner's leaves nothing to anchor it to, and M2.4
-    treats that as a fact about the source rather than a fault — so this
-    abstains instead of reporting every relationship as wrong.
-    """
+    # `messaged` weights match M2's message counts. Skipped when the source never says which handles
+    # are the owner's.
     if not _q(conn, "SELECT count(*) FROM nodes WHERE is_self = 1"):
         return Finding("edge weights are M2's counts", False,
                        "no direction to check: the source never said which handles are yours",

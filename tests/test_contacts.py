@@ -1,4 +1,4 @@
-"""M2.2: reading Contacts, with the same normalization messages get."""
+# M2.2: reading Contacts, with the same normalization messages get.
 
 import sqlite3
 

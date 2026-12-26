@@ -1,18 +1,5 @@
-"""M3.2: find the places people mention, and throw most of them away.
-
-spaCy's English model is trained on news: capitalised, well-punctuated, written
-by people who expected to be read by strangers. Text messages here average 26
-characters and are often lowercase. So the model's raw output is a starting
-list of guesses, not a list of places, and the work in this module is mostly
-the filtering.
-
-Every rejection is kept with its reason rather than dropped silently. A filter
-you cannot inspect is a filter you cannot tune, and the only honest way to pick
-a threshold is to look at what it removed.
-
-Nothing here prints message text. `conscience places` does, and it is meant to be
-run by the owner, because judging whether a place is real means reading it.
-"""
+# M3.2: find the places people mention. The model's output is mostly wrong on texts, so most of this
+# is filtering.
 
 import sqlite3
 from collections import Counter, defaultdict
@@ -21,9 +8,7 @@ from dataclasses import dataclass, field
 from conscience.retrieve import drop_selections
 
 MODEL = "en_core_web_sm"
-# GPE is a country/city/state, LOC a non-political region, FAC a building or
-# airport. ORG is excluded on purpose: it catches every brand and app people
-# mention, and a venue wrongly tagged ORG costs less than that flood.
+# ORG is left out on purpose: it catches every brand and app people mention.
 PLACE_LABELS = ("GPE", "LOC", "FAC")
 
 MIN_MENTIONS = 3        # below this, one typo becomes a place
@@ -34,9 +19,7 @@ MIN_PLACE_RATE = 0.25   # how often the word is a place, out of every time it is
 # apply to them: "us" is on this list and is still thrown out as a pronoun.
 SHORT_ALLOWED = {"ny", "la", "sf", "dc", "uk", "us", "eu"}
 
-# A place is usually somewhere you went, not something that happened. These are
-# the words that put a noun in a location: "in Toronto", "at the airport".
-# "angelica said" and "tell jordan" never read like that.
+# Words that put a noun in a location: "in Toronto", "at the airport".
 PLACE_PREPOSITIONS = frozenset({
     "in", "at", "to", "from", "near", "around", "outside", "inside", "by",
     "toward", "towards", "via", "through", "into", "onto", "past", "across",
@@ -81,11 +64,8 @@ def normalize(text: str) -> str:
 
 
 def rejection(c: Candidate, known_names: frozenset[str] = frozenset()) -> str | None:
-    """Why this candidate is not a place — or None if it survives.
-
-    Order matters: the first reason is the one reported, so the checks that
-    settle the question outright come before the ones that are a threshold.
-    """
+    # Why this candidate is not a place, or None. The first reason is reported, so the conclusive
+    # checks come first.
     from spacy.lang.en.stop_words import STOP_WORDS
 
     if len(c.name) < MIN_LENGTH and c.name not in SHORT_ALLOWED:
@@ -95,9 +75,8 @@ def rejection(c: Candidate, known_names: frozenset[str] = frozenset()) -> str | 
     # Someone in your own address book. The model has no idea who you know.
     if any(word in known_names for word in c.name.split()):
         return "a_contact_name"
-    # An ordinary English word the model happened to tag. Two tests, because
-    # the corpus catches what the stop list misses: a word written 112 times
-    # and called a place 6 of them is a word, not a place.
+    # An ordinary English word the model tagged: on the stop list, or rarely called a place when
+    # written.
     if c.name in STOP_WORDS:
         return "common_word"
     if c.occurrences and c.mentions / max(c.occurrences, c.mentions) < MIN_PLACE_RATE:
@@ -121,12 +100,7 @@ def rejection(c: Candidate, known_names: frozenset[str] = frozenset()) -> str | 
 
 
 def contact_names(conn: sqlite3.Connection) -> frozenset[str]:
-    """Every word in a name you have written down, as its own token.
-
-    Contacts is the only list of people this machine can consult offline, and
-    a first name the model reads as a country is the single most common way
-    junk gets into the graph.
-    """
+    # Every word in a Contacts name, used to reject names the model reads as places.
     words = set()
     for table in ("contacts", "persons"):
         try:
@@ -140,10 +114,8 @@ def contact_names(conn: sqlite3.Connection) -> frozenset[str]:
 
 
 def extract(rows, nlp=None, batch_size: int = 256) -> dict[str, Candidate]:
-    """Run the model over (message_id, text, ts, person_id) rows.
-
-    `person_id` may be None: a group message you sent belongs to no one person.
-    """
+    # Run the model over (message_id, text, ts, person_id) rows. `person_id` is None for group
+    # messages you sent.
     nlp = nlp or load_model()
     candidates: dict[str, Candidate] = {}
     others: dict[str, Counter] = defaultdict(Counter)

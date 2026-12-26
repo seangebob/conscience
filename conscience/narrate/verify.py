@@ -1,14 +1,5 @@
-"""M6: check the narrations. Counts only.
-
-Two of the invariants below are also enforced by the database itself — a
-claim cannot be stored without a citation, or citing a message its prompt did
-not show. They are checked here as well because this is where a failure is
-reported, and because a check that could never fail is worth confirming,
-cheaply, still cannot.
-
-Whether a sentence is *true* of the messages it cites is not checked here.
-That is M7's question, and the reason it exists.
-"""
+# M6: check the stored narrations and their citations. Counts only. Whether a sentence is true is
+# M7's question.
 
 import sqlite3
 
@@ -45,8 +36,8 @@ def check_citations_were_shown(conn) -> Finding:
 
 
 def check_prompts_show_only_the_relationship(conn) -> Finding:
-    """A narration about one person may only have been shown their conversation:
-    their direct messages, or group windows they wrote in."""
+    # A narration may only have been shown that person's direct messages, or group windows they
+    # wrote in.
     foreign = _q(conn, """SELECT count(*) FROM narration_messages nm WHERE NOT (
         (nm.chat_kind = 'direct' AND EXISTS (
             SELECT 1 FROM person_messages pm WHERE pm.message_id = nm.message_id

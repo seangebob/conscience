@@ -1,10 +1,5 @@
-"""M5.1: the embedding model — pinned, verified, offline, and faithful to the reference.
-
-Tests marked with the `pinned_model` fixture need the real model files, fetched
-by scripts/fetch_model.py. Locally they are skipped when it has not been run;
-Set CONSCIENCE_REQUIRE_MODEL=1 and a missing model fails instead of
-quietly skipping the only check that the vectors are right.
-"""
+# M5.1: the embedding model. Skipped if it is not fetched, unless CONSCIENCE_REQUIRE_MODEL=1, which
+# fails instead.
 
 import importlib.util
 import json
@@ -228,8 +223,7 @@ def test_batching_does_not_change_a_vector(pinned_model):
 # -- telemetry ---------------------------------------------------------------
 
 def test_onnxruntime_is_loaded_with_its_telemetry_off(monkeypatch):
-    """The macOS build posts usage events to Microsoft through Apple's
-    networking framework, past the network guard: both switches must be set."""
+    # Past the network guard, the macOS build reports usage to Microsoft: both switches must be set.
     import onnxruntime as ort
 
     from conscience.retrieve import embed

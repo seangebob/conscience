@@ -1,13 +1,4 @@
-"""Owner-facing view of M5: the windows picked for one person, with their text.
-
-For the owner's own terminal only — it prints names and messages.
-
-M5's last test is whether these are the windows you would have picked
-yourself, so each is shown whole, with the moment it was picked to stand for
-and when it happened. Judged as a set: not every window a favourite, but
-together the way it started, when it was busiest, what happened around each
-change, and where it stands.
-"""
+# The windows picked for one person. Prints names and messages: for the owner's own terminal only.
 
 import json
 import sqlite3

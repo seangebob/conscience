@@ -1,4 +1,4 @@
-"""M2.3/M2.4/M2.5: handles become people, services stay out, the owner is one person."""
+# M2.3/M2.4/M2.5: handles become people, services stay out, the owner is one person.
 
 import pytest
 
@@ -243,11 +243,7 @@ def test_everyone_gets_a_reciprocity_row(mem):
 
 
 def test_report_names_the_three_numbers_that_judge_the_resolution(mem):
-    """Handles matched to a name, handles left anonymous, people with 2+ handles.
-
-    Without the third, a wrong merge is invisible: it shows up as one person
-    where there were two, and nothing else in the report moves.
-    """
+    # People with 2+ handles is the number that shows a wrong merge.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     add_handle(mem, "262966")

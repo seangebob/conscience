@@ -1,4 +1,4 @@
-"""M2.1: every handle reduces to a canonical key, or is honestly marked unknown."""
+# M2.1: every handle reduces to a canonical key, or is honestly marked unknown.
 
 import sqlite3
 

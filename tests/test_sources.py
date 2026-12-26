@@ -1,4 +1,4 @@
-"""The pipeline must accept any source, not just iMessage."""
+# The pipeline must accept any source, not just iMessage.
 
 import sqlite3
 

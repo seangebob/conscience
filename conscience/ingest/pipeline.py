@@ -1,12 +1,5 @@
-"""Write canonical records from any source into memory.db.
-
-Source-neutral by construction: this module never reads chat.db. Message and
-chat identity is `(source, source_id)`, so a second source (an iPhone backup,
-WhatsApp, Signal) can be added without renumbering anything or touching M2-M8.
-
-Rebuilt from scratch on every run, inside one transaction, so a failed run
-leaves the previous tables intact.
-"""
+# Write records from any source into memory.db, rebuilt in one transaction, so a failed run keeps
+# the last tables.
 
 import json
 import random
@@ -31,9 +24,8 @@ DERIVED_TABLES = (tuple(name for _, name in DERIVED_OBJECTS)
                      "ingest_runs"))
 
 SCHEMA = [
-    # Everything downstream is derived from these messages and cannot outlive a
-    # re-ingest: message ids are handed out afresh here, which turns every
-    # stored piece of evidence into a pointer at the wrong message.
+    # Dropped with the messages: ids are handed out afresh here, so older evidence would point at
+    # the wrong message.
     *(f"DROP {kind.upper()} IF EXISTS {name}" for kind, name in DERIVED_OBJECTS),
     "DROP TABLE IF EXISTS resolution_inputs",
     "DROP TABLE IF EXISTS merge_suggestions",
@@ -274,10 +266,7 @@ def format_report(report: dict) -> str:
 
 
 def spot_check(dst: sqlite3.Connection, n: int = 10, seed: int | None = None) -> list[sqlite3.Row]:
-    """n messages spread across years, for comparing against the source app.
-
-    Shows message text: meant to be run by the owner in their own terminal.
-    """
+    # n messages spread across years. Shows message text: for the owner's own terminal.
     dst.row_factory = sqlite3.Row
     years = [r[0] for r in dst.execute(
         "SELECT DISTINCT substr(ts_utc, 1, 4) FROM messages WHERE text IS NOT NULL ORDER BY 1")]

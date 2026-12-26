@@ -1,25 +1,5 @@
-"""M4.1: weekly message counts per relationship, zero-filled across the corpus.
-
-The zeros are the point. A relationship that ran hot for a year and stopped
-looks identical to one that is still going, if you only count the weeks that
-have messages in them — so every series spans the whole corpus, and a week
-with nothing in it says so explicitly.
-
-Two rules carried in from earlier milestones, both of which would be easy to
-lose here:
-
-  Direct and group traffic are separate series, never summed. A group message
-  is not a message to any one person; adding the two would let a busy group
-  chat make an acquaintance look like a close friend (M3).
-
-  Where M2 recorded that your side of a relationship was lost, the series is
-  built but its direction is marked unusable. The volume is real; which way it
-  flowed is not (M2.3).
-
-Eligibility is a gate, not a filter: everyone gets a row saying whether they
-qualify and why not. A relationship excluded for the wrong reason is invisible
-otherwise.
-"""
+# M4.1: weekly message counts per relationship, with empty weeks as zeros. Direct and group are
+# never summed.
 
 import sqlite3
 from collections import Counter
@@ -40,7 +20,7 @@ SCHEMA = [
         person_id       INTEGER NOT NULL REFERENCES persons(id),
         chat_kind       TEXT NOT NULL CHECK (chat_kind IN {sql_values(CHAT_KINDS)}),
         messages        INTEGER NOT NULL,
-        from_me         INTEGER NOT NULL,   -- always 0 for group: see the module docstring
+        from_me         INTEGER NOT NULL,   -- always 0 for group: sent to no one person
         active_weeks    INTEGER NOT NULL,
         first_ts        INTEGER,
         last_ts         INTEGER,
@@ -72,12 +52,7 @@ SCHEMA = [
 
 
 def week_origin(ts: int) -> int:
-    """Monday 00:00 UTC of the week containing `ts`.
-
-    Aligning to a calendar week rather than to the first message means week
-    boundaries mean the same thing for every person, and a printed date is a
-    date someone can look up.
-    """
+    # Monday 00:00 UTC of the week containing `ts`.
     day = datetime.fromtimestamp(ts, timezone.utc).replace(
         hour=0, minute=0, second=0, microsecond=0)
     return int((day - timedelta(days=day.weekday())).timestamp())

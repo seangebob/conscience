@@ -1,13 +1,5 @@
-"""Enforce "nothing leaves the machine" at runtime.
-
-install() makes any network traffic to a non-loopback address, and any DNS
-lookup of a non-local name, raise NetworkBlocked. Loopback stays open because
-the local model server (Ollama, M6) listens on 127.0.0.1, and Unix-domain
-sockets stay open because the standard library uses them internally.
-
-This guards Python-level sockets only. Subprocesses and native libraries that
-open their own sockets are outside its reach; the wifi-off run (M9) covers those.
-"""
+# Blocks network traffic and DNS beyond this Mac. Python sockets only: subprocesses and native
+# libraries are not covered.
 
 import ipaddress
 import socket

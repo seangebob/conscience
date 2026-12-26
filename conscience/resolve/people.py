@@ -1,20 +1,5 @@
-"""M2.3 + M2.4 + M2.5: handles become people.
-
-Every key from M2.1 belongs to exactly one person. A key that Contacts knows
-joins that contact's person (so a phone and an Apple ID on one card are one
-human); every other key becomes an anonymous person named by its own handle.
-Nothing is merged on a guess — merging two people is invisible in aggregate
-reports and corrupts every number downstream, so cross-handle merging without
-Contacts evidence is left to M2.6's suggestions and M2.7's overrides.
-
-Three kinds come out of it:
-  person        a human (phone / email / service-qualified username keys)
-  organization  short codes, alphabetic SMS senders, Business Chat (M2.5)
-  unknown       unclassifiable handles, excluded from relationship stats
-
-The account owner is one person flagged `is_self`, built from every handle the
-source saw messages sent from (M2.4).
-"""
+# M2.3 to M2.5: handles become people. Only handles on one Contacts card are merged; nothing is
+# merged on a guess.
 
 import sqlite3
 from collections import Counter
@@ -39,32 +24,16 @@ SCHEMA = [
         kind      TEXT NOT NULL
     )""",
     "CREATE INDEX person_handles_person ON person_handles (person_id)",
-    # Which person each message is with: the counterpart in a direct chat, the
-    # sender in a group. A message you sent to a group has neither, because it
-    # was addressed to no one in particular — so this view holds no sent group
-    # messages at all. Counting `sum(is_from_me)` here therefore reads as "never
-    # replied" for anyone you only talk to in groups. `person_reciprocity` below
-    # is the surface to use for that question.
+    # Who each message is with. Group messages you sent are not here, so don't use this to ask who
+    # replied: use `person_reciprocity`.
     """CREATE VIEW person_messages AS
        SELECT ph.person_id, m.id AS message_id, m.chat_kind, m.is_from_me, m.ts_unix
        FROM messages m
        JOIN handles h ON h.source = m.source AND h.raw = coalesce(m.counterpart, m.sender)
        JOIN handle_keys k ON k.handle_id = h.id
        JOIN person_handles ph ON ph.key = k.key""",
-    # Who talks to whom, counted so that the direction actually means something.
-    #
-    # Only a direct chat has one recipient, so only direct messages carry a
-    # reciprocal relationship; group traffic is co-presence and is counted
-    # apart. `group_broadcast` attributes each group message you sent to every
-    # member of that chat, which is why it must never be added to the direct
-    # counts: one message becomes eight.
-    #
-    # `sent_unattributed` is the honest caveat. Some messages you sent have no
-    # recipient recorded in the source at all, so they are missing from
-    # `direct_sent` for whoever they were meant for. This counts the ones sent
-    # within a day of a direct message with this person: an upper bound on what
-    # could be missing, not an attribution. The same lost message is counted for
-    # everyone it might have belonged to, deliberately.
+    # Who talks to whom. Never add `group_broadcast` to the direct counts: it counts one message
+    # once per member. `sent_unattributed` is an upper bound on what is missing.
     """CREATE TABLE person_reciprocity (
         person_id         INTEGER PRIMARY KEY REFERENCES persons(id),
         direct_received   INTEGER NOT NULL,
@@ -136,12 +105,8 @@ def _kind_for(key_kinds: set[str]) -> str:
 
 def _apply_overrides(groups: dict[object, set[str]], overrides: Overrides,
                      known: set[str], self_keys: set[str]) -> tuple[dict[object, set[str]], dict]:
-    """Merge and separate according to the owner's corrections.
-
-    Self keys are protected: moving another identity into self hides that
-    person's relationships, while moving a self key out manufactures a second
-    non-self copy of the owner.
-    """
+    # Merge and separate as the owner corrected. Self keys are protected, so no one is merged into
+    # or split from you.
     group_of = {key: group for group, keys in groups.items() for key in keys}
     applied = {
         "merges": 0,
@@ -210,19 +175,8 @@ def _name_key(name: str | None) -> str | None:
 
 def _one_person_cards(contact_ids_by_key: dict[str, set[int]], names: dict[int, str | None],
                       kinds: dict[int, str], sources: dict[int, frozenset[str]]) -> dict[int, int]:
-    """Cards that look like one person's, kept in more than one account.
-
-    Contacts combines a card across databases only by its unique ID, and a
-    person saved in both iCloud and Google has two. Two cards that share a
-    handle look like one person when they carry the same name and kind, and
-    every card in the group comes from a different Contacts database: a
-    shared number alone could be a family landline or a typo, and two
-    same-named cards in one account were kept apart on purpose. Even then,
-    two people with one name can share a family number across accounts, so
-    this only proposes: `resolve` never combines cards, and the owner confirms
-    a group with [[merge]] in overrides.toml. Returns each card's group: the
-    lowest id among the cards it looks like (itself if none).
-    """
+    # Cards in different accounts that look like one person's. Only proposed, never merged: a family
+    # can share a number. Returns each card's group.
     parent = {c: c for ids in contact_ids_by_key.values() for c in ids}
 
     def find(c: int) -> int:
@@ -261,11 +215,8 @@ def _one_person_cards(contact_ids_by_key: dict[str, set[int]], names: dict[int, 
 
 def _groups_to_confirm(contact_ids_by_key: dict[str, set[int]], names, kinds, sources,
                        self_keys: set[str]) -> list[tuple[int, set[str]]]:
-    """(representative card, every handle key) per group that looks like one person.
-
-    Groups holding one of your own handles are left out: overrides cannot
-    merge into your own identity, so there is nothing for you to confirm.
-    """
+    # (representative card, handle keys) per group that looks like one person. Groups with your own
+    # handles are left out.
     keys_of: dict[int, set[str]] = {}
     for key, ids in contact_ids_by_key.items():
         for c in ids:
@@ -294,10 +245,8 @@ def _still_to_confirm(conn: sqlite3.Connection, groups: list[tuple[int, set[str]
 
 
 def cards_to_confirm(conn: sqlite3.Connection) -> list[tuple[str, list[str]]]:
-    """Each group of cards that looks like one person: (name, every handle key).
-
-    Shows names and handles, so it is only for the owner's own terminal.
-    """
+    # (name, handle keys) per group of cards. Shows names and handles: for the owner's own terminal
+    # only.
     if not _has_table(conn, "contact_handles"):
         return []
     by_key: dict[str, set[int]] = {}

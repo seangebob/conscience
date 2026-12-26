@@ -1,10 +1,5 @@
-"""M5.3: every window's vector in one NumPy matrix.
-
-At a few thousand windows a flat matrix is the whole index: comparing one
-window with all the others is a single matrix product, well under a
-millisecond, and there is nothing to build, tune or keep in step. The vectors
-are unit length, so cosine similarity is the dot product.
-"""
+# M5.3: every window's vector in one matrix. They are unit length, so cosine similarity is the dot
+# product.
 
 import sqlite3
 

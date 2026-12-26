@@ -1,4 +1,4 @@
-"""The visual export must keep its payload in the private data directory."""
+# The visual export must keep its payload in the private data directory.
 
 import pytest
 
@@ -120,8 +120,8 @@ def test_write_itself_refuses_a_real_folder_in_synced_storage(tmp_path, monkeypa
 ])
 def test_a_parent_swapped_for_a_link_after_the_check_is_caught(tmp_path, monkeypatch, where,
                                                                 moment, refusal):
-    """O_NOFOLLOW guards only the last name, so a parent replaced by a link
-    after the path was checked must be caught by checking the folder opened."""
+    # O_NOFOLLOW guards only the last name, so a parent replaced by a link after the path was
+    # checked must be caught by checking the folder opened.
     import os
     data = tmp_path / "data"
     (data / "visual").mkdir(parents=True)
@@ -144,8 +144,8 @@ def test_a_parent_swapped_for_a_link_after_the_check_is_caught(tmp_path, monkeyp
 
 
 def test_overlapping_exports_each_publish_their_own_page(tmp_path, monkeypatch):
-    """A second export that runs while the first is mid-write (here, from inside
-    the first's last move) must not take over or delete the first's file."""
+    # A second export that runs while the first is mid-write (here, from inside the first's last
+    # move) must not take over or delete the first's file.
     import os
     payloads = iter(["first", "second"])
     monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": [],
@@ -183,9 +183,7 @@ def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):
 
 
 def test_a_different_folder_at_an_equal_looking_path_is_refused(tmp_path, monkeypatch):
-    """Paths can't say whether two folders are one (on a case-sensitive volume,
-    Visual and visual are two): the opened folder must be the very one checked,
-    same device and inode, whatever its path looks like."""
+    # Paths can't say whether two folders are one: device and inode must match.
     import os
     folder = tmp_path / "data" / "visual"
     folder.mkdir(parents=True)
@@ -236,9 +234,7 @@ def test_a_file_that_cannot_be_wrapped_is_closed_and_removed(tmp_path, monkeypat
 
 
 def test_a_late_wrapping_failure_closes_once_and_keeps_the_real_error(tmp_path, monkeypatch):
-    """fdopen() can fail after its file object already owns the descriptor and
-    has closed it: closing it again would raise EBADF (hiding the real error),
-    or close a descriptor something else has since been given."""
+    # fdopen() can fail after closing the descriptor: closing it again would hide the real error.
     import io
     import os
     monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": []})

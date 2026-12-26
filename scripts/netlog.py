@@ -1,46 +1,5 @@
-"""Proof from the operating system that a run talks to nothing but this Mac.
-
-    uv run python scripts/netlog.py                      # the demo, every step, model included
-    uv run python scripts/netlog.py --control            # ...plus a deliberate outside attempt
-    uv run python scripts/netlog.py -- uv run python -m conscience narrate   # any command
-
-The network guard stops Python's own sockets from reaching another machine,
-and the tests prove that from inside the process. It cannot see a native library
-that goes through Apple's networking framework, and one did: ONNX Runtime
-posted usage telemetry to Microsoft from every run that embedded text, until
-conscience switched it off (2026-11-30). So this checks from outside, with two
-of the operating system's own views, while the command runs:
-
-  nettop  every connection on the machine, with the process that owns it,
-          the process it was made on behalf of, its interface and both ends —
-          ordinary sockets, and the user-space channels Apple's framework uses,
-          which have no file descriptor
-  lsof    the internet sockets in each of the run's processes' own file tables,
-          sampled many times a second
-
-Afterwards only what belongs to the run is kept — its own processes, the local
-model server (Ollama), and anything another process did on their behalf —
-and every other app's connections are discarded unread. The run passes only
-if neither view shows a connection to another machine.
-
-A log that sees nothing proves nothing, so the run also has to show it can
-see. First, the capture itself: if nettop cannot start, stops by itself, or
-writes fewer than two samples it can read, the result is INCONCLUSIVE (exit 1),
-never PASS, whatever the command did. Then the connections: With the model running, every narration and judge question is a short
-connection to 127.0.0.1:11434, and the report counts how many the log caught.
-`--control` goes further: a separate `nc` sends one connection attempt to
-192.0.2.1, an address reserved for documentation that no network routes, and
-the report must flag it as outside. It is not counted against the run.
-
-No admin rights needed. The kept log holds process names, ports and
-addresses, never message text, in ~/Library/Caches/conscience/netlog/. nettop's
-raw output covers every app on the machine, so it is owner-only from its first
-byte and deleted however the run ends: normally, on a failure to start the
-collector or the command, on Ctrl-C, or on SIGTERM or SIGHUP. Then nettop is
-stopped too, and so is the command, with everything it started, if it is still
-going: nothing the run started goes on unwatched. (The command runs in a
-process group of its own for that, so it should not read from the terminal.)
-"""
+# Checks from the operating system's side (nettop and lsof) that a run connects only to this Mac.
+# INCONCLUSIVE, never PASS, if the capture failed.
 
 import argparse
 import csv
@@ -109,11 +68,8 @@ def split_endpoint(endpoint: str, proto: str) -> tuple[str, str]:
 
 
 def is_local(host: str, interface: str = "") -> bool:
-    """Whether a far end is this Mac: loopback, a listener's or unconnected
-    socket's wildcard, or anything over lo0. An IPv6 link-local address
-    (fe80::) is not, by itself: another machine on the same network has one
-    too. Only on loopback (interface lo0, or lsof's zone, fe80::1%lo0) is it
-    this Mac."""
+    # Whether a far end is this Mac. A link-local address (fe80::) counts only on lo0: other
+    # machines have them too.
     host, _, zone = host.lower().partition("%")
     if interface == "lo0" or zone == "lo0" or host in ("*", "", "localhost", "::1", "::"):
         return True
@@ -131,14 +87,8 @@ def _int(value: str) -> int:
 
 
 def parse(text: str) -> list[Socket]:
-    """nettop -L CSV: a process row ('name.pid'), then that process's connection rows.
-
-    A connection belongs to the process row directly above it: a header, a
-    cut-off row or anything unrecognised ends the run of rows, so nothing is
-    credited to the process before a row the parser could not read. Each
-    connection then goes to the process it was listed under most often: an
-    open connection's local address and port are unique on the machine.
-    """
+    # nettop -L CSV: a process row, then its connections. An unreadable row ends the group, so
+    # nothing is credited to the wrong process.
     rows, current, column = [], None, {}
     for row in csv.reader(io.StringIO(text)):
         if row and row[0] == "time":
@@ -215,15 +165,8 @@ def parse_lsof(lines: list[str]) -> set[tuple[int, str, str]]:
 
 
 def held_outside(held: set[tuple[int, str, str]]) -> list[str]:
-    """lsof's 'local->remote' entries whose remote is another machine.
-
-    lsof does not say which interface a connection uses, and it drops the
-    %lo0 zone from a link-local address (it prints fe80::1, or fe80:1::1 with
-    the interface's index inside), so link-local alone cannot tell lo0 from
-    the network. A link-local connection to its own address can: lo0's only
-    link-local address is fe80::1, so a loopback one runs from it to it, while
-    a peer on the network has an address of its own.
-    """
+    # lsof's connections to another machine. It drops the %lo0 zone, so link-local counts as local
+    # only from an address to itself.
     away = []
     for pid, name, connection in sorted(held):
         if "->" not in connection:
@@ -257,19 +200,8 @@ def _follow(watch: Watch, done: threading.Event, every: float = 0.05) -> None:
 
 
 def capture_problem(raw: bytes | str, stopped: int | None, after: int = 0) -> str | None:
-    """Why this capture cannot vouch for a run, or None if it can.
-
-    `stopped` is nettop's exit status if it had already exited by itself when
-    the run ended (None: it was still running, as it should be). `after` is
-    how many bytes nettop had written when the command ended. A usable capture
-    has at least MIN_SAMPLES samples whose header names the columns parse()
-    reads, and lists at least one process: nettop lists every process holding
-    a connection, and a Mac always has some, so a run that made no connection
-    still passes. One of those samples must start after the command ended and
-    list a process under its own header (so nettop was still sampling, and
-    still writing rows parse() reads, not stalled or broken since its first
-    samples).
-    """
+    # Why this capture cannot vouch for a run, or None. It needs enough readable samples, one of
+    # them after the command ended.
     if stopped is not None:
         return f"nettop stopped by itself during the run (exit {stopped})"
     if isinstance(raw, str):
@@ -387,11 +319,8 @@ def _stop(process: subprocess.Popen | None) -> None:
 
 
 def _signal_group(group: int, number: int) -> bool:
-    """Send a signal to a process group; False if nothing in it is left to signal.
-
-    macOS answers EPERM, not ESRCH, when the only members left are zombies
-    (dead, not yet reaped), so both mean the same here: killpg succeeds if it
-    can signal any live member."""
+    # Signal a process group; False if nothing is left. macOS answers EPERM when only zombies
+    # remain.
     try:
         os.killpg(group, number)
     except (ProcessLookupError, PermissionError):
@@ -400,15 +329,8 @@ def _signal_group(group: int, number: int) -> bool:
 
 
 def _stop_group(process: subprocess.Popen | None) -> None:
-    """Stop a command and everything it started (its process group), and reap
-    it: SIGTERM, then SIGKILL for what is left after GRACE seconds.
-
-    The group is signalled even when the command itself has already exited:
-    children it left behind are still in its group. A group's id is not given
-    to a new process while any member is left, and netlog cancels within
-    seconds of the command ending, so the signal reaches only the run's own
-    processes (an empty group just answers that nothing is left).
-    """
+    # Stop a command and everything it started: SIGTERM, then SIGKILL. Signals the group even if the
+    # command has exited.
     if process is None:
         return
     group = process.pid
@@ -427,9 +349,7 @@ def _stop_group(process: subprocess.Popen | None) -> None:
 
 
 def _exit_on_signals() -> dict:
-    """Make SIGTERM and SIGHUP end netlog as an exception would, so its cleanup
-    runs (by default they end it on the spot, leaving nettop running and the
-    raw file behind). Only possible from the main thread."""
+    # Turn SIGTERM and SIGHUP into exceptions so cleanup runs. Main thread only.
     if threading.current_thread() is not threading.main_thread():
         return {}
 
@@ -455,7 +375,7 @@ def _not_run(folder: Path, out, why: str) -> int:
 def main(argv=None, out=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     command = argv[argv.index("--") + 1:] if "--" in argv else None
-    parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    parser = argparse.ArgumentParser(description="Proof from the operating system that a run talks to nothing but this Mac.")
     parser.add_argument("--control", action="store_true",
                         help=f"also attempt {CONTROL_HOST}, to show the log catches it")
     parser.add_argument("--out", type=Path, default=None)
@@ -479,11 +399,8 @@ def main(argv=None, out=None) -> int:
 
 
 def _lock(folder: Path) -> int | None:
-    """Hold the output folder for this run, or None if another run holds it.
-
-    Two runs sharing a folder would delete each other's raw capture and
-    overwrite each other's results. The lock is the system's (flock): it goes
-    when the run's process does, however it ends."""
+    # Hold the output folder, or None if another run has it: two runs would delete each other's
+    # files.
     fd = os.open(folder / ".netlog.lock", os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
     try:
         fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)

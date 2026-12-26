@@ -1,24 +1,5 @@
-"""The message explorer's data: every message, by conversation, in chunks.
-
-Written only when asked (`conscience visual --messages`): it is the whole
-history, far more than the graph page shows. The page loads a chunk when a
-conversation or a search needs it, and draws a page of messages at a time, so
-300,000 messages are never parsed or drawn at once.
-
-A conversation is a chat as the source recorded it. Messages the source left
-without one keep the distinction they have: a direct message is filed under
-its counterpart's handle, a group message under "group messages without a
-chat", and one you sent with no recipient recorded under that. Who a message
-is with is person_messages' answer — the one scripts/messages.py filters by —
-so a person's filter in the page returns what `--person` does in the terminal.
-A handle no one was resolved to stays a handle: it is shown, never guessed.
-
-Each message is a row: [id, ts_unix, from_me, sender, text, with, attachment].
-`sender` is a person's id, or the raw handle when it resolved to no one, or
-null for yours; `with` is person_messages' person (null where it has none);
-`text` is null when the message has none. Text is kept exactly: line breaks,
-emoji and every other character.
-"""
+# The message explorer's data: every message, in chunks. Written only with `--messages`. Rows are
+# [id, ts_unix, from_me, sender, text, with, attachment].
 
 import json
 import sqlite3

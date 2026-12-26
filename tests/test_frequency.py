@@ -1,4 +1,4 @@
-"""M4.1: weekly series, zero-filled, with the weeks that have nothing in them."""
+# M4.1: weekly series, zero-filled, with the weeks that have nothing in them.
 
 import sqlite3
 from datetime import datetime, timezone
@@ -92,8 +92,8 @@ def test_everyone_gets_a_row_saying_why_they_are_out(mem):
 # --- the zeros are the signal ---------------------------------------------------
 
 def test_the_series_spans_the_whole_corpus_not_just_the_busy_part(mem):
-    """A relationship that stopped looks like one still going, if you only
-    count the weeks that have messages in them."""
+    # A relationship that stopped looks like one still going, if you only count the weeks that have
+    # messages in them.
     chat(mem, ADA, range(MIN_ACTIVE_WEEKS), per_week=5)
     add_message(mem, sender=ADA, counterpart=ADA, ts=MONDAY + 80 * WEEK)  # a lone late message
     built(mem)
@@ -165,8 +165,7 @@ def test_a_two_way_conversation_keeps_its_direction(mem):
 # --- rebuilding -----------------------------------------------------------------
 
 def test_only_real_people_get_a_relationship_shape(mem):
-    """M2.5 keeps services out of relationships, and you are not a
-    correspondent of your own. Both would otherwise clear the volume gate."""
+    # Services and you yourself would both clear the volume gate, so they must be kept out.
     add_handle(mem, "262966")                                    # a short code
     chat(mem, "262966", range(MIN_ACTIVE_WEEKS), per_week=5)
     chat(mem, ADA, range(MIN_ACTIVE_WEEKS), per_week=5)
@@ -194,8 +193,7 @@ def test_an_empty_corpus_is_not_an_error(mem):
 
 
 def test_resolving_again_is_not_blocked_by_the_series(mem):
-    """`relationships` holds a foreign key into `persons`, the same way the
-    graph does. Without a teardown order, every M2 step fails outright."""
+    # `relationships` points at `persons`, so `resolve` must tear it down first.
     chat(mem, ADA, range(MIN_ACTIVE_WEEKS), per_week=5)
     built(mem)
     resolve_handles(mem, default_region="CA")

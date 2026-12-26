@@ -1,12 +1,4 @@
-"""One person's Contacts cards in more than one account: proposed, never merged on a guess.
-
-Contacts combines cards across databases only by their unique ID; someone
-saved in both iCloud and Google has two. Cards that share a handle look like
-one person when they carry the same name and kind and each comes from a
-different account. Even then two people with one name can share a family
-number, so `resolve` never combines them: it counts them, `conscience
-suggestions` lists them, and the owner confirms one with [[merge]].
-"""
+# One person's cards in more than one account: proposed, never merged on a guess.
 
 import io
 import tomllib

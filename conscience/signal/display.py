@@ -1,11 +1,4 @@
-"""Owner-facing views of M4. Everything here prints names, and `person` prints
-message text — for the owner's own terminal only.
-
-The sparkline draws the signal the detector reads: the share of weeks in each
-stretch that had any message at all, with an empty stretch drawn as a blank.
-Drawing message counts instead would show a picture the detector never saw,
-and the owner would be judging the wrong thing.
-"""
+# Owner-facing views of M4. Prints names and message text: for the owner's own terminal only.
 
 import sqlite3
 import sys
@@ -104,17 +97,11 @@ def _chat_label(conn, person_id: int, lo: int, hi: int) -> str | None:
 
 def _active_stretches(conn, person_id: int, kind: str, starts: list[int], changes,
                       pattern: str) -> list[str]:
-    """When they were actually talking, in months — what "off-on-off" means.
-
-    For a group relationship each stretch also says which chat it happened in:
-    the group series joins every chat you share with someone, and two stretches
-    a year apart may be two different groups.
-    """
+    # When they were actually talking, in months. For a group, also which chat.
     if not starts:
         return []
-    # Whether it was already active at the start comes from the stored pattern,
-    # not from the changes: a relationship too thin to be "on" anywhere has no
-    # changes either, and would otherwise read as active the whole time.
+    # From the stored pattern: a relationship too thin to be "on" has no changes, and would read as
+    # active throughout.
     bounds, open_at = [], 0 if pattern.startswith("on") else None
     for week, _, change, *_ in changes:
         if change == "start":
@@ -185,14 +172,8 @@ def show_list(conn: sqlite3.Connection, n: int, out=None) -> int:
 
 
 def find_person(conn: sqlite3.Connection, query: str, out) -> tuple[int | None, int]:
-    """The one real person `query` names, and how many it matched.
-
-    Says why when it is not exactly one. Shared by every owner view that takes
-    a name, so they all find the same people the same way.
-    """
-    # Matched in Python, not with SQL LIKE: SQLite's lower() only folds ASCII,
-    # so "Élise" could never be found by typing "élise" — and LIKE would read
-    # an underscore in the query as "any character".
+    # The one real person `query` names, and how many matched. Says why when it is not exactly one.
+    # Not SQL LIKE: SQLite folds only ASCII, so "élise" would never find "Élise".
     wanted = query.strip().casefold()
     matches, exact = [], []
     for pid, name, keys in conn.execute(

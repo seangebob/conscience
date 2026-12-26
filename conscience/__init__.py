@@ -1,1 +1,1 @@
-"""conscience: a fully local personal memory graph."""
+# conscience: a fully local personal memory graph.

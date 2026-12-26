@@ -1,9 +1,5 @@
-"""`conscience shape` on long histories: faster, and the same answers.
-
-The code it replaced is kept here, as the reference: ruptures' own PELT, which
-measured every segment's variance from scratch, and the two queries per change
-that found the messages either side of it. scripts/bench_shape.py times them.
-"""
+# `conscience shape` gives the same answers as the slower code it replaced, kept here as the
+# reference.
 
 import io
 import math
@@ -92,8 +88,8 @@ def test_other_signals_and_settings_agree_too():
 # -- the messages either side --------------------------------------------------
 
 def test_brackets_are_the_ones_two_queries_per_change_found(mem):  # noqa: F811
-    """Dates with nothing between them, before everything and after everything,
-    and messages sent in the same second and exactly on a date."""
+    # Dates with nothing between them, before everything and after everything, and messages sent in
+    # the same second and exactly on a date.
     talk(mem, ADA, [3, 4, 9, 30])
     for w in (9, 30, 30):
         add_message(mem, sender=ADA, counterpart=ADA, ts=MONDAY + w * WEEK)

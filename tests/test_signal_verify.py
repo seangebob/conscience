@@ -1,4 +1,4 @@
-"""M4.3: each check fires on the problem it names; the views say what they should."""
+# M4.3: each check fires on the problem it names; the views say what they should.
 
 import io
 import os
@@ -122,12 +122,7 @@ def test_a_bracket_must_cite_the_nearest_message_on_each_side(mem):
 
 
 def test_claiming_nothing_was_said_when_something_was_fails(mem):
-    """NULL means silence. It may not be used to hide a message.
-
-    Built on a return, where the change has a real message on each side, so
-    nulling one is the only thing wrong with it. (An earlier version nulled a
-    bracket and filled the other with someone else's message, and passed on
-    that instead.)"""
+    # NULL means silence, and may not hide a message.
     talk(mem, ADA, range(20))
     talk(mem, ADA, range(70, 100))
     talk(mem, BOB, [110])
@@ -144,9 +139,7 @@ def test_a_shape_contradicting_its_pattern_fails(faded):
 
 
 def test_a_new_relationship_that_went_briefly_quiet_is_consistent(mem):
-    """off-on-off is a legitimate "new": the last silence is too short to be a
-    fade. An earlier version of this check required "new" to end "on" and
-    would have failed it."""
+    # off-on-off is a legitimate "new": the last silence is too short to be a fade.
     talk(mem, ADA, range(60, 140))
     talk(mem, BOB, [150])
     shaped(mem)
@@ -171,8 +164,7 @@ def test_a_lost_direction_carried_wrongly_fails(mem):
 
 
 def test_a_direction_dependent_shape_on_a_lost_direction_would_fail(mem, monkeypatch):
-    """None of the five shapes needs direction today. The guard is there for
-    the first one that does."""
+    # No shape needs direction today; this guards the first one that does.
     talk(mem, ADA, range(40))
     add_lost_sent(mem, ts=MONDAY + 3600)
     shaped(mem)
@@ -202,8 +194,7 @@ def test_a_sparkline_draws_silence_as_a_blank():
 
 
 def test_any_activity_is_visible_however_little():
-    """One active week in twenty rounds to nothing on an eight-step scale. It
-    must still show: a blank means silence, and this was not silence."""
+    # One active week in twenty rounds to nothing, but a blank means silence, so it must still show.
     assert sparkline([1] + [0] * 39, columns=2)[0] != " "
 
 
@@ -225,8 +216,7 @@ def test_the_list_numbers_each_relationship_for_judging(faded):
 
 
 def test_the_list_says_how_many_people_and_why_some_appear_twice(mem):
-    """25 relationships read as 25 people. Someone in both a direct chat and a
-    group has one line for each, and the header has to say so."""
+    # Someone in both a direct chat and a group has two lines, and the header must say so.
     from tests.fixtures.memdb import add_chat
     group = add_chat(mem, [ADA])
     talk(mem, ADA, range(30))
@@ -285,10 +275,7 @@ def test_building_shapes_prints_no_names(faded, tmp_path):
 
 
 def test_showing_before_building_names_the_step_that_can_run_next(tmp_path):
-    """M1's tables exist but nobody has been resolved: `shape` would fail on
-    that, so the advice is `resolve`. (This test once expected `shape` — the
-    old advice, which named the missing table's layer rather than the first
-    step not yet run.)"""
+    # Nobody has been resolved, so the advice is `resolve`, not `shape`.
     env = {**os.environ, "CONSCIENCE_DATA_DIR": str(tmp_path)}
     conn = memory_db(tmp_path / "memory.db")
     conn.close()
@@ -301,8 +288,7 @@ def test_showing_before_building_names_the_step_that_can_run_next(tmp_path):
 # --- the edge cases the M4.3 audit found ---------------------------------------
 
 def test_a_name_with_an_accented_capital_can_be_found(faded):
-    """SQLite's lower() leaves "É" alone, so matching in SQL could never find
-    "Élise" by typing "élise" — or by typing "Élise"."""
+    # SQLite's lower() leaves "É" alone, so matching is done in Python.
     faded.execute("UPDATE persons SET name = 'Élise Durand' WHERE name = 'Ada Lovelace'")
     for query in ("élise", "ÉLISE", "Élise"):
         out = io.StringIO()
@@ -362,8 +348,7 @@ def returned(mem):
 
 
 def test_a_stop_and_the_start_after_it_are_one_silence_not_two(returned):
-    """They bracket the same gap, so they quote the same two messages. Printed
-    as two entries, the owner saw every quote twice."""
+    # Both changes bracket the same gap, so the owner must not see each quote twice.
     out = io.StringIO()
     show_person(returned, "lovelace", out=out)
     text = out.getvalue()
@@ -381,8 +366,7 @@ def test_the_pattern_is_said_as_the_months_they_were_talking(returned):
 
 
 def test_each_group_stretch_says_which_chat_it_was(returned):
-    """The group series joins every chat you share. Two stretches a year apart
-    can be two different groups, and the owner needs to know which."""
+    # The group series joins every chat you share, so each stretch must say which.
     out = io.StringIO()
     show_person(returned, "lovelace", out=out)
     text = out.getvalue()
@@ -391,8 +375,6 @@ def test_each_group_stretch_says_which_chat_it_was(returned):
 
 
 def test_a_relationship_never_clearly_on_is_not_called_active_throughout():
-    """Twelve active weeks in 152 clears the eligibility gate but not the 8%
-    "on" threshold: no stretch, no changes — and it must not read as active
-    the whole time."""
+    # Twelve active weeks in 152 is never "on", so it must not read as active the whole time.
     from conscience.signal.display import _active_stretches
     assert _active_stretches(None, 1, "direct", [0] * 152, [], "off") == []

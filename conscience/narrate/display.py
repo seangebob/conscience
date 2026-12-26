@@ -1,13 +1,5 @@
-"""Owner-facing view of M6: what the model wrote about one person, and why.
-
-For the owner's own terminal only — it prints names, messages, and what a
-model wrote about them.
-
-Each kept sentence is shown with the messages it cites directly underneath,
-so the claim and its evidence can be read side by side. What the model wrote
-and was not allowed to keep comes after, with the reason — the uncited lines
-are as much the result as the kept ones.
-"""
+# What the model wrote about one person, with its sources. Prints message text: for the owner's own
+# terminal only.
 
 import json
 import sqlite3

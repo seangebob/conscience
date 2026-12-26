@@ -1,4 +1,4 @@
-"""M7 on known answers: the planted sentences, and how they are scored."""
+# M7 on known answers: the planted sentences, and how they are scored.
 
 import io
 import sqlite3

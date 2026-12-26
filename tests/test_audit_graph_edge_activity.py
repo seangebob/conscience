@@ -1,4 +1,4 @@
-"""The timeline should light an edge only for activity that supports it."""
+# The timeline should light an edge only for activity that supports it.
 
 import pytest
 
@@ -85,8 +85,8 @@ def test_both_posting_in_the_same_shared_room_lights_the_pair(tmp_path):
 
 
 def test_your_room_edge_follows_the_others_posts_in_that_room_only(tmp_path):
-    """You read every room you are in, so your side never dims the line — but
-    their posts in a room you are not in do not light it."""
+    # You read every room you are in, so your side never dims the line — but their posts in a room
+    # you are not in do not light it.
     edges, names = _timeline(tmp_path, [[ADA, ME], [ADA, BOB]], [
         (0, ADA, 0), (0, ME, 0), (1, ADA, 0), (1, BOB, 0),
         (0, ADA, 10), (1, ADA, 20)])

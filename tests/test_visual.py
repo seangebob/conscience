@@ -1,14 +1,5 @@
-"""M8: the page and the data behind it.
-
-The three boxes M8 must tick, each held by a test here:
-  - scrubbing across a known gap shows a relationship fading and returning:
-    the demo's Sam is written to go quiet for a year, and his line's activity
-    must climb, fall to zero through the gap, and climb again;
-  - every citation in the panel opens the real message text: each one's text
-    is the cited message's, exactly as the prompt showed it;
-  - it loads with wifi off: the page names nothing outside its own folder,
-    and its content policy forbids fetching anything.
-"""
+# M8: the page and its data: scrubbing shows a fade and return, citations open the real text, and
+# nothing loads from outside.
 
 import json
 import re

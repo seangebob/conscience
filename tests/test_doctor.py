@@ -1,4 +1,4 @@
-"""Doctor checks must be honest: a discoverable file is not a readable one."""
+# Doctor checks must be honest: a discoverable file is not a readable one.
 
 import json
 import os
@@ -15,11 +15,8 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "snapshot.sh"
 
 @pytest.fixture
 def doctor(tmp_path, monkeypatch):
-    """The doctor module pointed at a throwaway home directory.
-
-    Paths are patched on the module rather than reloading it: a reload
-    re-creates exception classes and breaks identity checks in other tests.
-    """
+    # The doctor module pointed at a throwaway home. Patched, not reloaded, which would break
+    # identity checks.
     import conscience.doctor as mod
 
     messages = tmp_path / "Messages"
@@ -237,8 +234,7 @@ def sha_of(content: str) -> str:
 
 
 def write_manifest(doctor_module, content):
-    """A snapshot whose bytes are `content`, and its manifest recording their
-    sha256 (which doctor now checks against the file). Returns that sha256."""
+    # A snapshot holding `content`, and its manifest. Returns the sha256.
     doctor_module.SNAPSHOT_DIR.mkdir(parents=True, exist_ok=True)
     doctor_module.CHAT_DB.write_text(content)
     sha = sha_of(content)

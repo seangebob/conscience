@@ -1,9 +1,4 @@
-"""Finding 27: the faster paths give exactly what the slower ones did.
-
-Each test runs a copy of the code as it was beside the code as it is, on
-randomized inputs that include the awkward cases (a message listed twice,
-people in many rooms, rooms only you posted in), and compares everything.
-"""
+# Finding 27: the faster paths give exactly what the slower ones did.
 
 import json
 import random
@@ -161,8 +156,7 @@ def old_co_present(posts):
 
 
 def random_rooms(rng, rooms=12, people=30, repeat=False):
-    """{chat: {node: [(message_id, ts), …]}}, each list in (ts, id) order, as
-    group_posts gives them. With `repeat`, some messages are listed twice."""
+    # {chat: {node: [(message_id, ts), …]}}, each list in (ts, id) order, as group_posts gives them.
     posts, next_id = {}, iter(range(1, 10**9))
     for chat in rng.sample(range(1, 1000), rooms):
         by_node = {}
@@ -233,9 +227,7 @@ def busy_room(posters, posts=12_000):
 
 
 def test_a_pair_is_never_given_its_own_copy_of_the_room(monkeypatch):
-    """The point of the change: what a pair holds is its rooms, not their posts.
-    The old way held a copy of the room per pair, all at once, so the same posts
-    among four times the posters took several times the memory; now they don't."""
+    # A pair holds its rooms, not copies of their posts, so memory stays flat as posters grow.
     peaks = {}
     for posters in (10, 40):
         room = busy_room(posters)

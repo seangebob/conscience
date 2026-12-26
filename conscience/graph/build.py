@@ -1,20 +1,5 @@
-"""M3.1: build the graph from resolved people and their messages.
-
-Only two kinds of edge need no language model, and they are the two that carry
-the most weight in a relationship graph:
-
-  messaged    a direct message from one person to another. Direct chats have
-              exactly one recipient, so these are the only messages whose
-              direction is a fact rather than an inference.
-  co_present  both posted in the same group chat. This is not a conversation
-              and is deliberately a different type: treating it as one turns
-              every acquaintance in a busy group into a close correspondent.
-
-Nothing here counts a group message you sent as a message to any one person,
-and nothing infers a missing direction. Where M2 recorded that your side of a
-relationship was lost, this writes a gap rather than an edge, so the absence is
-a stated fact instead of a silence that reads like indifference.
-"""
+# M3.1: build the graph. `messaged` is direct messages only; `co_present` is posting in the same
+# group, never counted as messaging.
 
 import heapq
 import json
@@ -29,12 +14,7 @@ from conscience.resolve.people import PERSON, UNATTRIBUTED_WINDOW
 
 
 def sample(ids: list[int], n: int = EVIDENCE_SAMPLE) -> list[int]:
-    """A fixed, evenly spread subset — the ends and the middle, never random.
-
-    Given in the order passed in, which callers keep chronological: the point
-    of the sample is to let a reader check the beginning, middle and end of a
-    relationship rather than whichever messages happened to sort first.
-    """
+    # A fixed, evenly spread subset: the ends and the middle, never random.
     if len(ids) <= n:
         return list(ids)
     step = (len(ids) - 1) / (n - 1)
@@ -84,11 +64,7 @@ def _messaged_edges(conn: sqlite3.Connection, nodes: dict[int, int],
 
 def group_posts(conn: sqlite3.Connection, nodes: dict[int, int],
                 self_node: int | None) -> dict[int, dict[int, list[tuple[int, int]]]]:
-    """{chat_id: {node: [(message_id, ts), …]}}: who posted in each group chat.
-
-    Co-presence is built from this, and the timeline lights its edges from it,
-    so the two cannot disagree about which posts support a pair.
-    """
+    # {chat_id: {node: [(message_id, ts), …]}}: who posted in each group chat.
     posts: dict[int, dict[int, list[tuple[int, int]]]] = defaultdict(lambda: defaultdict(list))
     for chat_id, person_id, message_id, ts in conn.execute(
         "SELECT m.chat_id, pm.person_id, pm.message_id, pm.ts_unix"
@@ -112,15 +88,8 @@ def group_posts(conn: sqlite3.Connection, nodes: dict[int, int],
 
 def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
                       self_node: int | None) -> int:
-    """Two people who both posted in one group chat, weighted by that chat.
-
-    A pair's messages are every post either of them made in a room they both
-    posted in. They are not copied out per pair and kept — in a busy room every
-    pair would hold its own copy of the room, all at once — so a pair records
-    only which rooms it shares. Its weight, span and sampled evidence are read
-    from one ordering of every group post, built once (see `_PostOrder`), as
-    its edge is written.
-    """
+    # Two people who both posted in one group chat. A pair keeps only which rooms it shares, not
+    # copies of the posts, to save memory.
     posts = group_posts(conn, nodes, self_node)
     shared: dict[tuple[int, int], list[int]] = defaultdict(list)
     for chat, by_node in posts.items():
@@ -139,14 +108,7 @@ def _co_present_edges(conn: sqlite3.Connection, nodes: dict[int, int],
 
 
 class _PostOrder:
-    """Every group post, once each as listed, in (ts, id) order.
-
-    A pair's messages, in the order its evidence keeps, are this order
-    restricted to its few (room, person) lists. Each list holds its posts'
-    positions here, ascending, so a pair is put in order by sorting a few
-    lists of ints — never by copying, or keeping, the posts themselves.
-    """
-
+    # Every group post once, in (ts, id) order; a pair is read from it by position.
     def __init__(self, posts: dict[int, dict[int, list[tuple[int, int]]]]):
         keys = [(chat, node) for chat, by_node in posts.items() for node in by_node]
         streams = [self._stream(posts[chat][node], k) for k, (chat, node) in enumerate(keys)]
@@ -164,14 +126,14 @@ class _PostOrder:
 
     @staticmethod
     def _stream(rows: list[tuple[int, int]], k: int):
-        """List `k`'s posts as (ts, id, k, index as listed), in order. group_posts
-        lists them in order already; nothing here relies on it."""
+        # List `k`'s posts as (ts, id, k, index as listed), in order. group_posts lists them in
+        # order already; nothing here relies on it.
         listed = sorted(range(len(rows)), key=lambda j: (rows[j][1], rows[j][0]))
         return ((rows[j][1], rows[j][0], k, j) for j in listed)
 
     def pair(self, lists: list[tuple[int, int]], witnesses: list[int]):
-        """(weight, first_ts, last_ts, evidence) for the posts in `lists`, with
-        `witnesses` (positions here) always among the evidence."""
+        # (weight, first_ts, last_ts, evidence) for the posts in `lists`; `witnesses` are always in
+        # the evidence.
         # This pair's posts as positions here, in order: ints, only this pair's,
         # let go before the next pair's are made.
         merged = sorted(chain.from_iterable(self.at[key] for key in lists))
@@ -216,12 +178,7 @@ def _write_edge(conn: sqlite3.Connection, source: int, target: int, type_: str,
 
 
 def _authors(conn: sqlite3.Connection, self_person: int | None) -> dict[int, int]:
-    """Who wrote each message.
-
-    Not the same question as who a message is *with*, which is what
-    `person_messages` answers: for a message you sent, that view names the
-    recipient. A mention belongs to whoever typed it.
-    """
+    # Who wrote each message. Not who it is with, which is what `person_messages` answers.
     authors = {}   # a lookup, so the order rows arrive in does not matter
     for message_id, is_from_me, person_id in conn.execute(
         "SELECT m.id, m.is_from_me, ph.person_id FROM messages m"
@@ -237,10 +194,7 @@ def _authors(conn: sqlite3.Connection, self_person: int | None) -> dict[int, int
 
 def mentions_by_author(conn: sqlite3.Connection, nodes: dict[int, int],
                        self_person: int | None) -> dict[tuple[str, int], list[tuple[int, int]]]:
-    """{(place, person node): [(message_id, ts), …]}: each kept place, by who named it.
-
-    `mentions` edges are built from this, and the timeline lights them from it.
-    """
+    # {(place, person node): [(message_id, ts), …]}: each kept place, by who named it.
     by_pair: dict[tuple[str, int], list[tuple[int, int]]] = defaultdict(list)
     if not conn.execute(
             "SELECT 1 FROM sqlite_master WHERE name = 'place_mentions'").fetchone():
@@ -259,12 +213,7 @@ def mentions_by_author(conn: sqlite3.Connection, nodes: dict[int, int],
 
 def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
                               self_person: int | None) -> tuple[int, int]:
-    """Places people named, and an edge from each person who named one.
-
-    A place nobody in the graph can be shown to have mentioned gets no node:
-    an unreachable node is a claim with no evidence behind it, which is the one
-    thing this schema refuses.
-    """
+    # Kept places, and an edge from each person who named one. A place nobody named gets no node.
     by_pair = mentions_by_author(conn, nodes, self_person)
     place_nodes: dict[str, int] = {}
     for (name, person_node), rows in by_pair.items():
@@ -277,11 +226,7 @@ def _place_nodes_and_mentions(conn: sqlite3.Connection, nodes: dict[int, int],
 
 
 def _gaps(conn: sqlite3.Connection, nodes: dict[int, int]) -> int:
-    """Where M2 found your side of a relationship missing, say so.
-
-    Without this the graph would simply have no edge from you to them, which
-    reads as "never replied" — the conclusion the data cannot support.
-    """
+    # Record where your side of a relationship is missing, so it doesn't read as "never replied".
     written = 0
     for person_id, received, lost in conn.execute(
         "SELECT person_id, direct_received, sent_unattributed FROM person_reciprocity"
@@ -349,9 +294,7 @@ def _report(conn: sqlite3.Connection, counts: Counter) -> dict:
         "mention_messages": q(
             "SELECT coalesce(sum(weight), 0) FROM edges WHERE type = 'mentions'"),
         "gaps": counts["gaps"],
-        # Only `messaged` weights are message counts that can be added up. A
-        # co-presence weight belongs to its pair: the same group message is
-        # behind every pair in the room, so summing them counts it many times.
+        # Only `messaged` weights can be summed: one group message is behind every pair in its room.
         "direct_messages": q("SELECT coalesce(sum(weight), 0) FROM edges WHERE type = 'messaged'"),
         "people_with_an_edge": q(
             "SELECT count(*) FROM nodes n WHERE n.kind = 'person' AND EXISTS"

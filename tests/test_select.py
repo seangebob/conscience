@@ -1,4 +1,4 @@
-"""M5.3: the windows picked for each relationship, why each was picked, and the checks."""
+# M5.3: the windows picked for each relationship, why each was picked, and the checks.
 
 import json
 
@@ -126,8 +126,8 @@ def test_a_moment_already_stood_for_waits_its_turn():
 
 
 def test_the_same_night_twice_loses_to_something_new():
-    """Maximal marginal relevance: a near-copy of a pick is passed over for a
-    slightly less wordy window that says something else."""
+    # Maximal marginal relevance: a near-copy of a pick is passed over for a slightly less wordy
+    # window that says something else.
     groups = {"earliest": [1], "busiest": [2, 3]}
     index = StubIndex({1: [1, 0, 0], 2: [1, 0.01, 0], 3: [0, 0, 1]})
     rel = {1: 1.0, 2: 1.0, 3: 0.8}
@@ -158,8 +158,8 @@ def test_exact_repetitions_cannot_fill_another_anchor_or_fallback_slot():
 
 
 def test_when_the_moments_run_out_the_rest_of_the_relationship_fills_in():
-    """A steady relationship has no changes, and its busiest weeks may be its
-    first: without this, its middle would never be read."""
+    # A steady relationship has no changes, and its busiest weeks may be its first: without this,
+    # its middle would never be read.
     groups = {"earliest": [1], "latest": [5]}
     index = StubIndex({i: np.eye(6)[i] for i in range(1, 6)})
     rel = {1: 0.5, 2: 0.1, 3: 0.9, 4: 0.4, 5: 0.5}
@@ -282,8 +282,8 @@ def tables(conn):
 
 
 def test_rebuilding_shapes_drops_the_selections_instead_of_failing(story):
-    """Selections hold a foreign key into M4's relationships, the fifth table
-    to do so: without a teardown, `shape` fails outright once they exist."""
+    # Selections hold a foreign key into M4's relationships, the fifth table to do so: without a
+    # teardown, `shape` fails outright once they exist.
     build_selections(story, model_id=FAKE)
     build_series(story)
     assert "selections" not in tables(story) and "windows" in tables(story)
@@ -331,8 +331,8 @@ def test_a_change_labelled_on_the_wrong_side_is_caught(story):
 
 
 def test_a_window_spanning_a_silence_is_caught(story):
-    """Everything else about it consistent — one stream, counts that add up —
-    but a day's silence inside: two conversations passed off as one."""
+    # Everything else about it consistent — one stream, counts that add up — but a day's silence
+    # inside: two conversations passed off as one.
     first, second = [r[0] for r in story.execute(
         "SELECT id FROM windows WHERE chat_kind = 'direct' ORDER BY first_ts LIMIT 2")]
     story.execute("UPDATE window_messages SET window_id = ?, position = 99 WHERE rowid ="
@@ -517,10 +517,7 @@ def test_showing_before_selecting_says_what_to_run(story, tmp_path, monkeypatch,
 # --- the whole chain, twice ----------------------------------------------------------
 
 def test_the_whole_pipeline_runs_twice_with_retrieval_on_top(tmp_path):
-    """Ingest, resolve, graph, shape, retrieve — then all of it again. Every
-    teardown failure in this project has shown itself on the second run, with
-    the layers above already in place; and re-ingesting renumbers every
-    message, so the second run must also embed nothing."""
+    # Teardown failures only show on the second run, which must also embed nothing.
     from conscience.db import open_memory, open_snapshot
     from conscience.graph.build import build_graph
     from conscience.graph.ner import extract_places, load_model

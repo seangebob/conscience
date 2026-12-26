@@ -1,15 +1,5 @@
-"""Read one person's messages, filtered. A template: fill in the block below,
-or pass the same settings as options, then run it in your own terminal:
-
-    uv run python scripts/messages.py
-    uv run python scripts/messages.py --person ada --from 2025-03-01 --to 2025-03-31 --grep dinner
-
-Shows message text, so it is for you to read, not to paste anywhere. It reads
-memory.db read-only, so it reflects the last snapshot, not the live Messages app.
-
-Direct chats show both sides. Group chats show only what they wrote: a group
-message you sent was addressed to the room, not to them.
-"""
+# Read one person's messages, filtered: fill in the block below or pass options. Shows message text:
+# for your own terminal.
 
 # ---- Fill these in (an option on the command line overrides each one) -------
 PERSON = ""        # part of their name, or of their phone number / email

@@ -1,5 +1,4 @@
-"""What ingest records, and doctor checks, is the snapshot's bytes: not the
-manifest's word for them."""
+# What ingest records, and doctor checks, is the snapshot's bytes: not the manifest's word for them.
 
 import sqlite3
 from contextlib import closing
@@ -61,8 +60,8 @@ def test_doctor_says_when_the_snapshot_no_longer_matches_its_manifest(snapshot):
 
 def test_a_snapshot_replaced_while_being_read_is_recorded_as_no_snapshot(snapshot, monkeypatch,
                                                                          capsys):
-    """Replaced mid-read: the hash taken before no longer describes what was
-    read, so the run is recorded as of no snapshot, and doctor says so."""
+    # Replaced mid-read: the hash taken before no longer describes what was read, so the run is
+    # recorded as of no snapshot, and doctor says so.
     import conscience.ingest.pipeline as pipeline
 
     chat, memory = snapshot

@@ -1,9 +1,4 @@
-"""Findings 28–29: one verifier pass rule, and no helpers nothing calls.
-
-The rule — held-out agreement reaches the bar, beats calling everything
-supported, and was tested on some sentence the owner said is shown — used to be written three times: in calibration's Fit, in the
-examples' verifier_passes(), and in the report. Now each asks checks.meets_bar.
-"""
+# Findings 28 and 29: one verifier pass rule (checks.meets_bar), and no helpers nothing calls.
 
 import dataclasses
 import inspect

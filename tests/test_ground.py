@@ -1,4 +1,4 @@
-"""M7: each kept sentence checked against the messages it cites."""
+# M7: each kept sentence checked against the messages it cites.
 
 import itertools
 import json
@@ -29,10 +29,7 @@ def narrated(story):
 
 
 class Scripted:
-    """An embedder whose sentence-to-sources cosine is whatever the test says.
-
-    `cosines` maps a sentence's text to the similarity it should get with its
-    evidence; every other text gets an unrelated direction."""
+    # An embedder whose sentence-to-sources cosine is whatever the test says.
     model_id = "scripted@test"
 
     def __init__(self, conn, cosines: dict[str, float]):
@@ -81,9 +78,7 @@ def test_each_cited_message_is_rendered_exactly_as_the_prompt_showed_it(narrated
 
 @pytest.mark.parametrize("change", ["text", "name"])
 def test_a_source_changed_after_narration_leaves_what_was_shown(narrated, change):
-    """The evidence is what the narrator saw, kept when it was asked: an edit or
-    a rename afterwards does not rewrite it, and the claim is no longer current
-    until it is narrated again."""
+    # The evidence is what the narrator saw: a later edit or rename does not rewrite it.
     before = {c.key: c.shown() for c in claims(narrated)}
     if change == "text":
         narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
@@ -99,17 +94,14 @@ def test_a_source_changed_after_narration_leaves_what_was_shown(narrated, change
 
 
 def test_a_rebuilt_window_does_not_redate_what_was_shown(narrated):
-    """M5 can re-cut its windows, and with them the heading over a message:
-    the date the prompt showed stays the one it showed."""
+    # M5 can re-cut its windows; the date the prompt showed stays.
     before = {c.key: c.shown() for c in claims(narrated)}
     narrated.execute("UPDATE windows SET first_ts = first_ts - 40 * 86400")
     assert {c.key: c.shown() for c in claims(narrated)} == before
 
 
 def test_a_narration_from_before_the_lines_were_kept_is_rebuilt_then_filled_in(narrated):
-    """An older database has no shown lines: its claims read as they always
-    did, and the next narrate that finds the prompt unchanged fills them in
-    without asking the model again."""
+    # An older database has no shown lines: the next narrate fills them in without asking the model.
     before = {c.key: c.shown() for c in claims(narrated)}
     narrated.execute("UPDATE narration_messages SET speaker = NULL, text = NULL, day = NULL")
     assert {c.key: c.shown() for c in claims(narrated)} == before
@@ -223,8 +215,7 @@ def test_a_rerun_replaces_every_check_and_the_run(narrated):
 
 
 def test_the_real_shape_of_the_embedder_is_used(narrated):
-    """With the bag-of-words stand-in, the sentence about dinner plans downtown
-    sits nearer its sources than the one about the weekend does to its own."""
+    # Checks the real embedder's ranking, which the bag-of-words stand-in gets wrong.
     ground(narrated, FakeEmbedder())
     score = dict(narrated.execute(
         "SELECT c.text, k.similarity FROM claim_checks k JOIN claims c"
@@ -299,9 +290,7 @@ def test_a_check_of_a_sentence_since_rewritten_fails(narrated):
 
 
 def test_a_verdict_credited_to_the_wrong_tier_fails(narrated):
-    # Under LOW, similarity decides alone: tier 1. (Once 0.9 was tier 1 too, but
-    # since the judge decides everything above LOW, 0.9 is already tier 2 and
-    # crediting it there changed nothing — the check was never tested.)
+    # Under LOW, similarity decides alone: tier 1.
     ground(narrated, Scripted(narrated, {FIRST: LOW - 0.2, SECOND: LOW - 0.2}))
     assert narrated.execute("SELECT tier FROM claim_checks WHERE rowid = 1").fetchone()[0] == 1
     narrated.execute("UPDATE claim_checks SET tier = 2 WHERE rowid = 1")
@@ -349,8 +338,8 @@ def test_ground_prints_counts_and_never_what_was_written(story, tmp_path, monkey
 
 def test_ground_require_model_fails_without_it_and_checks_nothing(story, tmp_path, monkeypatch,
                                                                   capsys):
-    """The recorded demo asks for this: similarity alone must not pass for a
-    model-backed check, so a missing model stops ground before it checks."""
+    # The recorded demo asks for this: similarity alone must not pass for a model-backed check, so a
+    # missing model stops ground before it checks.
     import conscience.db
     import conscience.retrieve.embed as embed
     from conscience.__main__ import main
@@ -554,8 +543,7 @@ def test_ground_with_the_judge_prints_counts_only(story, tmp_path, monkeypatch, 
 
 def test_ground_refuses_a_server_not_confirmed_private_and_records_nothing(
         story, stand_in, tmp_path, monkeypatch, capsys):
-    """Without the model, ground falls back to similarity alone. A server that
-    answers but is not confirmed private is not that: it stops, and says why."""
+    # A server that isn't confirmed private must stop ground, not fall back to similarity alone.
     import conscience.db
     import conscience.retrieve.embed as embed
     from conscience.__main__ import main
@@ -1027,8 +1015,8 @@ def test_the_ungrounded_count_adds_both_tiers():
 
 
 def test_a_fit_that_switches_similarity_off_says_so_not_a_cut_of_minus_one():
-    """With no "not shown" label, every cut above -1 only rejects sentences the
-    owner accepted, so the fit switches similarity off. "-1.00" is not a cut."""
+    # With no "not shown" label, every cut above -1 only rejects sentences the owner accepted, so
+    # the fit switches similarity off.
     from conscience.ground.calibrate import NEVER_BELOW
 
     r = {"claims": 10, "narrations": 2, "quantiles": [0.1, 0.5, 0.9],
@@ -1063,8 +1051,7 @@ def test_undecided_sentences_are_not_shown_as_caught(narrated):
 # --- few "not shown" labels: agreement alone would flatter a verifier that does nothing ------
 
 def lopsided(k, i):
-    """Mostly supported, as the owner's real labels were: 1 in 10 not shown. Similarity
-    sees nothing; the judge is right."""
+    # Mostly supported, 1 in 10 not shown. Similarity sees nothing; the judge is right.
     label = "unsupported" if i % 10 == 0 else "supported"
     return Labelled(k, 0.5 + (i % 7) / 100, "no" if label == "unsupported" else "yes", label)
 
@@ -1169,9 +1156,7 @@ def test_your_own_rate_shows_before_any_calibration(narrated):
 
 
 def test_catching_rare_fabrications_is_worth_a_few_false_alarms():
-    """The case plain agreement gets wrong. The judge waves everything through; a
-    similarity cut catches all the "not shown" sentences but also flags 5 shown ones.
-    Plain agreement prefers to catch nothing (90% vs 87.5%); balanced takes the cut."""
+    # Plain agreement would rather catch nothing (90% vs 87.5%); balanced accuracy takes the cut.
     def costly(k, i):
         label = "unsupported" if i % 10 == 0 else "supported"
         low = label == "unsupported" or i % 10 == 1 or i % 40 == 2
@@ -1234,8 +1219,8 @@ def test_an_uncalibrated_verifier_shows_flags_not_catches(narrated):
 
 @pytest.mark.parametrize("answer", ["y", "d"])
 def test_examples_after_a_label_changes_show_flags_not_catches(many, answer):
-    """The pass was scored on labels that have since changed: no catch is
-    confirmed until `ground` runs again."""
+    # The pass was scored on labels that have since changed: no catch is confirmed until `ground`
+    # runs again.
     ground(many, FakeEmbedder(), judged_right(many))
     assert "Caught by the verifier" in examples(many)
     review(many, [answer, "q"], only="n")
@@ -1281,8 +1266,7 @@ def _unlabel(conn, claim):
 
 
 def test_a_label_swapped_for_one_that_scores_the_same_is_stale(many):
-    """One held-out label replaced by another of the same kind: every number of
-    the calibration stays, but the new label was never in it."""
+    # Every number stays the same, but the new label was never in the calibration.
     class Alike(FakeEmbedder):
         """Every sentence equally like its sources, so no score tells two labels apart."""
         def encode(self, texts):
@@ -1544,9 +1528,7 @@ def test_labelling_and_reviewing_show_the_dates_too(narrated):
 
 @pytest.mark.parametrize("older", [False, True])
 def test_a_message_past_midnight_keeps_its_windows_heading(narrated, older):
-    """The prompt dates a window by its first message; one sent after midnight in
-    that window is still shown under the earlier day, so the judge must see it there
-    — on an older database too, where the heading is rebuilt from the windows."""
+    # The prompt dates a window by its first message, so the judge must see that day too.
     if older:
         narrated.execute("UPDATE narration_messages SET speaker = NULL, text = NULL, day = NULL")
     c = claims(narrated)[0]
@@ -1715,8 +1697,8 @@ def test_the_answer_cache_key_does_not_depend_on_the_wording(narrated, monkeypat
 # --- a label answers for the evidence it was given on -------------------------------------
 
 def _edit_and_narrate_again(conn):
-    """Edit the message behind number 1 and narrate again: the same sentences,
-    citing the same messages, now showing other text."""
+    # Edit the message behind number 1 and narrate again: the same sentences, citing the same
+    # messages, now showing other text.
     before = {c.key: c.shown() for c in claims(conn)}
     conn.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
                  " (SELECT message_id FROM narration_messages WHERE number = 1 LIMIT 1)")
@@ -1772,9 +1754,7 @@ def test_undoing_a_label_given_again_puts_the_old_one_back(narrated):
 
 
 def test_a_label_from_before_fingerprints_is_tied_on_first_sight(narrated):
-    """Labels given before gold_answers existed have no fingerprint: they are
-    taken as given on what their sentence shows when first seen current, and
-    from then on behave like any other."""
+    # Old labels are taken as given on what their sentence shows when first seen current.
     label(narrated, ["y", "y", "n", "n"])
     narrated.execute("DELETE FROM gold_answers")
     assert gold.counts(narrated)["labelled"] == 4          # counted, not yet tied
@@ -1810,8 +1790,7 @@ def test_changing_a_label_in_review_records_its_evidence_and_deleting_drops_it(n
 # --- verdicts are kept only for the sentences they were about ---------------------------
 
 def test_sentences_changed_while_checking_keep_the_last_result(narrated):
-    """narrate run alongside: the sentences change while the judge is asked.
-    Those verdicts are about sentences that are gone, so none are kept."""
+    # The sentences change while the judge is asked, so none of those verdicts are kept.
     from conscience.ground import ClaimsChanged
 
     ground(narrated, FakeEmbedder(), FakeJudge())
@@ -1853,8 +1832,8 @@ def test_the_command_says_the_sentences_changed(narrated, tmp_path, monkeypatch,
 
 
 def test_one_check_reads_the_sentences_twice_and_no_citation_alone(narrated):
-    """Once to check them, once to see they did not change before the verdicts
-    are kept: never once per citation, nor again for the report."""
+    # Once to check them, once to see they did not change before the verdicts are kept: never once
+    # per citation, nor again for the report.
     statements = []
     narrated.set_trace_callback(statements.append)
     ground(narrated, FakeEmbedder(), FakeJudge())
@@ -1864,9 +1843,7 @@ def test_one_check_reads_the_sentences_twice_and_no_citation_alone(narrated):
 
 
 def test_an_older_run_that_gives_way_leaves_a_newer_result_whole(narrated):
-    """An older run waits on the judge while the sentences change and a newer
-    run checks them and finishes. The older one must not keep its verdicts —
-    nor prune the newer run's answers from the cache on its way out."""
+    # An older run must not keep its verdicts, or prune the newer run's answers from the cache.
     from conscience.ground import ClaimsChanged
 
     class Older(FakeJudge):
@@ -1886,9 +1863,7 @@ def test_an_older_run_that_gives_way_leaves_a_newer_result_whole(narrated):
 
 
 def test_messages_edited_while_checking_keep_the_last_calibration(many):
-    """The cited messages are edited while the judge is asked: what each
-    sentence was shown is unchanged, but none is current now, so every label
-    waits. A calibration fitted on them must not be kept."""
+    # The cited messages are edited while the judge is asked: that calibration must not be kept.
     from conscience.ground import ClaimsChanged
 
     class Edited(FakeJudge):
@@ -1960,9 +1935,8 @@ def test_an_undo_that_cannot_finish_leaves_the_label_it_undid(narrated):
 
 
 def test_a_label_applies_to_the_claim_showing_its_evidence():
-    """Two sentences share a key (the same words, citing the same messages)
-    but show different evidence. The owner labelled one; calibration must
-    read that one's similarity, not the other's."""
+    # Two sentences share a key but show different evidence: a label counts only for the one it was
+    # given on.
     import sqlite3
 
     from conscience.ground.evidence import Cited, Claim
@@ -1987,9 +1961,7 @@ def _as_before_fingerprints(conn):
 
 
 def test_an_old_label_on_since_edited_messages_comes_up_again(narrated):
-    """Labelled, then a cited message edited, all before fingerprints: what
-    the label was given on cannot be shown, so it is asked again rather than
-    tied to the edited text."""
+    # What an old label was given on can't be shown after an edit, so it is asked again.
     label(narrated, ["y", "y", "n", "n"])
     _as_before_fingerprints(narrated)
     narrated.execute("UPDATE messages SET text = 'edited after the fact' WHERE id IN"
@@ -2010,8 +1982,7 @@ def test_an_old_label_on_unchanged_messages_is_kept(narrated):
 
 
 def test_an_old_label_older_than_its_narration_comes_up_again(narrated):
-    """Narrated again after the label (a new model, say): the label was given
-    on an earlier narration, which nothing kept, so it cannot be vouched for."""
+    # The label was given on an earlier narration, which nothing kept.
     label(narrated, ["y", "y", "n", "n"])
     _as_before_fingerprints(narrated)
     narrated.execute("UPDATE gold_labels SET labelled_at = '2000-01-01T00:00:00Z'")
@@ -2020,8 +1991,7 @@ def test_an_old_label_older_than_its_narration_comes_up_again(narrated):
 
 def test_the_command_reads_the_sentences_three_times_and_no_citation_alone(
         narrated, tmp_path, monkeypatch):
-    """`conscience ground` on an older database (no shown lines kept): twice to
-    check (before and after asking), once to verify — never per citation."""
+    # Twice to check and once to verify, never once per citation.
     import conscience.db
     from conscience.__main__ import main
 
@@ -2049,11 +2019,8 @@ def test_the_command_reads_the_sentences_three_times_and_no_citation_alone(
 # --- one key, two evidences --------------------------------------------------------------
 
 def _twins(conn, differ=True):
-    """A second narration from the same picks, for another person's group chat:
-    the scripted model writes the same sentences citing the same messages, so
-    each shares its key with the first, but a group chat names the speakers
-    differently. Returns (first, second) for one such key. With everyone
-    named (differ=False), both show the same evidence."""
+    # A second narration with the same sentences and citations but different speaker names (the same
+    # ones if differ=False). Returns one such pair.
     if not differ:
         conn.execute("UPDATE persons SET name = 'Person ' || id")
     from collections import defaultdict
@@ -2105,8 +2072,7 @@ def test_reviewing_a_label_shows_and_keeps_the_sentence_it_was_given_on(narrated
 
 
 def test_labels_changed_after_the_fit_keep_the_last_calibration(many, monkeypatch):
-    """Another connection deletes the labels after ground fitted to them and
-    before it keeps the result: that fit is to labels that are gone."""
+    # The labels are deleted after the fit and before it is kept.
     import sqlite3
 
     from conscience.ground import ClaimsChanged
@@ -2133,9 +2099,7 @@ def test_labels_changed_after_the_fit_keep_the_last_calibration(many, monkeypatc
 
 
 def test_a_label_restored_then_removed_around_the_fit_keeps_the_last_calibration(many, monkeypatch):
-    """One label is gone when ground starts, comes back just before the fit
-    reads the labels, and is gone again before the result is kept: the tables
-    look as they did at the start, but the fit used a label that is gone."""
+    # The tables look the same before and after, but the fit used a label that is gone.
     import sqlite3
 
     from conscience.ground import ClaimsChanged
@@ -2180,9 +2144,7 @@ def test_a_label_restored_then_removed_around_the_fit_keeps_the_last_calibration
 
 
 def test_both_showings_of_one_sentence_are_asked_and_kept_apart(narrated):
-    """The same words citing the same messages, shown two ways: labelling one
-    does not label the other. --label asks the second rather than saying all
-    is labelled, and each keeps its own answer."""
+    # The same words and citations shown two ways: labelling one does not label the other.
     first, second = _twins(narrated)
     label(narrated, ["y"] * len(gold.pending(narrated)))      # every sentence as it stands
     narrated.execute("DELETE FROM gold_answers WHERE claim_key = ? AND evidence_hash = ?",
@@ -2201,9 +2163,7 @@ def test_both_showings_of_one_sentence_are_asked_and_kept_apart(narrated):
 
 
 def test_both_showings_count_in_calibration_and_trials(narrated):
-    """Each showing is its own answer: calibration and the judge trials keep
-    both (the owner's only "not shown", here), and both fall on the same side
-    of the calibration split, which goes by the words and sources."""
+    # Both showings count, and both fall on the same side of the calibration split.
     first, second = _twins(narrated)
     label(narrated, ["y"] * len(gold.pending(narrated)))
     _give_on(narrated, second, "unsupported")
@@ -2219,8 +2179,8 @@ def test_both_showings_count_in_calibration_and_trials(narrated):
 
 
 def test_one_answer_for_a_sentence_shown_alike_twice_counts_both(narrated):
-    """Two sentences show the same evidence: one answer labels both, and the
-    session says so in its count."""
+    # Two sentences show the same evidence: one answer labels both, and the session says so in its
+    # count.
     _twins(narrated, differ=False)
     found = claims(narrated)
     added, out = label(narrated, ["y"] * len(gold.pending(narrated)))
@@ -2229,9 +2189,7 @@ def test_one_answer_for_a_sentence_shown_alike_twice_counts_both(narrated):
 
 
 def test_two_runs_filing_the_same_old_label_store_it_once(narrated, monkeypatch):
-    """Two `ground` runs read the same label from before fingerprints; the
-    other files it first. This one must find it filed, not fail on it, and
-    both runs go on to their usual checks (#16)."""
+    # This run must find the label already filed, not fail on it (#16).
     from conscience.db import open_memory
 
     label(narrated, ["y", "y", "n", "n"])

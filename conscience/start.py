@@ -1,20 +1,5 @@
-"""`conscience start`: from nothing to an open page, picking up where it stopped.
-
-One command for someone who is not the owner: check the Mac, ask for access
-(and stop there, since macOS applies it only after a restart), copy the
-messages, build each layer that is not already current, write the summaries
-if the local model is ready and private, and open the page. Run twice, it
-builds nothing the second time. The summaries are optional: if they fail
-partway, it says so and still opens the page.
-
-It prints counts only, like every step it runs. Its own lines name the app
-that needs access and the data folder, never a person or a message.
-
-A layer counts as current when its table is there, its last run succeeded, and
-nothing below it was rebuilt since; `ingest` and `resolve` also compare their
-inputs, as `doctor` does. The table alone is not enough: a step can write it and
-then fail its own checks (conscience/unfinished.py).
-"""
+# `conscience start`: from nothing to an open page, picking up where it stopped. Prints counts only.
+# Summaries are optional.
 
 import os
 import platform
@@ -88,13 +73,8 @@ def is_demo() -> bool:
 
 
 def access(open_pane=None) -> str | None:
-    """Full Disk Access can't be asked for: open the pane, say what to switch on, stop.
-
-    A Mac with no Contacts database has nothing more to unlock, so it goes on and
-    returns that warning. One with no Messages database has nothing to build from:
-    it stops, and says that. Run again without access, it says which of two things
-    went wrong: the app has been running since before the pane was opened (not
-    restarted), or it started after and still has none (switched on for another app)."""
+    # Full Disk Access can't be requested: open the pane, say what to do, stop. No Contacts returns
+    # a warning; no Messages stops.
     app, pid = doctor.responsible_process()
     asked = db.DATA_DIR / ASKED
     messages, contacts = doctor.check_messages_access(app), doctor.check_contacts_access()
@@ -221,8 +201,8 @@ def run_step(step: str) -> int:
 
 
 def summary_step(step: str) -> str | None:
-    """Run `narrate` or `ground`: None if it worked, otherwise why not. The page doesn't
-    need them, so whatever the model or its server does, `start` goes on to write it."""
+    # Run `narrate` or `ground`: None if it worked, otherwise why not. A failure never blocks the
+    # page.
     from conscience import __main__ as cli
     from conscience.narrate.llm import ModelUnavailable
     from conscience.netguard import NetworkBlocked

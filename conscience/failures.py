@@ -1,13 +1,5 @@
-"""What can go wrong for someone running conscience, each said once, plainly.
-
-Every failure here has one message, saying what happened, and one fix, the
-thing to do next. `start`, the step that meets it, and `doctor` all print it
-from here, so the three never say different things. docs/troubleshooting.md
-is the same list for people, and a test keeps the two in step.
-
-Messages name the app, the data folder, a count or a process: never a person
-or a message.
-"""
+# One message and one fix for each failure, never naming a person or a message. Keep in step with
+# docs/troubleshooting.md.
 
 from dataclasses import dataclass
 
@@ -170,9 +162,6 @@ def network_blocked(detail: str) -> Failure:
         " guard off to get past it.")
 
 
-# Detected and worded where they are, since the check is the message:
-#   Ollama app's server, cloud features on, port taken   conscience.narrate.llm.NotPrivate
-#   data folder in a synced location                      conscience.doctor.check_data_dir_local
-# Not detected yet: a partial history (Messages in iCloud, storage optimised).
-# See docs/next-steps.md, section 5.
+# Worded where they are detected: narrate.llm.NotPrivate and doctor.check_data_dir_local. A partial
+# history is not detected yet.
 ELSEWHERE = ("not-private", "synced-folder")

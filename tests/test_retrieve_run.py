@@ -1,6 +1,4 @@
-"""M5 as one step: the last windows and picks stand until new ones are complete,
-and no vector that is not finite, of unit length and the right size is kept
-or trusted."""
+# M5 as one step: the last picks stand until new ones pass, and no bad vector is kept.
 
 import numpy as np
 import pytest
@@ -48,8 +46,8 @@ def test_a_failure_while_picking_keeps_the_last_picks(picked, monkeypatch):
 
 
 def test_vectors_made_before_a_failure_are_kept_for_the_retry(picked, monkeypatch):
-    """A failure part way through embedding keeps every batch already made;
-    the next run embeds only the rest."""
+    # A failure part way through embedding keeps every batch already made; the next run embeds only
+    # the rest.
     before = tables(picked)
     picked.execute("UPDATE messages SET text = text || ' (edited)'")    # every text is new
     monkeypatch.setattr(embed, "BATCH", 2)
@@ -124,8 +122,7 @@ def test_messages_changed_while_embedding_keep_the_last_picks(picked, monkeypatc
 
 
 def test_picks_that_fail_the_checks_are_not_kept(picked, monkeypatch, tmp_path, capsys):
-    """The new picks are checked before they replace the last ones: picks that
-    fail an invariant are rolled back, and the command says so and exits 1."""
+    # Picks that fail an invariant are rolled back, and the command exits 1.
     import conscience.db
     from conscience.__main__ import main
 
@@ -167,8 +164,8 @@ def test_a_failed_inference_fails_the_command_and_keeps_the_last_picks(picked, m
 
 def test_vectors_pruned_by_another_run_are_a_retry_not_a_crash(picked, monkeypatch, tmp_path,
                                                                capsys):
-    """Another run (a newer pin) prunes this run's vectors between embedding and
-    picking: the command says to run again, and the last picks stand."""
+    # Another run (a newer pin) prunes this run's vectors between embedding and picking: the command
+    # says to run again, and the last picks stand.
     import conscience.db
     from conscience.__main__ import main
 

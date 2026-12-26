@@ -1,17 +1,11 @@
-"""M2: turn handles into people.
-
-The steps build on each other — handle_keys -> contacts -> persons -> merge
-suggestions — so re-running an early step invalidates everything after it.
-That order lives here, once, instead of being implied by each module.
-"""
+# M2: turn handles into people: handle_keys -> contacts -> persons -> merge suggestions. Re-running
+# a step invalidates those after it.
 
 import sqlite3
 
 from conscience.derived import DERIVED_OBJECTS
 
-# Children first: dropping a table requires dropping whatever references it.
-# Everything built on top of these people goes first: without it, every M2 step
-# fails outright on the foreign keys those layers hold into `persons`.
+# Children first: a table can't be dropped while another references it.
 M2_OBJECTS = DERIVED_OBJECTS + [
     ("table", "resolution_inputs"),
     ("table", "merge_suggestions"),

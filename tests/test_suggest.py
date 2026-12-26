@@ -1,4 +1,4 @@
-"""M2.6: merge candidates are proposals with evidence, never automatic merges."""
+# M2.6: merge candidates are proposals with evidence, never automatic merges.
 
 import json
 
@@ -88,11 +88,7 @@ def test_shared_social_circle_and_handoff_make_a_candidate(world):
 
 
 def test_people_active_in_the_same_group_are_never_proposed(world):
-    """Two handles posting in one chat in the same period are two people.
-
-    Everything else here points the other way — shared circle, heavy traffic —
-    so only the disqualifier can keep them apart.
-    """
+    # Everything else here says one person; only the disqualifier keeps them apart.
     shared = world.group([EMAIL, PHONE, FRIEND_A, FRIEND_B])
     world.talk(shared, EMAIL, T2023, 60, group=True)
     world.talk(shared, PHONE, T2023 + 86_400, 60, group=True)   # same period
@@ -122,11 +118,7 @@ def test_a_gap_too_long_to_be_a_switch_is_not_counted(world):
 
 
 def test_timing_alone_is_not_enough(world):
-    """Unrelated people also stop and start; timing without a shared circle proves nothing.
-
-    The gap here is well inside the handoff window and both handles are busy,
-    which would score 2 if timing counted on its own.
-    """
+    # Unrelated people also stop and start; timing without a shared circle proves nothing.
     a = world.direct(EMAIL)
     b = world.direct(PHONE)
     world.talk(a, EMAIL, T2023, 60)

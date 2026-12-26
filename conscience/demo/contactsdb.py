@@ -1,4 +1,4 @@
-"""Build synthetic AddressBook (.abcddb) files with the real schema's shape."""
+# Build synthetic AddressBook (.abcddb) files with the real schema's shape.
 
 import sqlite3
 from pathlib import Path

@@ -1,16 +1,5 @@
-"""Which embedding model, exactly, and where its files live.
-
-Nothing in this module downloads anything. The pipeline runs under the network
-guard, so the model is fetched once, beforehand, by `scripts/fetch_model.py` —
-the same arrangement as `uv sync` fetching spaCy's model, or `ollama pull` in
-M6. What arrives is checked against the hashes pinned here, and so is what is
-loaded, every time: a vector is only reusable from the cache if the model that
-made it is byte-for-byte the one pinned, so a silently different file would
-poison every cached embedding without an error.
-
-The model is not personal data, so it lives outside the data directory, in a
-cache folder that is never cloud-synced and that the test suite may read.
-"""
+# The pinned embedding model and where it lives. Never downloads. Hashes are checked on every load,
+# as a changed file would spoil the cache.
 
 import hashlib
 import os
@@ -18,9 +7,7 @@ from pathlib import Path
 
 REPO = "sentence-transformers/all-MiniLM-L6-v2"
 REVISION = "1110a243fdf4706b3f48f1d95db1a4f5529b4d41"
-# Path in the repo -> (bytes, sha256). The ONNX hash is the one Hugging Face
-# publishes for the file; vocab.txt is a plain git blob there, so its sha256
-# was taken from a download whose git blob id matched the pinned revision's.
+# Path in the repo -> (bytes, sha256).
 FILES = {
     "onnx/model.onnx": (
         90_405_214, "6fd5d72fe4589f189f8ebc006442dbb529bb7ce38f8082112682524616046452"),

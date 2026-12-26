@@ -1,9 +1,4 @@
-"""The preflight schema check and the reader must require exactly the same things.
-
-A gate that passes a database ingestion then chokes on is worse than no gate,
-so every column the reader declares is verified two ways: doctor rejects the
-database, and ingestion actually fails on it.
-"""
+# The preflight schema check and the reader must require exactly the same things.
 
 import sqlite3
 
@@ -113,8 +108,8 @@ def _m1(tmp_path):
 
 @pytest.mark.parametrize("reason", MISS_REASONS)
 def test_every_miss_reason_the_contract_allows_can_be_stored(tmp_path, reason):
-    """A source reporting a reason its own contract lists must not then fail
-    ingest on a constraint that kept a separate, older copy of the list."""
+    # A source reporting a reason its own contract lists must not then fail ingest on a constraint
+    # that kept a separate, older copy of the list.
     conn = _m1(tmp_path)
     conn.execute("INSERT INTO ingest_misses (source, source_id, reason) VALUES ('s', '1', ?)",
                   (reason,))

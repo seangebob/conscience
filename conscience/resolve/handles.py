@@ -1,22 +1,5 @@
-"""M2.1: normalize and classify every handle.
-
-One person reaches you as `+15551234567`, `(555) 123-4567` and an Apple ID
-email. Matching only works once every handle is reduced to a canonical key, so
-this runs before anything else in M2.
-
-Keys are scheme-prefixed so that different kinds can never collide and the kind
-is readable from the key alone:
-
-    tel:+15551234567      a real phone number, E.164
-    mailto:a@example.com  an email address / Apple ID
-    user:discord:12345    a service-qualified human username
-    shortcode:262966      a 2FA or marketing sender, not a person
-    biz:urn:biz:...       Apple Business Chat, or an alphabetic SMS sender
-    raw:whatever          unclassifiable; kept verbatim so nothing is lost
-
-Phone numbers written in local form are ambiguous without a country, so each
-handle carries the region its source recorded (`CA` throughout this data).
-"""
+# M2.1: reduce every handle to one key with a scheme prefix (tel:, mailto:, user:, shortcode:, biz:,
+# raw:).
 
 import re
 import sqlite3

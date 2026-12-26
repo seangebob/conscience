@@ -1,5 +1,5 @@
-"""scripts/field_report.py: the pipeline on your own snapshot, and a report that
-is safe to share because it says nothing about anyone in it."""
+# scripts/field_report.py: the pipeline on your own snapshot, and a report that is safe to share
+# because it says nothing about anyone in it.
 
 import sqlite3
 import sys

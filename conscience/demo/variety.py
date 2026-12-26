@@ -1,18 +1,5 @@
-"""Made-up message histories of many shapes, to run the pipeline on more than one.
-
-The demo (history.py) is one scripted history: six people, three years, every
-relationship written by hand. This writes histories from a handful of
-settings instead, so the pipeline can be run on what no one history has: tens
-or hundreds of thousands of messages, hundreds of people, a decade on an old
-Mac that stored dates in seconds, no Contacts at all or several Contacts
-sources, messages that lost their chat, text in other scripts, only group
-chats, almost nothing.
-
-Everyone in them is made up. Phone numbers are in ranges kept for fiction
-(555-01xx in North America, 020 7946 0xxx in the UK), emails are at
-example.com, and the text is drawn from fixed lists. Deterministic: the same
-profile and seed write the same history.
-"""
+# Made-up message histories of many shapes, written from a few settings. The same profile and seed
+# write the same one.
 
 import hashlib
 import json

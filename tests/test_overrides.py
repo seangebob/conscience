@@ -1,4 +1,4 @@
-"""M2.7: the owner's corrections, applied after automatic resolution."""
+# M2.7: the owner's corrections, applied after automatic resolution.
 
 import pytest
 
@@ -140,12 +140,7 @@ def m1_state(conn):
 
 
 def test_changed_overrides_rebuild_identities_without_re_ingesting(mem):
-    """Correcting who someone is must never mean reading chat.db again.
-
-    Re-ingestion is the expensive, fragile half of the pipeline and it needs a
-    snapshot present; identity corrections are meant to be cheap enough to
-    iterate on.
-    """
+    # Corrections must be cheap: they never read chat.db again.
     add_message(mem, sender=ADA, counterpart=ADA)
     mem.execute("INSERT INTO ingest_runs (run_at, sources, report)"
                 " VALUES ('2026-01-01T00:00:00Z', 'imessage_mac', '{}')")

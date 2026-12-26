@@ -1,5 +1,5 @@
-"""Made-up histories of many shapes (conscience/demo/variety.py), and the script
-that runs the pipeline on them (scripts/variety.py)."""
+# Made-up histories of many shapes (conscience/demo/variety.py), and the script that runs the
+# pipeline on them (scripts/variety.py).
 
 import json
 import re
@@ -95,8 +95,8 @@ def test_a_failed_step_stops_the_profile_and_says_why(tmp_path, monkeypatch):
 
 @pytest.mark.parametrize("name", ["runs #2", "what?", "100%41"])
 def test_counts_are_read_from_a_folder_whose_name_means_something_in_a_uri(tmp_path, name):
-    """SQLite cut the path at "#" or "?": the counts were lost, and an empty file
-    was left where the shorter path pointed."""
+    # SQLite cut the path at "#" or "?": the counts were lost, and an empty file was left where the
+    # shorter path pointed.
     folder = tmp_path / name
     folder.mkdir()
     with closing(sqlite3.connect(folder / "memory.db")) as conn:
