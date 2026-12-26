@@ -78,6 +78,7 @@ Nothing leaves your machine. Setup downloads the dependencies and two models onc
 - [engineering.md](docs/engineering.md): the hard parts of reading Apple's message database
 - [testing.md](docs/testing.md): running the tests
 - [architecture.md](docs/architecture.md) and [structure.md](docs/structure.md): how it fits together, and where each file lives
+- [design.md](docs/design.md): what each file does, its design choices, and the reason for each threshold
 - [milestone.md](docs/milestone.md): progress, measurements and the reasoning behind each decision
 - [next-steps.md](docs/next-steps.md): what is missing today, and the plan for it
 

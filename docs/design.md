@@ -1,0 +1,488 @@
+# Design
+
+What each file does, the choices behind it, and the reason for each threshold. [architecture.md](architecture.md) explains how the stages fit together, [structure.md](structure.md) lists where files live, and [milestone.md](milestone.md) holds the full measurements. The comments in the code are short on purpose: the longer reasons are here.
+
+"Here" and "this history" mean the owner's own message history, the only real one conscience has been measured on. A threshold's reason says when it was **measured**, **calibrated** on made-up data, or a **judgement**: a sensible choice nobody has tested against alternatives. The judgements are the ones to question first on someone else's history. A test (`tests/test_design_doc.py`) checks that every source file appears here and that every value in the tables is the value in the code.
+
+- [Rules that hold everywhere](#rules-that-hold-everywhere)
+- [Foundations](#foundations)
+- [M1: reading messages](#m1-reading-messages)
+- [M2: handles to people](#m2-handles-to-people)
+- [M3: the graph](#m3-the-graph)
+- [M4: how a relationship changed](#m4-how-a-relationship-changed)
+- [M5: which messages to narrate](#m5-which-messages-to-narrate)
+- [M6: the summaries](#m6-the-summaries)
+- [M7: checking the summaries](#m7-checking-the-summaries)
+- [M8: the page](#m8-the-page)
+- [Made-up data](#made-up-data)
+- [Scripts](#scripts)
+
+## Rules that hold everywhere
+
+1. **Never merge, attribute or repair on a guess.** Two people wrongly merged look fine in every total and corrupt every number after. So uncertain things are suggested, recorded as unknown, or refused with a reason.
+2. **Record what is missing.** A silence in the data can mean nobody spoke, or that the source lost the messages. Those must never look the same, so losses are written down.
+3. **Derived tables can't outlive what they came from.** Rebuilding a stage drops everything built on it. Only work that is expensive or can't be redone is kept (embeddings, the judge's answers, the owner's labels), and it is filed by content, never by message id, because `ingest` hands out new ids.
+4. **The database enforces the important rules.** An edge without evidence or a sentence without a citation is refused by a constraint, so no later code can store one.
+5. **A list lives in one place.** Allowed values, table names and step order are each written once and imported. Second copies have drifted here before.
+6. **A check works from the source, not from the table it checks.** Otherwise a bug can vouch for itself.
+7. **Invariants fail the run; reviews are for the owner.** Each `verify.py` separates facts that must hold from judgements only a person can make.
+
+## Foundations
+
+### `conscience/__main__.py`
+The command line. It installs the network guard before doing anything else, so every command runs offline. Commands print counts; the ones that print names or text are separate and say so.
+
+- If something is missing, it names the *earliest* step that hasn't run. Naming the step that failed once sent people round in a loop.
+- `ingest` hashes the snapshot before and after reading it. If it doesn't match its manifest, nothing is read; if it changed during the read, the ingest isn't recorded as being of any snapshot.
+- `ingest` fails if it could read less than 98% of the messages that should have text. The target is the milestone's; this history reaches 99.78%.
+- Showing a result never rebuilds it.
+
+### `conscience/db.py`
+Where data lives and how it is opened. Snapshots open read-only in SQLite itself, so a bug fails loudly instead of changing source data. `memory.db` is the only store that is written.
+
+The data folder is outside the repo, because a repo often sits in `~/Documents`, which many Macs sync to iCloud. A synced folder is refused, with links resolved first, since a copy there would upload the whole history. Files are private to the owner: read-only copies are still readable by others unless that is closed too.
+
+### `conscience/derived.py`
+Every derived table, in teardown order. It exists because keeping these names in several places broke `ingest` and `resolve` four times, each with an unhelpful foreign key error. A test compares the list with every table the layers create.
+
+### `conscience/unfinished.py`
+Which steps started and haven't succeeded since. A table being there doesn't mean its step worked: `ingest`, for example, saves its tables and then checks them. Each step is recorded before it runs and cleared only on success, so an error, Ctrl-C or a crash makes `start` run it again. Later steps are recorded with it. No record means nothing is known to be wrong, so an older `memory.db` isn't needlessly rebuilt, which would clear its summaries.
+
+### `conscience/netguard.py`
+Makes any connection or DNS lookup outside this Mac raise an error. Loopback stays open for the local model. It only covers Python's own sockets: a native library can bypass it, which is why `scripts/netlog.py` checks from outside.
+
+### `conscience/doctor.py`
+Checks the Mac and the data, with a fix for every failure.
+
+- The app to grant access to is found by walking up from this process to the outermost app. A terminal inside VS Code gets its access through VS Code.
+- "No database" and "not allowed to look" are kept apart: a database is only called missing if its folder could be listed.
+- Freshness compares source times, not when the copy was made: whole-second rounding would make a new copy look stale. A stale copy is only a warning, because Messages writes constantly.
+- A local model server that can't be confirmed private is a failure, not a warning.
+
+### `conscience/failures.py`
+Every failure a user can meet, each with one message and one fix, so `start`, the steps and `doctor` don't contradict each other. [troubleshooting.md](troubleshooting.md) is the same list, and a test keeps them matched.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `LITTLE_HISTORY` | `300` | Judgement. Below this, few relationships can pass the shape thresholds, so it warns that the page will be sparse. |
+
+### `conscience/start.py`
+One command from nothing to an open page. It skips a step only if its table is there, it last succeeded, and nothing below it was rebuilt. Summaries are optional: if the model fails, the page is still written. A blocked network connection is never treated as optional.
+
+macOS has no way to ask for Full Disk Access, so `start` opens the settings pane and stops. It notes when it did, and compares that with when the app started: this tells "not restarted yet" from "switched on for the wrong app".
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MIN_MACOS` | `14` | The oldest version supported. |
+| `SUMMARY_RAM_GB` | `16` | Judgement: room for a 7.6 GB model beside everything else. It warns and doesn't stop. |
+| `BASE_SPACE` | `400 * 2**20` | Bytes. The models, the environment and an empty build. |
+| `SPACE_PER_MESSAGE` | `4 * 2**10` | Bytes. The copy and `memory.db`, measured on this history. |
+
+### `conscience/messages.py`
+The rules for filtering one person's messages, shared by the terminal script and the page so they always agree. Days are whole local days, the last included. Text is matched with Python's `casefold`, because SQLite only ignores case for English letters and its `LIKE` treats `_` as a wildcard.
+
+## M1: reading messages
+
+[engineering.md](engineering.md) tells this story in more detail.
+
+### `conscience/sources/base.py`
+The contract for any message source. Nothing after it knows which app a message came from, so another app would be one new file. Phone numbers and emails are kept in a universal form so people can be matched across sources.
+
+### `conscience/sources/imessage.py`
+Everything specific to Apple.
+
+- Reactions and system notices are counted, not treated as messages.
+- Dates are seconds in old rows and nanoseconds in new ones. The size of the number says which: 10¹¹ separates them for any date from two minutes into 2001 to the year 5000.
+- Some messages lose the link to their chat. Group messages always carry a room name and direct ones never do, so one without it was direct, and is re-linked only if exactly one chat fits.
+- One room name can mean both an iMessage and an SMS chat. A message is only placed in the one on its own service; otherwise its room stays unknown.
+- Apple lists only current group members, so people who posted and left are added back as former members.
+- A message with no date is skipped and recorded. Read as zero, it would land in 2001.
+
+### `conscience/sources/attributed_body.py`
+Reads text stored only in Apple's binary format, which is the older "typedstream" and not the plist most advice describes. If the library rejects a message, a fallback reads the bytes directly. The fallback insists on the exact bytes around the text: searching loosely could return the wrong text from a damaged message.
+
+### `conscience/ingest/pipeline.py`
+Writes any source into `memory.db`, in one transaction, so a failed run leaves the last good tables. When the table layout changes, `SCHEMA_VERSION` goes up and the data is rebuilt, not migrated, since all of it can be derived again.
+
+## M2: handles to people
+
+A handle is a phone number, email or other address a message came from.
+
+### `conscience/resolve/state.py`
+Records which Contacts copy and which corrections were used, so a change in either is noticed even when no message changed.
+
+### `conscience/resolve/handles.py`
+Turns each handle into one standard key with its kind in front, such as `tel:` or `mailto:`, so different kinds can't collide. Numbers typed without a country code use the region the source recorded. Senders with up to 6 digits are short codes, not people. A handle that fits nothing is kept as unknown, since calling a person a service would silently drop them.
+
+### `conscience/resolve/contacts.py`
+Reads names from Contacts, never writes. Numbers go through the same standard form as messages, or `(613) 555-0123` would never match `+16135550123`. Contacts here are sparse, so many people staying unnamed is expected.
+
+### `conscience/resolve/people.py`
+Builds one person per human. Only a shared contact card merges two handles.
+
+- The same person saved in both iCloud and Google has two cards. They are *proposed* as one if they share a handle, a name and a kind and come from different accounts. Two people with one name can share a family number, so the owner confirms.
+- Only direct messages count as two-way. A group message is addressed to the room; crediting it to each member would turn one message into eight.
+- Some sent messages have lost their recipient. They are counted as an upper bound on what a relationship could be missing, never assigned.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `UNATTRIBUTED_WINDOW` | `86_400` | Seconds: a day either side is close enough to be the same conversation. Judgement. |
+
+### `conscience/resolve/suggest.py`
+Suggests merges Contacts can't prove. Behaviour is weak evidence, so it only ranks pairs and shows its working. Two handles active in the same group at the same time are different people, which ends the matter. Timing alone never suggests a match, because most unrelated pairs also don't overlap.
+
+Points: one handle stopping as the other starts in a shared group, 2 (counted once, however many groups); at least half their group contacts in common, 2, or a quarter, 1; activity that doesn't overlap, 1; at least 50 messages each, 1. The last two only add to one of the first two.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MIN_MESSAGES` | `10` | Below this, any pattern is noise. Judgement. |
+| `HANDOFF_MAX_GAP_DAYS` | `180` | A longer gap doesn't look like someone changing number. Judgement. |
+| `MIN_SCORE` | `2` | One weak sign isn't enough to show a pair. |
+
+### `conscience/resolve/overrides.py`
+The owner's corrections, in a plain TOML file that can't run code and lives with the data. A malformed file or misplaced setting is an error, never ignored. Handles can't be merged into the owner's own identity, which would hide that person.
+
+### `conscience/resolve/verify.py`
+Checks that every handle has exactly one person and that totals match the messages. Its thresholds only decide what to ask the owner about; all three are judgements.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `HIGH_VOLUME` | `100` | An unnamed person with this many messages is worth naming. |
+| `ONE_WAY_VOLUME` | `20` | Below this, a lopsided count means nothing. |
+| `REPLIES_TO_A_SERVICE` | `5` | A "service" you answer this often is probably a person. |
+
+## M3: the graph
+
+### `conscience/graph/schema.py`
+The tables. An edge must cite messages. An undirected edge is stored once, because storing it both ways double-counts it.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `EVIDENCE_SAMPLE` | `20` | Message ids kept per edge, spread from first to last. One edge can have thousands behind it, and copying them all would fill the database. The true count is stored beside them. |
+
+### `conscience/graph/build.py`
+Builds people, places and three kinds of edge: a direct message, both posting in one group, and a person naming a place. Sharing a group is a separate kind because counting it as conversation would make every acquaintance in a busy group a close friend. Where the owner's side was lost, a gap is written, so it can't read as "never replied". A place nobody can be shown to have named gets no node.
+
+### `conscience/graph/ner.py`
+Finds places with spaCy, then throws most of them away. The model learned from news writing, and texts here average 26 characters, often in lowercase, so its output is a list of guesses. Every rejection keeps its reason: `conscience places --rejected` shows them.
+
+A candidate is dropped if it is a contact's name (the most common mistake), an ordinary word, more often a person than a place, never capitalised, or never used after a word like "in" or "at". Companies are left out because brand names would flood the results.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MIN_MENTIONS` | `3` | Below this, one typo becomes a place. The strict filters cut this history's places from 16 to 7; two more would pass at 2 mentions. |
+| `MIN_LENGTH` | `3` | Keeps out words like "hi". A short list ("ny", "sf") is allowed through to the other rules. |
+| `MIN_PLACE_RATE` | `0.25` | The word must be a place in a quarter of its uses. One word was written 112 times and called a place 6 times: a word, not a place. |
+
+### `conscience/graph/verify.py`
+Checks that cited messages exist, that weights match M2, and that every recorded loss is a gap.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `WEAK_EVIDENCE` | `1` | A place only one person named is thin: worth a look. |
+| `ISOLATED_SHARE` | `0.5` | More than half of people having no edge suggests a problem. Judgement. |
+
+## M4: how a relationship changed
+
+No language model is used here.
+
+### `conscience/signal/frequency.py`
+Counts messages per week for each relationship. Empty weeks are written down, since silence is the thing being measured. Direct and group messages are separate series. Everyone gets a row saying whether they qualify and why not, so a wrong exclusion can be seen.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MIN_MESSAGES` | `50` | Below this there are events, not a pace. Judgement. |
+| `MIN_ACTIVE_WEEKS` | `12` | 50 messages in two weeks is a burst, not a shape. Judgement. |
+
+### `conscience/signal/changepoints.py`
+Finds when a pace changed and names the shape: steady, faded, new, reawakened or seasonal.
+
+- **It asks whether a week had any message, not how many.** Weekly counts are very bursty (variance about 20 times the mean), so counting finds a "change" at every burst. A friendship isn't closer in a week someone sent forty photos.
+- **It was calibrated on made-up series** with the same statistics as the real ones. Tuning on real relationships would have meant reading them. Three ways of reading a week, two costs and ten penalties were compared: this one scored 67%, the next best 61%. The tables are in [milestone.md](milestone.md), M4.2.
+- **It runs its own fast version of the method** and matches the `ruptures` library break for break, doing the library's exact arithmetic wherever two answers are too close to call.
+- **Seasonal is checked first, year by year.** From the detected stretches alone, only 25% of seasonal relationships were found and the rest were called faded; comparing years finds 75%.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `PENALTY` | `1.2` | Calibrated. How much better a split must be to count, scaled to each relationship's own variation so quiet and chatty ones are judged alike. |
+| `MIN_SIZE` | `4` | Weeks. Nothing shorter is a phase. |
+| `OFF_RATE` | `0.08` | A stretch active in fewer than 8% of weeks is quiet. Calibrated: at 5%, stray messages before a relationship began made "new" look "reawakened". |
+| `MIN_ACTIVE` | `2` | One message isn't a phase. Without this, one stray text turned "new" into "reawakened" in 23 of 60 test series. |
+| `MIN_QUIET` | `12` | Weeks of silence before a relationship has faded or paused. A gap in the middle once needed only 4, and a busy relationship was called "reawakened" after 8 weeks off. Requiring 12 everywhere raised accuracy on unseen made-up series from 82% to 86%. |
+| `MIN_LEAD` | `12` | The same length of silence at the start, before one is "new". |
+| `SEASON` | `52` | Weeks in a year. |
+| `SEASON_SLACK` | `6` | Weeks a yearly burst may shift. |
+| `MAX_BURST` | `13` | Weeks. Longer is a phase, not a yearly burst. |
+| `SEASON_WINDOW` | `8` | Weeks: the same stretch of each year. |
+| `SEASON_SHARE` | `0.7` | That stretch must hold 70% of active weeks, in at least three years. It never wrongly called one seasonal in calibration. |
+
+### `conscience/signal/shapes.py`
+Runs the detector and stores each change with the last message before it and the first after, so anyone can check it. The current week is left out: it is unfinished, and would make every relationship look like it is dropping off.
+
+### `conscience/signal/display.py`
+Shows shapes to the owner. The small chart draws what the detector reads (weeks with a message), not message counts, so the owner judges what it actually saw. Name search is done in Python so that "élise" finds "Élise".
+
+### `conscience/signal/verify.py`
+Checks that every week is present and every change cites the right messages. The expected number of weeks comes from the messages, not from the table: a table missing its empty weeks would otherwise pass.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `BUSY` | `5` | This many changes or more in one relationship is worth a second look. Judgement. |
+
+## M5: which messages to narrate
+
+### `conscience/retrieve/windows.py`
+Cuts conversations into small groups of messages, because "lol" alone means nothing. A direct conversation is everything between you and one person, whichever app or number was used. New messages change at most the last two windows, so earlier work is reused.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `SESSION_GAP` | `3600` | Seconds. Measured: 88% of messages follow the last within an hour, and waiting 12 hours only reaches 93%. |
+| `WINDOW` | `5` | Messages at most: enough for context, short enough to be about one thing. Judgement. |
+| `MIN_WINDOW` | `3` | The last two windows are balanced so none is left with one or two messages. |
+
+### `conscience/retrieve/model.py`
+Pins the embedding model, which turns text into numbers that can be compared for meaning. Its files are checked by hash on every load, because a different file would quietly spoil every stored result. Nothing here downloads.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `DIM` | `384` | Fixed by the model. |
+| `MAX_TOKENS` | `256` | Fixed by the model: longer text is cut. |
+
+### `conscience/retrieve/wordpiece.py`
+Splits text into the pieces the model expects. Written here because the usual package brings in a client for downloading from the internet. A test holds it to the original's output, piece for piece.
+
+### `conscience/retrieve/embed.py`
+Runs the model on the CPU with ONNX Runtime, about 15 MB instead of several hundred for PyTorch. Its built-in reporting to Microsoft is switched off every time; neither the network guard nor `lsof` could see it. Results are stored by the text they came from and removed once no window needs that text.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `BATCH` | `256` | Saved after each batch, so an interrupted run keeps its progress. |
+
+### `conscience/retrieve/index.py`
+Holds every window in one table in memory. With a few thousand windows, comparing against all of them takes under a millisecond, so a search index would only add upkeep.
+
+### `conscience/retrieve/select.py`
+Picks the windows that tell a relationship's story: the first, the busiest stretch, either side of each change, the latest, and any that name a place. The kinds take turns. When they competed for the spare places, the busiest stretch took 132 of 200. Within a turn, it takes the window that says the most and is least like those already picked.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `K` | `8` | Windows per relationship, so at most 40 messages to summarize. Judgement. |
+| `EARLIEST` | `3` | How many windows count as "first". Judgement. |
+| `LATEST` | `3` | The same, for the most recent. |
+| `BUSIEST_WEEKS` | `4` | A month is a stretch, not one loud week. Judgement. |
+| `SUBSTANCE_WORDS` | `25` | Words that make a window "full". Measured: the median full window here has 23. |
+| `ONE_SIDED` | `0.5` | A window with only one of you in it counts half. Judgement. |
+| `LAMBDA` | `0.7` | 70% on how much a window says, 30% on being different. Judgement. |
+
+### `conscience/retrieve/run.py`
+Runs the three parts together. The slow part happens between two transactions, and new picks replace the old only once they pass every check, so a failed run never loses the last good ones.
+
+### `conscience/retrieve/display.py`
+Shows the owner one person's picks, oldest first, with the reason for each.
+
+### `conscience/retrieve/verify.py`
+Checks that every message is in one window and every pick's reason is true. It works out the candidates itself, so a bug in the picker can't approve its own work.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `THIN` | `0.3` | Below this average, picks are mostly lone short messages: worth a look. Judgement. |
+
+## M6: the summaries
+
+### `conscience/narrate/llm.py`
+The local model: which build, and proof that it is private. The build is pinned by its digest, because a later download under the same name would change every summary without saying so.
+
+Answering on this Mac isn't enough, since the Ollama app's own server also contacts ollama.com. So before *every* request, conscience looks up the process on the port, and only the user's own `ollama serve` with `OLLAMA_NO_CLOUD=1` is used. The app's server is recognised by its parent process, because both can be the same program. This protects against a server started the wrong way, not one built to deceive.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `OPTIONS["temperature"]` | `0.2` | Low, so the same question gets nearly the same answer. |
+| `OPTIONS["num_ctx"]` | `8192` | Ollama's default is smaller and silently cuts long prompts. |
+| `OPTIONS["num_predict"]` | `512` | Small models drift over long answers. |
+| `THINK` | `False` | With "thinking" on, the model used all 512 tokens before answering and returned nothing. |
+
+### `conscience/narrate/prompt.py`
+What the model is asked. It sees only numbered, dated messages: not the detected shape, nor why a window was picked. A hint like "before it went quiet" would invite a sentence no message supports. Numbers are short and local, so citing something it wasn't shown is easy to catch. Every wording has a version, held to a hash by a test.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MAX_CHARS` | `300` | A longer message is cut, and says so, to keep the prompt within the model's input. Judgement. |
+
+### `conscience/narrate/parse.py`
+Keeps only lines that are one sentence ending in valid citations. A bad line is refused, never repaired: adding a citation would record a source the model didn't use. Only layout, such as a leading bullet, is forgiven.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MIN_WORDS` | `3` | "Yes. [3]" says nothing about anyone. |
+
+### `conscience/narrate/generate.py`
+Asks, keeps the first attempt whose lines are all valid, or else the one with the most valid sentences. Refused lines from every attempt are recorded, because hiding them would flatter the model. It asks again only if the prompt or model changed. If the messages change while the model is answering, the answer is dropped.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `ATTEMPTS` | `3` | Enough to recover from a bad answer without asking forever. Judgement. |
+| `SEED` | `1729` | Arbitrary but fixed: runs repeat, and each retry adds one so it differs. |
+
+### `conscience/narrate/display.py`
+Shows the owner each sentence above the messages it cites, then what was refused and why.
+
+### `conscience/narrate/verify.py`
+Checks that every sentence cites messages the prompt showed. Whether a sentence is *true* is M7's question.
+
+## M7: checking the summaries
+
+[results.md](results.md) has the outcome: the checker disagrees with the owner too often to be trusted on real sentences, and says so.
+
+### `conscience/ground/evidence.py`
+Pairs each sentence with its messages exactly as the model saw them, not as they read now. Each pair has a key that survives rebuilds, so the owner's labels aren't lost.
+
+### `conscience/ground/checks.py`
+Decides whether each sentence is supported. Similarity comes first and can only *reject*. "You grew close" and "you drifted apart" are about the same thing, so being similar doesn't make a sentence true. The local model judges the rest. High similarity used to be enough to accept a sentence, which let through 30 of the 36 planted falsehoods the judge had caught.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `LOW` | `0.30` | Provisional: roughly where off-topic text falls for this model. Replaced by a fitted value once there are 50 labels. |
+| `BAR` | `0.85` | The agreement with the owner the milestone set as passing. It must also beat calling everything supported. Not met. |
+
+### `conscience/ground/judge.py`
+Asks the local model, yes or no, whether the cited messages show a sentence. Any other answer leaves it undecided. Messages are shown under their dates: without them, it rejected 53% of the accepted sentences that mention a time, against 38% of the others. The judge is also the model that wrote the sentences. That weakness is stated, and the owner's labels are the check on it.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `SEED` | `7` | Arbitrary but fixed, so answers repeat. |
+
+### `conscience/ground/gold.py`
+The owner's own labels, the only ground truth. Labelling never shows what the checker thought, which would pull the answer toward it. The question is whether the *messages* show a sentence, not whether the owner knows it to be true. A label counts only for the same sentence with the same messages shown.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MINIMUM` | `50` | Fewer labels can't be split into two useful halves. |
+| `TARGET` | `100` | The top of the milestone's 50–100. |
+
+### `conscience/ground/calibrate.py`
+Fits the similarity cut on half the labels and scores it on the other half; scoring on the same half would only measure memory. Each label's half is fixed by its key, so it can't be chosen. It weighs both kinds of label equally: when 7 of 94 were "not shown", calling everything supported scored 93% and caught nothing. Ties go to the lowest cut, leaving more to the judge.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `NEVER_BELOW` | `-1.0` | A cut that switches similarity off, so the judge decides everything. |
+
+### `conscience/ground/trial.py`
+Compares other ways of asking the judge against the labels. It never changes what `ground` asks: a better wording is adopted by hand, under a new version.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `THINK_TOKENS` | `4096` | Room to reason: 512 ran out before any answer. |
+
+### `conscience/ground/display.py`
+Shows the owner what the checker caught and where it disagreed with them. Its mistakes describe it as much as its catches.
+
+### `conscience/ground/verify.py`
+Checks that each verdict follows from its stored inputs and is about the sentence as it reads now.
+
+## M8: the page
+
+### `conscience/visual/export.py`
+Gathers what the page shows. Fading is worked out here, not in the browser, so tests can check it.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `ACTIVE_WINDOW` | `8` | Weeks. Long enough to bridge a quiet fortnight, short enough to show a fade. Judgement. |
+
+### `conscience/visual/explore.py`
+Writes every message for the page's search, only with `--messages`, because it is the whole history.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `CHUNK` | `5000` | Messages per file: a few hundred KB, loaded only when needed. |
+
+### `conscience/visual/__init__.py`
+Writes the page. It refuses to write through any kind of link, which could lead out of the private folder and into a synced one. Files are swapped into place whole, and each export is marked, so an old open page asks to be reloaded and never opens the wrong message. Without `--messages`, files from an earlier full export are deleted.
+
+### `conscience/visual/page/index.html`
+The page's markup, with a policy that forbids fetching anything.
+
+### `conscience/visual/page/app.js`
+The graph, timeline and side panel, with no libraries. Text is only ever inserted as text, so a message can't become code. The layout is worked out once and comes out the same every time; it is redone 200 ms after a resize stops.
+
+### `conscience/visual/page/explore.js`
+The message search. It loads files as needed and draws 100 messages at a time, so a very long history stays usable. It follows the rules in `messages.py`, and tests compare the two.
+
+### `conscience/visual/page/style.css`
+The page's look. No web fonts, since nothing is fetched.
+
+## Made-up data
+
+Nobody's real messages are used here. Phone numbers come from ranges reserved for fiction.
+
+### `conscience/demo/history.py`
+Three years of texts with six invented people, each written to have a known shape, plus the problems real data has: both date formats, hidden text, reactions, a second address for one person. It is the same every time, so tests can check exact counts. It refuses to write into a real data folder.
+
+### `conscience/demo/variety.py`
+Histories built from settings, for what one history can't show: hundreds of thousands of messages, no Contacts, other scripts, an old Mac.
+
+### `conscience/demo/planted.py`
+14 true sentences and 39 false ones about the demo, each false one wrong in a named way. The owner's labels held no false sentences, so they can't show whether the checker would catch one. These can.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `SIMILARITY_CUT` | `0.45` | For comparison only: halfway between the old cuts of 0.30 and 0.60, kept so results stay comparable. |
+
+### `conscience/demo/chatdb.py`
+Writes a Messages database with the real layout.
+
+### `conscience/demo/contactsdb.py`
+Writes a Contacts database with the real layout.
+
+### `conscience/demo/blobs.py`
+Writes Apple's binary text format, matching the real bytes. The fixed parts hold only Apple's class names.
+
+## Scripts
+
+### `scripts/snapshot.sh`
+Copies Messages and Contacts. Recent messages can sit in a separate log file, so both are copied, again if either changed meanwhile, then combined. The old copy is only removed once the new one is in place.
+
+### `scripts/fetch_model.py`
+The one download, checked against pinned hashes. It uses `curl` because some Python installs on macOS have no certificates.
+
+### `scripts/netlog.py`
+Watches a run from outside with macOS's own tools, since the network guard can't see native libraries. If the recording itself didn't work, the result is "inconclusive", never "pass". `--control` makes one deliberate outside attempt, to prove it would be seen.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `STARTUP` | `1.5` | Seconds for the first sample, before the run starts. |
+| `SETTLE` | `2.5` | Seconds for the last sample to land. |
+| `MIN_SAMPLES` | `2` | Fewer can't show it was watching throughout. |
+| `GRACE` | `5.0` | Seconds a cancelled command gets to stop by itself. |
+
+### `scripts/offline_demo.sh`
+The demo with wifi off, for recording. It stops if the Mac is online, so a recording can't be of an online run.
+
+### `scripts/demo.py`
+Builds the demo and runs every step. `--require-model` fails if the model isn't ready, so nothing is quietly skipped.
+
+### `scripts/variety.py`
+Runs every step that needs no model on the varied histories, recording time and memory.
+
+### `scripts/field_report.py`
+Runs the steps on your data and prints a report that is safe to share. For a failure it gives only the kind of error and where in the code, because an error message can quote a phone number.
+
+### `scripts/planted.py`
+Scores the checker on the planted sentences.
+
+### `scripts/judge_trial.py`
+Runs `ground/trial.py`'s comparisons. Counts only.
+
+### `scripts/review_run.py`
+Writes everything the models were asked and answered to one private file. The judge's answers stay hidden until labelling is finished.
+
+### `scripts/messages.py`
+Prints one person's messages, filtered by the rules in `conscience/messages.py`.
+
+### `scripts/unread.sh`
+Lists unread messages from the copy, so nothing is marked read and no receipt is sent.
+
+### `scripts/bench_scaling.py`
+Times the retrieval and graph code against the older versions, and first checks that both give the same result. Results are in [scaling.md](scaling.md).
+
+### `scripts/bench_shape.py`
+The same, for shapes.

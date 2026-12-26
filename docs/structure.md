@@ -1,6 +1,6 @@
 # Structure
 
-Where everything lives. For how the pieces fit together, see [architecture.md](architecture.md).
+Where everything lives. For how the pieces fit together, see [architecture.md](architecture.md); for why each file works as it does, and its thresholds, [design.md](design.md).
 
 ## Two places on disk
 
@@ -127,6 +127,7 @@ scripts/
 tests/                   one file per module or stage; tests/fixtures/ holds the test-only helpers
 docs/                    roadmap.md (the original plan), next-steps.md (what comes next),
                          milestone.md (status and measurements),
+                         design.md (each file's choices and thresholds),
                          scaling.md (finding 27's benchmark), setup.md, results.md,
                          privacy.md, engineering.md, testing.md (moved
                          out of the README), these docs
