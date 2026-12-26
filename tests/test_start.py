@@ -11,7 +11,7 @@ import pytest
 
 from conscience import __main__ as cli
 from conscience import db as memdb
-from conscience import doctor, failures, start
+from conscience import doctor, failures, start, visual
 from conscience.demo import history
 from conscience.narrate import llm
 from conscience.retrieve import model
@@ -488,3 +488,26 @@ def test_a_summary_step_run_by_hand_counts_as_finished(demo, monkeypatch, capsys
     assert cli.main(["narrate"]) == 1                 # never began, so nothing was spoiled
     assert unfinished.steps() == set()
     capsys.readouterr()
+
+
+# --- the message explorer ----------------------------------------------------------------------
+
+def test_start_keeps_the_message_explorer_and_never_adds_it(demo, capsys):
+    page = demo / "visual"
+    assert run(capsys)[0] == 0 and not visual.has_explorer(page)
+    assert cli.cmd_visual(False, messages=True) == 0
+    chunks = sorted(p.name for p in page.glob("messages-*.js"))
+    assert run(capsys)[0] == 0
+    assert chunks and visual.has_explorer(page)
+    assert sorted(p.name for p in page.glob("messages-*.js")) == chunks
+
+
+def test_start_never_adds_the_messages_on_a_damaged_index(demo, capsys):
+    page = demo / "visual"
+    assert run(capsys)[0] == 0
+    disabled = (page / "messages.js").read_bytes()
+    for damaged in (b"", disabled.replace(b"\n", b"\r\n"), disabled[:-3], b"window.CONSCIENCE_MESSAGES = {"):
+        (page / "messages.js").write_bytes(damaged)
+        assert run(capsys)[0] == 0
+        assert not list(page.glob("messages-*.js")), damaged
+        assert (page / "messages.js").read_bytes() == disabled

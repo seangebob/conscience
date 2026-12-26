@@ -11,12 +11,34 @@ from pathlib import Path
 
 PAGE = Path(__file__).parent / "page"
 FILES = ("index.html", "app.js", "explore.js", "style.css")
+INDEX_HEAD = "window.CONSCIENCE_MESSAGES = "
 CHUNK_FILE = re.compile(r"messages-\d{4,}\.js")
 
 
 class UnsafeDestination(OSError):
     # The page would be written through a link, out of the data folder.
     pass
+
+
+def has_explorer(folder: Path) -> bool:
+    # Whether the owner asked for every message in this page (`--messages`). Their whole history may
+    # be written on a yes, so only a complete index with all its chunks counts: any doubt is a no.
+    from conscience.visual.explore import chunk_name
+
+    folder = Path(folder)
+    try:
+        text = (folder / "messages.js").read_bytes().decode("ascii").strip()
+        if not (text.startswith(INDEX_HEAD) and text.endswith(";")):
+            return False
+        index = json.loads(text[len(INDEX_HEAD):-1])
+        size, chunks, total = index["chunk"], index["chunks"], index["total"]
+        counts = [conversation["count"] for conversation in index["conversations"]]
+        return (all(type(n) is int and n >= 0 for n in (size, chunks, total, *counts))
+                and size > 0 and chunks == -(-total // size) and sum(counts) == total
+                and isinstance(index["generation"], str) and bool(index["generation"])
+                and all((folder / chunk_name(n)).is_file() for n in range(chunks)))
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return False
 
 
 def write(conn, folder: Path, messages: bool = False) -> dict:
@@ -35,7 +57,7 @@ def write(conn, folder: Path, messages: bool = False) -> dict:
     # Chunks before their index, so a page reloaded mid-export finds them all.
     for n, rows in enumerate(chunks):
         contents[explore.chunk_name(n)] = _script(f'window.CONSCIENCE_CHUNK({n}, "{generation}", ', rows, ");\n")
-    contents["messages.js"] = _script("window.CONSCIENCE_MESSAGES = ", index, ";\n")
+    contents["messages.js"] = _script(INDEX_HEAD, index, ";\n")
     contents["data.js"] = _script("window.CONSCIENCE = ", data, ";\n")
 
     folder = Path(folder)
