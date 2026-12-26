@@ -18,6 +18,7 @@ It has only been run on one person's real message history so far, so expect roug
 ```sh
 uv sync                                # once: downloads the dependencies
 uv run python scripts/fetch_model.py   # once: downloads the small embedding model
+uv run python scripts/fetch_places.py  # once: downloads the list of the world's places
 export UV_OFFLINE=1                    # from here on, uv makes no connections either
 uv run python scripts/demo.py
 ```
@@ -29,6 +30,7 @@ This builds three years of made-up texts with six people who don't exist and run
 ```sh
 uv sync                                 # once: downloads the dependencies
 uv run python scripts/fetch_model.py    # once: downloads the embedding model
+uv run python scripts/fetch_places.py   # once: downloads the list of the world's places
 export UV_OFFLINE=1                     # from here on, uv makes no connections either
 uv run python -m conscience start       # access, a copy of your messages, every step, the page
 ```
@@ -69,7 +71,7 @@ The automatic checker catches 36 of 39 planted false sentences on made-up data, 
 
 ## Privacy
 
-Nothing leaves your machine. Setup downloads the dependencies and two models once; after that, with `UV_OFFLINE=1`, nothing connects anywhere but this Mac. Every step runs under a network guard that blocks connections to anything but this Mac, and `scripts/netlog.py` checks a run from the operating system's side. That check found ONNX Runtime sending telemetry to Microsoft (now switched off) and Ollama reaching ollama.com (avoided by how setup starts it). Details: [docs/privacy.md](docs/privacy.md).
+Nothing leaves your machine. Setup downloads the dependencies, two models and a list of the world's places once; after that, with `UV_OFFLINE=1`, nothing connects anywhere but this Mac. Every step runs under a network guard that blocks connections to anything but this Mac, and `scripts/netlog.py` checks a run from the operating system's side. That check found ONNX Runtime sending telemetry to Microsoft (now switched off) and Ollama reaching ollama.com (avoided by how setup starts it). Details: [docs/privacy.md](docs/privacy.md).
 
 ## Docs
 
@@ -88,3 +90,5 @@ Nothing leaves your machine. Setup downloads the dependencies and two models onc
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The place list is cut down from [GeoNames](https://www.geonames.org/), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). `scripts/build_places.py` shows exactly what was changed.

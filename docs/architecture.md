@@ -35,7 +35,7 @@ Each stage reads the tables of the stages before it and writes its own. Re-runni
 |---|---|---|---|---|
 | M1 | `ingest` | snapshot | `messages`, `chats`, `chat_members`, `handles`, `ingest_misses`, `ingest_runs` | Recovers text from `attributedBody`, reads both date encodings, drops tapbacks and system items, tags each message direct or group, and re-links messages that lost their chat. Behind a source interface (`sources/base.py`), so another message source would be one new file. |
 | M2 | `resolve` | `messages`, Contacts snapshot, `overrides.toml` | `persons`, `person_handles`, `contacts`, `merge_suggestions`, … | Normalizes every handle (phone, email, short code), links handles through Contacts, and builds one person per human. Merges that Contacts can't confirm are suggested with evidence, never made. The owner's corrections go in `overrides.toml`. |
-| M3 | `graph` | people, messages | `nodes`, `edges`, `place_candidates`, `place_mentions`, `graph_gaps` | People and places as nodes. Direct messages and shared group chats are separate edge types and never added together. Places come from a local spaCy model and are filtered hard. Where your side of a conversation was lost, a gap is recorded rather than an absent edge. |
+| M3 | `graph` | people, messages | `nodes`, `edges`, `place_candidates`, `place_mentions`, `place_coords`, `graph_gaps` | People and places as nodes. Direct messages and shared group chats are separate edge types and never added together. Places come from a local spaCy model and are filtered hard. Where your side of a conversation was lost, a gap is recorded rather than an absent edge. |
 | M4 | `shape` | people, messages | `relationship_weeks`, `shapes`, `changepoints` | Weekly activity per relationship, empty weeks included. A changepoint detector reads each one as steady, faded, new, reawakened or seasonal, and dates every change with the messages either side. No model involved. |
 | M5 | `retrieve` | messages, shapes | `windows`, `window_messages`, `selections` | Cuts conversations into windows of a few messages and embeds them with all-MiniLM-L6-v2 on the CPU (ONNX). Then picks 8 per relationship: the first exchanges, the busiest stretch, either side of each change, the latest, and places. |
 | M6 | `narrate` | picks | `narrations`, `claims`, `narration_messages`, … | Sends the picked windows, numbered and dated, to the pinned local model (Qwen3.5 9B via Ollama, thinking off, fixed seed). Keeps only lines that cite numbers it was shown, with up to 3 attempts, and records every refusal; keeps each numbered line as it was shown, for M7. |
@@ -56,6 +56,8 @@ Three kinds of check, each with a different job:
 | spaCy `en_core_web_sm` | M3, place names | locked wheel in `uv.lock` | with `uv sync` |
 | all-MiniLM-L6-v2 (ONNX) | M5 windows, M7 tier 1 | revision and file hashes in `retrieve/model.py` | once, `scripts/fetch_model.py` |
 | Qwen3.5 9B via Ollama | M6 narration, M7 tier 2 | model name and build digest in `narrate/llm.py` | once, `ollama pull` |
+
+M3 also uses a list of the world's places, which is data and not a model: pinned by hash in `graph/gazetteer.py`, downloaded once by `scripts/fetch_places.py`.
 
 The narrator and the judge are the same model. That's a known weakness, so the judge is scored only against the owner's labels and against planted sentences, never trusted on its own.
 

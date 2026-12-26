@@ -184,8 +184,26 @@ A candidate is dropped if it is a contact's name (the most common mistake), an o
 | `MIN_LENGTH` | `3` | Keeps out words like "hi". A short list ("ny", "sf") is allowed through to the other rules. |
 | `MIN_PLACE_RATE` | `0.25` | The word must be a place in a quarter of its uses. One word was written 112 times and called a place 6 times: a word, not a place. |
 
+### `conscience/graph/gazetteer.py`
+Which place list is used, pinned by size and hash, and how it is read. It never downloads. The list sits beside the embedding model and not in the data folder: it isn't personal, and the demo, which has its own data folder, reads the same copy.
+
+### `conscience/graph/locate.py`
+Gives each kept place a position, or the reason it has none. A wrong pick looks certain on a map, so a name that could be two places is marked ambiguous and never settled by size.
+
+- A place's own name is tried first, and its other names only if nothing has that name. "Waterloo" is also an old nickname for Austin, Texas.
+- A much larger place that also goes by the name puts it in doubt. Without this, "Holland" would be placed in Michigan with certainty, because the list calls the country "The Netherlands". The cost is that Kanata, a suburb of Ottawa, becomes ambiguous: it is also another name for Canada.
+- Matches close together are one place, and the city is used: Singapore is both a country and a city.
+- `KNOWN` settles short names by hand ("ny", "uk", and "usa", which is also in Japan and Tanzania). "New York" is there because only the state has exactly that name; the list calls the city "New York City".
+- Buildings, and areas too large for one point such as the EU, are never placed.
+- Without the list, the graph still builds, and `verify` says what is waiting.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `SAME_PLACE_KM` | `50` | Judgement. Wide enough for a country and its only city: Singapore's two entries are 10 km apart, Luxembourg's 16. The province and city of Quebec are 580 km apart and stay ambiguous. |
+| `MUCH_LARGER` | `10` | Times the population. Judgement for the factor: at 10, 277 of the list's 35,300 names are caught, "Holland" among them. |
+
 ### `conscience/graph/verify.py`
-Checks that cited messages exist, that weights match M2, and that every recorded loss is a gap.
+Checks that cited messages exist, that weights match M2, that every recorded loss is a gap, and that every place has a position or a reason it has none.
 
 | Threshold | Value | Why |
 |---|---|---|
@@ -452,7 +470,22 @@ Writes Apple's binary text format, matching the real bytes. The fixed parts hold
 Copies Messages and Contacts. Recent messages can sit in a separate log file, so both are copied, again if either changed meanwhile, then combined. The old copy is only removed once the new one is in place.
 
 ### `scripts/fetch_model.py`
-The one download, checked against pinned hashes. It uses `curl` because some Python installs on macOS have no certificates.
+Downloads the embedding model, checked against pinned hashes. It uses `curl` because some Python installs on macOS have no certificates.
+
+### `scripts/fetch_places.py`
+Downloads the place list the same way. Everyone gets the same whole file, so the request says nothing about anyone's messages.
+
+### `scripts/build_places.py`
+Cuts GeoNames' public files down to the place list. Only needed to publish a new one: it downloads 630 MB, and GeoNames changes daily, so a new build has a new hash.
+
+- Cities come from GeoNames' list of those over 15,000 people. Countries and regions come from its own lists of each, but those have no coordinates, so their positions are taken from the full dump. The build stops if any country or region has none.
+- Countries and regions go by their everyday names. The dump says "Republic of Singapore", which is kept as another name.
+- Links, postcodes, airport codes and names marked historic are left out, because they make real names match the wrong place. So "Bombay" isn't found.
+- The same source files always give the same bytes, so the hash can be checked by anyone who has them.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MIN_ALTERNATE` | `3` | Shorter other names in plain letters are codes, such as "ON" and "IN", that are also everyday words. The few people use are in `locate.py`. |
 
 ### `scripts/netlog.py`
 Watches a run from outside with macOS's own tools, since the network guard can't see native libraries. If the recording itself didn't work, the result is "inconclusive", never "pass". `--control` makes one deliberate outside attempt, to prove it would be seen.

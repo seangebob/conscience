@@ -22,6 +22,7 @@ git clone https://github.com/seangebob/conscience.git
 cd conscience
 uv sync
 uv run python scripts/fetch_model.py
+uv run python scripts/fetch_places.py
 ```
 
 If macOS offers to install the command line developer tools, accept, wait for it to finish, and run the block again. These are the only downloads, unless you add the summaries.

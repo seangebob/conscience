@@ -70,6 +70,8 @@ QUICK = {
     "test_graph.py": ["test_the_whole_chain_runs_in_order_and_again", "test_an_edge_names_the_messages_behind_it",
                       "test_direct_messages_become_an_edge_each_way"],
     "test_ner.py": ["test_a_city_in_ordinary_writing_is_found", "test_the_model_runs_with_networking_blocked"],
+    "test_places_data.py": ["test_a_download_that_does_not_match_installs_nothing",
+                            "test_the_pinned_list_is_not_read_unless_it_matches"],
     "test_graph_verify.py": ["test_a_clean_graph_passes_everything", "test_the_report_prints_no_message_text"],
     # M4: shapes
     "test_frequency.py": ["test_the_series_spans_the_whole_corpus_not_just_the_busy_part"],
