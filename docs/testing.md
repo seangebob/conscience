@@ -1,7 +1,7 @@
 # Testing
 
 ```sh
-uv run pytest -m quick    # 121 tests, about 7 seconds: every stage and every privacy guarantee
+uv run pytest -m quick    # 124 tests, about 7 seconds: every stage and every privacy guarantee
 uv run pytest             # the full suite, about 2 minutes
 ```
 The quick set needs neither model. Running fewer tests changes nothing about how conscience runs; the full set is what catches a regression.
@@ -34,12 +34,24 @@ uv run python scripts/variety.py            # full size: several minutes, most o
 
 Everyone in them is made up: numbers are from ranges kept for fiction, emails are at example.com. Each run writes into a new temporary folder unless you pass `--dir PATH`. A profile's folder there is rebuilt each run, so the script refuses your real data folder, and any profile folder that holds files it didn't make, before writing anything.
 
-**Your own history.** If you try conscience on your messages, [`scripts/field_report.py`](../scripts/field_report.py) runs the same steps on your snapshot and prints a report you can share: your Mac's chip, memory and macOS version, each step's result, time and peak memory, and totals (messages, people, edges, shapes, windows). It prints no name, handle, place or message text, and writes your home folder as `~`. If a step fails, the report gives only the kind of error and where in the code it happened, never the error's message, which can quote a handle. The full log is saved in your data folder as `field-report-STEP.log`, readable only by you. Read the report before sending it anyway.
+**Your own history.** `conscience report` prints a report you can share: your Mac's chip, memory and macOS version, each step's result, totals (messages, people, places, shapes, summaries), and what `doctor` and `verify` found. It prints no name, handle, place or message text. [testers.md](testers.md) is the guide to give someone who is trying conscience for you.
 
 ```sh
-./scripts/snapshot.sh                                  # if you haven't yet
-uv run python scripts/field_report.py                  # every step that needs no model
-uv run python scripts/field_report.py --with-model     # narrate and ground too
+uv run python -m conscience report                # runs only what is missing or didn't finish
+uv run python -m conscience report --rebuild      # runs every step again, to time them: clears the summaries
+uv run python -m conscience report --with-model   # writes and checks the summaries too
 ```
 
-Like running the steps yourself, it rebuilds `memory.db` from the snapshot. Your labels survive; earlier narrations don't. `--with-model` writes them again; without it, run `narrate` afterwards if you want them back.
+| Result | Meaning |
+|---|---|
+| `current` | Built, and nothing it was built from has changed. Not run. |
+| `out of date` | Built, but something under it changed, or a step under it is out of date or just failed. Not run: rebuilding would clear the summaries. `conscience start` rebuilds it. |
+| `not built` | Never run. By default this is only `narrate` and `ground`, which need `--with-model`, or a step after one that failed. |
+| `not finished` | Started before and failed or was stopped, and not run this time, for the same two reasons. |
+| `passed`, `failed` | Run just now, with its time and peak memory. |
+
+If a step fails, the report gives only the kind of error and where in the code it happened, never the error's message, which can quote a handle. The full log is saved in your data folder as `report-STEP.log`, readable only by you, and deleted when a later report finds the step passing. If a detail holds a word that is also a name, handle or place in your data, it is replaced by a note saying so. Read the report before sending it anyway.
+
+The command exits 1 if a step, a `doctor` check or a `verify` check failed, or if there is no copy of the messages yet. Warnings, reviews and steps out of date don't change that.
+
+Labels survive `--rebuild`; summaries don't. Add `--with-model` to write them again in the same run.

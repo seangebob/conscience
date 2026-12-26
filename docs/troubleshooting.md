@@ -4,6 +4,8 @@
 
 None of these messages names a person or quotes a message.
 
+To ask someone for help, send them the output of `uv run python -m conscience report`: counts and check results only ([testers.md](testers.md)). If a step failed, its full log is in your data folder as `report-STEP.log`. Keep that one to yourself: it can hold names and numbers.
+
 ## Access
 
 ### No Full Disk Access (`no-access`)

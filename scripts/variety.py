@@ -2,9 +2,7 @@
 # any step failed.
 
 import argparse
-import os
 import sqlite3
-import subprocess
 import sys
 import tempfile
 import time
@@ -14,6 +12,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]      # `-m conscience` is found from here
 sys.path.insert(0, str(ROOT))
 from conscience.demo import history, variety  # noqa: E402
+from conscience.report import run_step  # noqa: E402
 
 STEPS = ["ingest", "resolve", "graph", "shape", "retrieve", "visual", "verify"]
 COUNTS = {
@@ -23,24 +22,6 @@ COUNTS = {
     "shapes": "SELECT count(*) FROM shapes",
     "windows": "SELECT count(*) FROM windows",
 }
-
-
-def run_step(step: str, folder: Path, logs: Path | None = None) -> dict:
-    # One step in its own process: exit code, seconds and peak memory. Output goes to a log.
-    env = {**os.environ, "CONSCIENCE_DATA_DIR": str(folder), "CONSCIENCE_NO_OPEN": "1"}
-    log = (logs or folder / "logs") / f"{step}.txt"
-    log.parent.mkdir(exist_ok=True)
-    start = time.perf_counter()
-    with open(log, "w") as out:
-        # Everyone here is made up, so the page is written with every message.
-        extra = ["--messages"] if step == "visual" else []
-        proc = subprocess.Popen([sys.executable, "-m", "conscience", step, *extra], env=env, cwd=ROOT,
-                                stdout=out, stderr=subprocess.STDOUT)
-        _, status, usage = os.wait4(proc.pid, 0)
-    proc.returncode = os.waitstatus_to_exitcode(status)
-    peak = usage.ru_maxrss / (1e6 if sys.platform == "darwin" else 1e3)   # bytes on macOS, KB on Linux
-    return {"step": step, "exit": proc.returncode, "seconds": time.perf_counter() - start,
-            "MB": peak, "log": log}
 
 
 def counts(folder: Path) -> dict:
@@ -70,7 +51,8 @@ def run_profile(profile: variety.Profile, parent: Path, steps: list[str], out) -
     print("| step | exit | seconds | peak MB |\n|---|---|---|---|", file=out)
     ok = True
     for step in steps:
-        r = run_step(step, folder)
+        # Everyone here is made up, so the page is written with every message.
+        r = run_step(step, folder, folder / "logs", ("--messages",) if step == "visual" else ())
         print(f"| {step} | {r['exit']} | {r['seconds']:.1f} | {r['MB']:.0f} |", file=out, flush=True)
         if r["exit"] != 0:
             ok = False
