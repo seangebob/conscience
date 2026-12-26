@@ -77,7 +77,7 @@ def test_the_edge_cases_get_through_the_pipeline(tmp_path):
 
 def test_a_failed_step_stops_the_profile_and_says_why(tmp_path, monkeypatch):
     real = runner.run_step
-    def failing(step, folder, logs=None):
+    def failing(step, folder, logs, extra=()):
         r = real(step, folder, logs)
         if step == "resolve":
             r["log"].write_text("resolve: something went wrong\n")

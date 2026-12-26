@@ -194,28 +194,30 @@ def cmd_resolve(region: str | None) -> int:
     return 0 if handle_report["classified"] == handle_report["handles"] else 1
 
 
+def verify_layers():
+    # Each layer's checks, in build order: what `verify` and `report` run.
+    from conscience.graph import verify as graph
+    from conscience.ground import verify as ground
+    from conscience.narrate import verify as narrate
+    from conscience.resolve import verify as resolve
+    from conscience.retrieve import verify as retrieve
+    from conscience.signal import verify as signal
+
+    return [("People (M2)", resolve), ("Graph (M3)", graph), ("Relationship shapes (M4)", signal),
+            ("Retrieval (M5)", retrieve), ("Narration (M6)", narrate), ("Groundedness (M7)", ground)]
+
+
 def cmd_verify() -> int:
     from conscience.db import MEMORY_DB, open_memory
-    from conscience.graph import verify as verify_graph
-    from conscience.ground import verify as verify_ground
-    from conscience.narrate import verify as verify_narrate
-    from conscience.resolve.verify import coverage, report, run_checks
-    from conscience.retrieve import verify as verify_retrieve
-    from conscience.signal import verify as verify_signal
+    from conscience.resolve.verify import coverage
 
     mem = open_memory(MEMORY_DB)
-    people_ok = report(run_checks(mem), coverage(mem))
-    print("\nGraph (M3):")
-    graph_ok = verify_graph.report(verify_graph.run_checks(mem))
-    print("\nRelationship shapes (M4):")
-    shapes_ok = verify_signal.report(verify_signal.run_checks(mem))
-    print("\nRetrieval (M5):")
-    retrieve_ok = verify_retrieve.report(verify_retrieve.run_checks(mem))
-    print("\nNarration (M6):")
-    narrate_ok = verify_narrate.report(verify_narrate.run_checks(mem))
-    print("\nGroundedness (M7):")
-    ground_ok = verify_ground.report(verify_ground.run_checks(mem))
-    return 0 if all((people_ok, graph_ok, shapes_ok, retrieve_ok, narrate_ok, ground_ok)) else 1
+    (_, people), *rest = verify_layers()
+    passed = [people.report(people.run_checks(mem), coverage(mem))]
+    for title, layer in rest:
+        print(f"\n{title}:")
+        passed.append(layer.report(layer.run_checks(mem)))
+    return 0 if all(passed) else 1
 
 
 def cmd_graph(extract: bool) -> int:
@@ -493,6 +495,14 @@ def cmd_spot_check(n: int, seed: int | None) -> int:
     return 0
 
 
+def _trace() -> None:
+    # For `report`, which says where a step failed: the traceback goes to its private log.
+    if os.environ.get("CONSCIENCE_TRACEBACK"):
+        import traceback
+
+        traceback.print_exc()
+
+
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="conscience")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -514,6 +524,12 @@ def main(argv=None) -> int:
                    help="ISO country for phone numbers written in local form "
                         "(default: the region most handles carry)")
     sub.add_parser("verify", help="check every layer's invariants, M2 to M7 (counts only)")
+    rp = sub.add_parser("report", help="a report to send if you are testing: counts and check"
+                                       " results, no names or text")
+    rp.add_argument("--rebuild", action="store_true",
+                    help="run every step again, to time them (clears the summaries)")
+    rp.add_argument("--with-model", action="store_true",
+                    help="also write and check the summaries (needs the local model)")
     gr = sub.add_parser("graph", help="M3: build people, places and evidence-bearing edges")
     gr.add_argument("--no-places", action="store_true",
                     help="skip the slow place extraction and keep the existing one")
@@ -580,6 +596,10 @@ def main(argv=None) -> int:
             return tracked("resolve", lambda: cmd_resolve(args.region))
         if args.command == "verify":
             return cmd_verify()
+        if args.command == "report":
+            from conscience.report import report
+
+            return report(rebuild=args.rebuild, with_model=args.with_model)
         if args.command == "graph":
             return tracked("graph", lambda: cmd_graph(not args.no_places))
         if args.command == "shape":
@@ -604,10 +624,12 @@ def main(argv=None) -> int:
         if args.command == "spot-check":
             return cmd_spot_check(args.n, args.seed)
     except netguard.NetworkBlocked as error:
+        _trace()
         print(f"conscience: {failures.network_blocked(str(error))}", file=sys.stderr)
         return 1
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
             OverridesError, ModelMissing, ModelUnavailable, ClaimsChanged) as error:
+        _trace()
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):
             step = missing_step(str(error)) or (
