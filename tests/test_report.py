@@ -14,7 +14,7 @@ import pytest
 
 from conscience import __main__ as cli
 from conscience import db as memdb
-from conscience import doctor, report, start, unfinished
+from conscience import doctor, report, start, unfinished, visual
 from conscience.demo import history
 from conscience.narrate import llm
 from conscience.retrieve import model
@@ -203,6 +203,42 @@ def test_a_page_with_every_message_is_left_as_its_owner_made_it(built, ran):
     chunk.write_text("theirs")
     run()
     assert chunk.read_text() == "theirs"
+
+
+def page_with_messages(folder) -> list[str]:
+    # The page as `conscience visual --messages` writes it. Returns its message files.
+    with contextlib.redirect_stdout(StringIO()):
+        assert cli.cmd_visual(False, messages=True) == 0
+    return sorted(p.name for p in (folder / "visual").glob("messages-*.js"))
+
+
+def test_rebuild_keeps_the_message_explorer(built, monkeypatch):
+    chunks = page_with_messages(built)
+    before = (built / "visual" / "messages.js").read_text()
+    assert chunks
+    real, made = report.run_step, _passing()
+    monkeypatch.setattr(report, "run_step",
+                        lambda step, *a: (real if step == "visual" else made)(step, *a))
+    code, text = run(rebuild=True)
+    assert results(text)["visual"] == "passed", text
+    after = (built / "visual" / "messages.js").read_text()
+    assert after != before and not visual.has_explorer(built / "elsewhere")
+    assert visual.has_explorer(built / "visual")            # written again, with its messages
+    assert sorted(p.name for p in (built / "visual").glob("messages-*.js")) == chunks
+
+
+def test_rebuild_does_not_add_the_messages_to_a_page_without_them(built, ran):
+    assert (built / "visual" / "messages.js").exists() and not visual.has_explorer(built / "visual")
+    run(rebuild=True)
+    assert ("visual", ()) in ran
+
+
+def test_a_page_written_again_without_its_messages_has_no_explorer(built):
+    page_with_messages(built)
+    assert visual.has_explorer(built / "visual")
+    with contextlib.redirect_stdout(StringIO()):
+        cli.cmd_visual(False)
+    assert not visual.has_explorer(built / "visual")        # leaving the flag off still removes them
 
 
 def test_without_a_copy_of_the_messages_no_step_runs(tmp_path, monkeypatch, ran):
@@ -395,6 +431,14 @@ def _failing_with(log_text):
         log.write_text(log_text)
         return {"step": step, "exit": 1, "seconds": 0.0, "MB": 1.0, "log": log}
     return failing
+
+
+def _passing():
+    def passing(step, folder, logs, extra=()):
+        log = logs / f"{step}.txt"
+        log.write_text("")
+        return {"step": step, "exit": 0, "seconds": 1.0, "MB": 1.0, "log": log}
+    return passing
 
 
 def test_a_step_that_passes_takes_its_old_log_away(built, ran):
