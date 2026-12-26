@@ -30,6 +30,14 @@ This builds three years of made-up texts with six people who don't exist and run
 uv sync                                 # once: downloads the dependencies
 uv run python scripts/fetch_model.py    # once: downloads the embedding model
 export UV_OFFLINE=1                     # from here on, uv makes no connections either
+uv run python -m conscience start       # access, a copy of your messages, every step, the page
+```
+
+The first time, `start` opens System Settings at Full Disk Access and stops: macOS has no way for an app to ask for it. Switch on the app it names, choose Quit & Reopen, and run `start` again. From then on it copies your messages and contacts (read-only), builds each step, writes the summaries if the local model is running (setup step 9), and opens the page. Run again, it rebuilds only what is out of date; `--refresh` takes a new copy of your messages first, `--no-narrate` leaves the summaries out.
+
+The steps it runs, one at a time, as [docs/setup.md](docs/setup.md) describes them:
+
+```sh
 uv run python -m conscience doctor      # names the app that needs Full Disk Access
 ./scripts/snapshot.sh                   # read-only copy of your messages and contacts
 uv run python -m conscience ingest      # messages

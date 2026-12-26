@@ -52,6 +52,7 @@ QUICK = {
     "test_review_run.py": ["test_nothing_personal_is_printed_and_the_file_is_owner_only"],
     # M0–M1: reading chat.db
     "test_doctor.py": ["test_report_exit_status_and_output"],
+    "test_start.py": ["test_start_builds_the_page_and_prints_counts_only"],
     "test_schema_contract.py": ["test_a_complete_database_satisfies_the_contract"],
     "test_sources.py": ["test_source_protocol_is_satisfied"],
     "test_attributed_body.py": ["test_falls_back_to_markers_when_library_rejects_blob",

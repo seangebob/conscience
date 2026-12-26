@@ -1,6 +1,8 @@
 """Entry point. Everything the pipeline does runs under the network guard.
 
 Usage:
+  uv run python -m conscience start                  # everything below, in order, then the page
+  uv run python -m conscience start --refresh        # take a new copy of your messages first
   uv run python -m conscience doctor [--open-settings]
   uv run python -m conscience ingest                 # M1: snapshot -> memory.db (prints counts only)
   uv run python -m conscience resolve                # M2: handles -> people (counts only)
@@ -26,10 +28,12 @@ Usage:
 
 import argparse
 import json
+import os
 import sqlite3
 import subprocess
 import sys
 from datetime import datetime
+from pathlib import Path
 
 from conscience import doctor, netguard
 from conscience.db import SyncedLocationError
@@ -124,6 +128,22 @@ def missing_step(error: str) -> str | None:
     if table in {name for _, name in M2_OBJECTS}:
         return "resolve"
     return "ingest"
+
+
+def cmd_start(args) -> int:
+    from conscience import db
+    from conscience.start import start
+
+    folder = args.data_dir.expanduser().resolve() if args.data_dir else None
+    if folder and folder != db.DATA_DIR.expanduser().resolve():
+        # Every module reads the data folder once, when it is imported: so another
+        # folder is run in a process of its own, started with it.
+        argv = ["start"] + [flag for flag, on in (("--refresh", args.refresh),
+                                                  ("--no-narrate", args.no_narrate),
+                                                  ("--no-open", args.no_open)) if on]
+        return subprocess.run([sys.executable, "-m", "conscience", *argv],
+                              env={**os.environ, "CONSCIENCE_DATA_DIR": str(folder)}).returncode
+    return start(no_narrate=args.no_narrate, refresh=args.refresh, open_page=not args.no_open)
 
 
 def cmd_ingest() -> int:
@@ -508,6 +528,15 @@ def cmd_spot_check(n: int, seed: int | None) -> int:
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="conscience")
     sub = parser.add_subparsers(dest="command", required=True)
+    st = sub.add_parser("start", help="from nothing to an open page: access, copy, build, summaries"
+                                      " (counts only)")
+    st.add_argument("--refresh", action="store_true",
+                    help="take a new copy of your messages, even if there is one")
+    st.add_argument("--no-narrate", action="store_true",
+                    help="build and open the page without writing summaries")
+    st.add_argument("--no-open", action="store_true", help="write the page but don't open it")
+    st.add_argument("--data-dir", type=Path, metavar="PATH",
+                    help="use this data folder (default: ~/Library/Application Support/conscience)")
     d = sub.add_parser("doctor", help="check prerequisites and snapshot state")
     d.add_argument("--open-settings", action="store_true",
                    help="open the Full Disk Access settings pane")
@@ -569,6 +598,8 @@ def main(argv=None) -> int:
             subprocess.run(["open", doctor.FDA_PANE], check=False)
         return 0 if doctor.report(doctor.run_checks()) else 1
     try:
+        if args.command == "start":
+            return cmd_start(args)
         if args.command == "ingest":
             return cmd_ingest()
         if args.command == "resolve":

@@ -1,0 +1,241 @@
+"""`conscience start`: one command from nothing to the page, run on made-up histories.
+
+Each test points every module at a folder of its own, as the demo tests do,
+and runs the real steps in this process. The one exception is the access
+check, which needs a folder that is not a demo's: there, a demo history
+stands in for the live Messages and Contacts, and snapshot.sh copies it.
+"""
+
+import shutil
+import sqlite3
+import subprocess
+import sys
+
+import pytest
+
+from conscience import db as memdb
+from conscience import doctor, start
+from conscience.demo import history
+from conscience.narrate import llm
+from conscience.retrieve import model
+from tests.test_demo import StandInModel
+
+
+@pytest.fixture(autouse=True)
+def _needs_the_embedding_model():
+    if model.problems():
+        pytest.skip(f"embedding model not fetched: run {model.FETCH}")
+
+
+def point_at(folder, monkeypatch):
+    """Every path at `folder`, and the live Messages and Contacts at empty folders beside
+    it: whatever `start` does, no test can reach the owner's own data."""
+    for name, env in (("MESSAGES_DIR", "CONSCIENCE_MESSAGES_DIR"),
+                      ("ADDRESSBOOK_DIR", "CONSCIENCE_ADDRESSBOOK_DIR")):
+        empty = folder.parent / f"no-live-{name.lower()}"
+        empty.mkdir(parents=True, exist_ok=True)
+        monkeypatch.setattr(doctor, name, empty)
+        monkeypatch.setenv(env, str(empty))
+    snap = folder / "snapshots"
+    paths = {"DATA_DIR": folder, "SNAPSHOT_DIR": snap, "CHAT_DB": snap / "chat.db",
+             "CONTACTS_DIR": snap / "contacts", "MEMORY_DB": folder / "memory.db",
+             "OVERRIDES": folder / "overrides.toml"}
+    for name, value in paths.items():
+        monkeypatch.setattr(memdb, name, value)
+        monkeypatch.setattr(doctor, name, value)
+    monkeypatch.setenv("CONSCIENCE_DATA_DIR", str(folder))
+    monkeypatch.setenv("UV_OFFLINE", "1")
+
+
+def no_model(*_args, **_kwargs):
+    raise llm.ModelUnavailable("no local model server at http://127.0.0.1:11434 (URLError).")
+
+
+@pytest.fixture
+def demo(tmp_path, monkeypatch):
+    folder = tmp_path / "demo"
+    history.build(folder)
+    point_at(folder, monkeypatch)
+    monkeypatch.setattr(llm, "Ollama", no_model)
+    return folder
+
+
+def run(capsys, **kw) -> tuple[int, str]:
+    code = start.start(open_page=False, open_pane=lambda: pytest.fail("no pane to open"), **kw)
+    captured = capsys.readouterr()
+    return code, captured.out + captured.err
+
+
+def private_words(folder) -> set[str]:
+    """Every name, handle and message text in the history: none may be printed."""
+    conn = sqlite3.connect(folder / "memory.db")
+    words = {name for (name,) in conn.execute("SELECT name FROM persons WHERE name IS NOT NULL")}
+    words |= {key for (key,) in conn.execute("SELECT key FROM person_handles")}
+    words |= {text for (text,) in conn.execute(
+        "SELECT text FROM messages WHERE length(text) >= 12")}
+    conn.close()
+    return words
+
+
+def test_start_builds_the_page_and_prints_counts_only(demo, capsys):
+    code, out = run(capsys)
+    assert code == 0, out
+    for step in start.BUILD:
+        assert f"== {step}\n" in out
+    assert (demo / "visual" / "index.html").exists()
+    assert "conscience start: done (built: ingest, resolve, graph, shape, retrieve)." in out
+    words = private_words(demo)
+    assert len(words) > 100                       # names, handles and texts to look for
+    leaked = sorted(w for w in words if w in out)
+    assert not leaked, f"printed {len(leaked)} names, handles or messages"
+
+
+def test_a_second_run_builds_nothing(demo, capsys):
+    assert run(capsys)[0] == 0
+    code, out = run(capsys)
+    assert code == 0
+    for step in start.BUILD:
+        assert f"== {step}: current, skipped" in out
+    assert "nothing rebuilt: everything was current" in out
+
+
+def test_without_the_model_only_the_summaries_are_skipped(demo, capsys):
+    code, out = run(capsys)
+    assert code == 0
+    assert "== narrate\n" not in out and "== ground\n" not in out
+    assert "== narrate, ground: not written — the local model is not ready" in out
+    assert "OLLAMA_NO_CLOUD=1 ollama serve" in out
+    assert (demo / "visual" / "index.html").exists()
+
+
+def test_with_the_model_ready_it_writes_the_summaries(demo, monkeypatch, capsys):
+    monkeypatch.setattr(llm, "Ollama", StandInModel)
+    code, out = run(capsys)
+    assert code == 0, out
+    assert "== narrate\n" in out and "== ground\n" in out
+    conn = sqlite3.connect(demo / "memory.db")
+    assert conn.execute("SELECT count(*) FROM narrations").fetchone()[0] > 0
+    assert not run(capsys, no_narrate=True)[1].count("== narrate\n")
+
+
+def test_a_server_not_confirmed_private_skips_the_summaries_and_says_why(demo, monkeypatch,
+                                                                       capsys):
+    def not_private():
+        raise llm.NotPrivate("the server on the model's port is the Ollama app's (pid 9)",
+                             llm.QUIT_APP)
+
+    monkeypatch.setattr(llm, "Ollama", not_private)
+    code, out = run(capsys)
+    assert code == 0
+    assert "the Ollama app's (pid 9)" in out and "pkill -x Ollama" in out
+    assert "== narrate\n" not in out
+
+
+def test_changed_contacts_rebuild_from_resolve_up_not_ingest(demo, capsys):
+    assert run(capsys)[0] == 0
+    (demo / "overrides.toml").write_text("# a correction, as the owner would add one\n")
+    code, out = run(capsys)
+    assert code == 0, out
+    assert "== ingest: current, skipped" in out
+    for step in ("resolve", "graph", "shape", "retrieve"):
+        assert f"== {step}\n" in out
+
+
+def test_a_failing_step_stops_the_run_and_keeps_what_was_built(demo, monkeypatch, capsys):
+    real = start.run_step
+    monkeypatch.setattr(start, "run_step", lambda step: 3 if step == "graph" else real(step))
+    code, out = run(capsys)
+    assert code == 3
+    assert "`graph` failed (exit 3)" in out
+    assert "== shape" not in out and not (demo / "visual").exists()
+    assert "== ingest: current, skipped" in run(capsys)[1]   # what was built is kept
+
+
+@pytest.mark.parametrize("change, says", [
+    (("delenv", "UV_OFFLINE"), "Set UV_OFFLINE=1"),
+    (("machine", "x86_64"), "Apple Silicon"),
+    (("mac_ver", "13.6"), "macOS 14 or later"),
+], ids=["UV_OFFLINE unset", "Intel", "macOS 13"])
+def test_preflight_stops_before_anything_runs(demo, monkeypatch, capsys, change, says):
+    kind, value = change
+    if kind == "delenv":
+        monkeypatch.delenv(value)
+    elif kind == "machine":
+        monkeypatch.setattr(start.platform, "machine", lambda: value)
+    else:
+        monkeypatch.setattr(start.platform, "mac_ver", lambda: (value, ("", "", ""), "arm64"))
+    code, out = run(capsys)
+    assert code == 1 and says in out
+    assert not (demo / "memory.db").exists()
+
+
+# --- a folder that is not a demo's: access, then the copy ------------------------------------
+
+@pytest.fixture
+def live(tmp_path, monkeypatch):
+    """A made-up history laid out as macOS keeps the real one, and an empty data folder."""
+    made = tmp_path / "made"
+    history.build(made)
+    messages, book = tmp_path / "Messages", tmp_path / "AddressBook"
+    messages.mkdir()
+    book.mkdir()
+    shutil.copy(made / "snapshots" / "chat.db", messages / "chat.db")
+    shutil.copy(made / "snapshots" / "contacts" / "main.abcddb", book / "AddressBook-v22.abcddb")
+    for path in (messages / "chat.db", book / "AddressBook-v22.abcddb"):
+        path.chmod(0o600)
+    data = tmp_path / "data"
+    point_at(data, monkeypatch)
+    monkeypatch.setattr(doctor, "MESSAGES_DIR", messages)
+    monkeypatch.setattr(doctor, "ADDRESSBOOK_DIR", book)
+    monkeypatch.setenv("CONSCIENCE_MESSAGES_DIR", str(messages))
+    monkeypatch.setenv("CONSCIENCE_ADDRESSBOOK_DIR", str(book))
+    monkeypatch.setattr(llm, "Ollama", no_model)
+    return data, messages
+
+
+def test_without_access_it_opens_the_pane_says_what_to_do_and_runs_nothing(live, capsys):
+    data, messages = live
+    (messages / "chat.db").chmod(0o000)          # as without Full Disk Access
+    opened = []
+    try:
+        code = start.start(open_page=False, open_pane=lambda: opened.append(1))
+    finally:
+        (messages / "chat.db").chmod(0o600)
+    out = capsys.readouterr().out
+    assert code == 1 and opened == [1]
+    assert f'Switch on "{doctor.responsible_app()}"' in out and "Quit & Reopen" in out
+    assert "conscience start` again" in out
+    assert not (data / "snapshots").exists() and not (data / "memory.db").exists()
+
+
+def test_with_access_it_copies_the_messages_then_builds(live, capsys):
+    data, _ = live
+    code, out = run(capsys)
+    assert code == 0, out
+    assert "== copying your messages and contacts (read-only)" in out
+    assert (data / "snapshots" / "manifest.json").exists()
+    assert "Copy of your messages: 1,674 messages" in out
+    code, out = run(capsys)                       # a copy there: not taken again
+    assert "== copying" not in out and "nothing rebuilt" in out
+    code, out = run(capsys, refresh=True)         # unless asked
+    assert "== copying" in out
+
+
+def test_a_demo_folder_is_never_copied_into(demo, capsys):
+    """The live Messages is the owner's: its copy must never land in a made-up history."""
+    code, out = run(capsys, refresh=True)
+    assert code == 0
+    assert "== copying" not in out and "no messages to copy again" in out
+
+
+def test_another_data_folder_runs_in_a_process_of_its_own(demo):
+    assert run_cli_once(demo)[0] == 0
+    code, out = run_cli_once(demo)
+    assert code == 0 and "nothing rebuilt" in out
+
+
+def run_cli_once(folder) -> tuple[int, str]:
+    done = subprocess.run([sys.executable, "-m", "conscience", "start", "--data-dir", str(folder),
+                           "--no-narrate", "--no-open"], capture_output=True, text=True,
+                          timeout=300)
+    return done.returncode, done.stdout + done.stderr

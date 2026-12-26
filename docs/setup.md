@@ -4,6 +4,8 @@ Check [the requirements](../README.md#requirements) first. Every command that pr
 
 Personal data lives in `~/Library/Application Support/conscience/` (override with `CONSCIENCE_DATA_DIR`), outside the repo and outside any cloud-synced folder. `data/` stays gitignored as a backstop.
 
+`uv run python -m conscience start` does steps 2 to 9 in one command, and picks up where it stopped: it opens the Full Disk Access pane and stops if access is missing, takes a copy if there is none (`--refresh` for a new one), skips each step whose output is current, runs `narrate` and `ground` only if the local model is ready and private, and opens the page. This page is each step on its own, and what to check after it.
+
 1. Install and check your machine:
    ```sh
    uv sync
