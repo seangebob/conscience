@@ -93,8 +93,7 @@ def main(argv=None, out=None) -> int:
     args = parser.parse_args(argv)
     out = out or sys.stdout
     parent = args.dir.expanduser() if args.dir else Path(tempfile.mkdtemp(prefix="conscience-variety-"))
-    # Each profile's folder is rebuilt (memory.db deleted, snapshot replaced),
-    # so every one is checked before anything is written.
+    # These folders get rebuilt, so check every one before writing anything.
     try:
         if history.is_real_data_folder(parent):
             raise history.NotADemoFolder(f"{parent} is your real data folder; variety.py needs its own")

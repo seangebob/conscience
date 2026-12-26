@@ -34,7 +34,7 @@ def timed(work, spent, name):
 
 
 def build(conn, detect, brackets) -> tuple[dict, list]:
-    """The seconds each part took, and every row it wrote."""
+    # The seconds each part took, and every row it wrote.
     spent: dict[str, float] = {}
     with mock.patch.object(changepoints, "detect", timed(detect, spent, "detect")), \
             mock.patch.object(shapes, "_brackets", timed(brackets, spent, "evidence")):

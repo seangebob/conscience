@@ -30,8 +30,7 @@ Messages between you and {who}, {where}, oldest first:
 
 Write 3 to 6 sentences about you and {who}, using only these messages."""
 
-# Every version ever used, with the hash of its wording. Change the wording,
-# add a version: the test that checks this fails otherwise.
+# Every version and its wording's hash. New wording needs a new version; a test checks.
 VERSIONS = {
     "narrate-1": "2e1e8a94fc2b72c476019619ee79e3f256f778122e98931d183e5e4c2586b85c",
 }
@@ -60,13 +59,13 @@ class Prompt:
 
     @property
     def digest(self) -> str:
-        """What was asked, exactly: the cache key for the model's answer."""
+        # What was asked, exactly: the cache key for the model's answer.
         return hashlib.sha256(
             f"{self.version}\x00{self.system}\x00{self.user}".encode("utf-8")).hexdigest()
 
 
 def heading(ts: int) -> str:
-    """The date line above each window in the prompt, e.g. "Sat 3 May 2025"."""
+    # The date line above each window in the prompt, e.g. "Sat 3 May 2025".
     day = datetime.fromtimestamp(ts).astimezone()
     return f"{day:%a} {day.day} {day:%b %Y}"
 
@@ -84,7 +83,7 @@ def _name(conn, person_id: int | None) -> str | None:
 
 
 def build(conn: sqlite3.Connection, person_id: int, kind: str) -> Prompt | None:
-    """The prompt for one relationship, from its M5 selection. None if it has none."""
+    # The prompt for one relationship, from its M5 selection. None if it has none.
     rows = conn.execute(
         "SELECT w.id, w.first_ts, m.id, m.is_from_me, m.text, pm.person_id"
         " FROM selections s JOIN windows w ON w.id = s.window_id"

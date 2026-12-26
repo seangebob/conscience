@@ -47,7 +47,7 @@ def check_series_are_zero_filled(conn) -> Finding:
 
 
 def check_series_match_m2(conn) -> Finding:
-    """The weekly counts add up to the messages M2 attributed, no more and no fewer."""
+    # The weekly counts add up to the messages M2 attributed, no more and no fewer.
     # One pass, because a query per relationship is slow. No rows is a count of 0, not NULL.
     off = _q(conn, """WITH said AS MATERIALIZED (
             SELECT person_id, chat_kind, count(*) AS n FROM person_messages GROUP BY 1, 2),
@@ -86,7 +86,7 @@ def check_brackets_are_true(conn) -> Finding:
 
 
 def check_shapes_agree_with_their_pattern(conn) -> Finding:
-    """A shape is read off its on/off pattern; the two must not contradict."""
+    # A shape is read off its on/off pattern; the two must not contradict.
     # 'on' never occurs inside 'off', so counting it counts "on" segments. A new or steady shape has
     # at most one.
     ons = "(length(s.pattern) - length(replace(s.pattern, 'on', ''))) / 2"
@@ -103,7 +103,7 @@ def check_shapes_agree_with_their_pattern(conn) -> Finding:
 
 
 def check_direction_never_assumed(conn) -> Finding:
-    """Where M2 lost your side, nothing downstream may say who went quiet."""
+    # Where M2 lost your side, nothing downstream may say who went quiet.
     drift = _q(conn, """SELECT count(*) FROM shapes s JOIN relationships r
         USING (person_id, chat_kind) WHERE s.direction_known IS NOT r.direction_known""")
     claimed = _q(conn, f"""SELECT count(*) FROM shapes WHERE direction_known = 0

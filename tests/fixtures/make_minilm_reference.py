@@ -46,13 +46,12 @@ CASES = [
     "hello...world--foo",
 ]
 
-# Embedding every case would make the fixture large for no extra coverage:
-# these are the ones whose meaning the model has to get right.
+# Only the cases whose meaning must be right, to keep the fixture small.
 EMBED = [0, 1, 2, 3, 4, 8, 12, 17, 19, 20, 21, 22]
 
 
 def _one_item_per_line(out: dict) -> str:
-    """Valid JSON a reviewer can read: one case or one vector per line."""
+    # Valid JSON a reviewer can read: one case or one vector per line.
     dump = lambda v: json.dumps(v, ensure_ascii=False)  # noqa: E731
     lines = [f"  {dump(k)}: {dump(v)}," for k, v in out.items()
              if k not in ("cases", "embeddings")]

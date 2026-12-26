@@ -9,7 +9,8 @@ KINDS = ("person", "organization", "unknown")
 
 
 class OverridesError(ValueError):
-    """The file is malformed. Raised instead of silently ignoring a correction."""
+    # The file is malformed. Raised instead of silently ignoring a correction.
+    pass
 
 
 @dataclass
@@ -50,7 +51,7 @@ def validate(overrides: Overrides, source: str = "overrides") -> Overrides:
 
 
 def load(path: Path | None) -> Overrides:
-    """Read an overrides file. A missing file is fine; a broken one is not."""
+    # Read an overrides file. A missing file is fine; a broken one is not.
     if path is None or not Path(path).exists():
         return Overrides()
     try:
@@ -76,8 +77,7 @@ def parse(raw: dict, source: str = "overrides") -> Overrides:
     for entry in merge_entries:
         if not isinstance(entry, dict) or "keys" not in entry:
             raise OverridesError(f"{source}: each [[merge]] needs a `keys` list")
-        # In TOML a bare key written under [[merge]] belongs to that entry, so a
-        # misplaced `separate = [...]` would vanish silently. Refuse instead.
+        # TOML would silently attach a misplaced `separate` to the [[merge]] above it, so refuse.
         unexpected = set(entry) - {"keys", "note"}
         if unexpected:
             raise OverridesError(
@@ -88,8 +88,7 @@ def parse(raw: dict, source: str = "overrides") -> Overrides:
             raise OverridesError(f"{source}: merge keys must be a list of 2+ handle keys")
         overrides.merges.append(list(dict.fromkeys(keys)))
 
-    # Accepted as a top-level list or as [separate] keys = [...]; the section
-    # form is safe to put anywhere in the file.
+    # A top-level list or [separate] keys = [...]; the section is safe anywhere.
     separate = raw.get("separate", [])
     if isinstance(separate, dict):
         unexpected = set(separate) - {"keys"}

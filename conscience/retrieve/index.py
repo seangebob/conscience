@@ -19,7 +19,7 @@ class Index:
 
     @classmethod
     def load(cls, conn: sqlite3.Connection, model_id: str) -> "Index":
-        """All windows, each with the vector the named model made of its text."""
+        # All windows, each with the vector the named model made of its text.
         rows = conn.execute(
             "SELECT w.id, c.vector FROM windows w LEFT JOIN embedding_cache c"
             " ON c.model = ? AND c.text_hash = w.text_hash ORDER BY w.id", (model_id,)).fetchall()
@@ -36,5 +36,5 @@ class Index:
         return self.matrix[[self.row[w] for w in window_ids]]
 
     def similarity(self, a: list[int], b: list[int]) -> np.ndarray:
-        """Cosine similarity of every window in `a` with every window in `b`."""
+        # Cosine similarity of every window in `a` with every window in `b`.
         return self.vectors(a) @ self.vectors(b).T

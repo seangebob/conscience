@@ -104,7 +104,7 @@ def test_a_node_whose_person_is_gone_fails(mem):
 
 
 def test_an_edge_weight_that_disagrees_with_m2_fails(mem):
-    """The graph may not invent traffic M2 did not count."""
+    # The graph may not invent traffic M2 did not count.
     for i in range(3):
         add_message(mem, sender=ADA, counterpart=ADA, ts=T0 + i)
     built(mem)
@@ -151,7 +151,7 @@ def test_a_mirrored_co_presence_pair_cannot_even_be_inserted(mem):
 
 
 def test_a_lost_side_with_no_gap_recorded_fails(mem):
-    """Without the gap, an absent edge reads as an absence of contact."""
+    # Without the gap, an absent edge reads as an absence of contact.
     for i in range(3):
         add_message(mem, sender=ADA, counterpart=ADA, ts=T0 + i * 60)
     add_lost_sent(mem, ts=T0 + 30)

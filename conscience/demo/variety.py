@@ -40,7 +40,7 @@ SHAPES = ["steady", "faded", "new", "reawakened", "seasonal"]
 
 @dataclass(frozen=True)
 class Profile:
-    """The settings one history is written from."""
+    # The settings one history is written from.
     name: str
     messages: int = 10_000           # roughly: the total is drawn, not fixed
     people: int = 40
@@ -82,7 +82,7 @@ def apple(unix: int, profile: Profile) -> int:
 
 
 def _number(n: int, foreign: bool) -> str:
-    """The nth made-up number: 555-0101 … 555-0199 across area codes, or London's drama range."""
+    # The nth made-up number: 555-0101 … 555-0199 across area codes, or London's drama range.
     if foreign:
         return f"+44 20 7946 0{n % 1000:03d}"
     area = [613, 416, 604, 212, 415, 312, 617, 206][(n // 99) % 8] + 100 * (n // 792)
@@ -94,7 +94,7 @@ def _raw(number: str) -> str:
 
 
 def _rate(shape: str, week: int, weeks: int, rng: random.Random) -> float:
-    """How active a relationship of this shape is in this week, 0 to 1."""
+    # How active a relationship of this shape is in this week, 0 to 1.
     at = week / max(weeks - 1, 1)
     if shape == "steady":
         return 1.0
@@ -108,7 +108,7 @@ def _rate(shape: str, week: int, weeks: int, rng: random.Random) -> float:
 
 
 def build(data_dir: Path, profile: Profile, seed: int = 11) -> dict:
-    """Write the profile's snapshot into `data_dir/snapshots`. Returns counts."""
+    # Write the profile's snapshot into `data_dir/snapshots`. Returns counts.
     check_folder(data_dir, "variety")                 # never over real data
     rng = random.Random(f"{profile.name}/{seed}")
     snap = Path(data_dir) / "snapshots"
@@ -230,7 +230,7 @@ def build(data_dir: Path, profile: Profile, seed: int = 11) -> dict:
 
 
 def scaled(profile: Profile, factor: float) -> Profile:
-    """The same profile at a fraction of its size, for a quick run."""
+    # The same profile at a fraction of its size, for a quick run.
     return replace(profile, messages=max(min(profile.messages, 8), int(profile.messages * factor)),
                    people=max(min(profile.people, 1), int(profile.people * factor)),
                    groups=max(1, int(profile.groups * factor)) if profile.groups else 0)

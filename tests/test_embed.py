@@ -50,7 +50,7 @@ def test_missing_model_is_reported_with_the_fix(tmp_path, monkeypatch):
 
 
 def _fake_files(tmp_path, monkeypatch, content: dict[str, bytes]):
-    """A pin whose files are small, so a test can write them."""
+    # A pin whose files are small, so a test can write them.
     import hashlib
 
     monkeypatch.setattr(model, "MODEL_DIR", tmp_path)
@@ -187,7 +187,7 @@ def test_tokenizer_matches_the_reference_token_for_token(pinned_model):
 
 
 def test_reference_covers_truncation_and_unknown_words():
-    """The cases above would prove little if none of them hit the hard paths."""
+    # The cases above would prove little if none of them hit the hard paths.
     ids = [case["ids"] for case in REFERENCE["cases"]]
     assert any(len(i) == model.MAX_TOKENS for i in ids)     # cut at the limit
     assert any(100 in i for i in ids)                       # [UNK]
@@ -204,13 +204,12 @@ def test_embeddings_match_sentence_transformers(pinned_model):
     want = np.array([REFERENCE["embeddings"][i] for i in order], dtype=np.float32)
     assert got.shape == (len(order), model.DIM)
     assert np.allclose(np.linalg.norm(got, axis=1), 1.0, atol=1e-5)
-    # The fixture is rounded to 5 decimals; anything wrong in tokenizing,
-    # pooling or padding moves a vector by far more than that.
+    # The fixture is rounded to 5 decimals; a real fault moves a vector far more.
     assert np.abs(got - want).max() < 2e-5
 
 
 def test_batching_does_not_change_a_vector(pinned_model):
-    """Padding a short text to the length of a long one must not move it."""
+    # Padding a short text to the length of a long one must not move it.
     from conscience.retrieve.embed import Embedder
 
     embedder = Embedder(pinned_model)

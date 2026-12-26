@@ -50,7 +50,7 @@ class Socket:
 
 @dataclass
 class Watch:
-    """The PIDs that belong to the run, found while it runs, and what lsof saw them hold."""
+    # The PIDs that belong to the run, found while it runs, and what lsof saw them hold.
     root: int
     pids: set[int] = field(default_factory=set)
     model: set[int] = field(default_factory=set)
@@ -58,7 +58,7 @@ class Watch:
 
 
 def split_endpoint(endpoint: str, proto: str) -> tuple[str, str]:
-    """'127.0.0.1:11434', or for IPv6 '::1.11434' (nettop) or '[::1]:11434' (lsof) -> (host, port)."""
+    # '127.0.0.1:11434', or for IPv6 '::1.11434' (nettop) or '[::1]:11434' (lsof) -> (host, port).
     if endpoint.startswith("["):
         host, _, port = endpoint[1:].partition("]:")
         return host, port
@@ -77,7 +77,7 @@ def is_local(host: str, interface: str = "") -> bool:
 
 
 def outside(s: Socket) -> bool:
-    """A connection whose far end is another machine. A listening socket has no far end."""
+    # A connection whose far end is another machine. A listening socket has no far end.
     host, _ = split_endpoint(s.remote, s.proto)
     return not is_local(host, s.interface)
 
@@ -120,7 +120,7 @@ def parse(text: str) -> list[Socket]:
 
 
 def descendants(table: list[tuple[int, int, str]], root: int) -> dict[int, str]:
-    """Every process under `root` (itself included), from (pid, ppid, command) rows."""
+    # Every process under `root` (itself included), from (pid, ppid, command) rows.
     children: dict[int, list[int]] = {}
     names = {}
     for pid, ppid, command in table:
@@ -147,7 +147,7 @@ def _ps() -> list[tuple[int, int, str]]:
 
 
 def _lsof(pids) -> set[tuple[int, str, str]]:
-    """The internet sockets these processes hold open right now, from their own file tables."""
+    # The internet sockets these processes hold open right now, from their own file tables.
     if not pids:
         return set()
     lines = subprocess.run(["lsof", "-a", "-p", ",".join(map(str, sorted(pids))), "-i", "-n", "-P"],
@@ -178,7 +178,7 @@ def held_outside(held: set[tuple[int, str, str]]) -> list[str]:
 
 
 def _to_itself(mine: str, theirs: str) -> bool:
-    """Both ends are the same IPv6 link-local address: this Mac talking to itself."""
+    # Both ends are the same IPv6 link-local address: this Mac talking to itself.
     try:
         mine, theirs = (IPv6Address(h.partition("%")[0]) for h in (mine, theirs))
     except ValueError:
@@ -187,7 +187,7 @@ def _to_itself(mine: str, theirs: str) -> bool:
 
 
 def _follow(watch: Watch, done: threading.Event, every: float = 0.05) -> None:
-    """Note every process under the run, and the model server's, until it ends."""
+    # Note every process under the run, and the model server's, until it ends.
     while not done.is_set():
         table = _ps()
         found = descendants(table, watch.root)
@@ -232,7 +232,7 @@ def capture_problem(raw: bytes | str, stopped: int | None, after: int = 0) -> st
 
 
 def kept(sockets: list[Socket], watch: Watch, control: int | None = None) -> list[Socket]:
-    """The run's connections: its processes', the model server's, and any made on their behalf."""
+    # The run's connections: its processes', the model server's, and any made on their behalf.
     ours = watch.pids | watch.model
     return [s for s in sockets if s.pid in ours or s.epid in ours or (control and s.pid == control)]
 
@@ -307,7 +307,7 @@ def _control() -> subprocess.Popen:
 
 
 def _stop(process: subprocess.Popen | None) -> None:
-    """Stop and reap a child, if it is still running: politely, then not."""
+    # Stop and reap a child, if it is still running: politely, then not.
     if process is None or process.poll() is not None:
         return
     process.terminate()

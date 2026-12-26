@@ -22,7 +22,7 @@ def add_handle(conn, raw, *, region="CA", is_self=0, source=SOURCE) -> None:
 
 
 def add_chat(conn, members, *, kind="group", source=SOURCE, source_id=None) -> int:
-    """A chat and its membership. Group chats need this; direct ones rarely do."""
+    # A chat and its membership. Group chats need this; direct ones rarely do.
     source_id = source_id or f"chat{conn.execute('SELECT count(*) FROM chats').fetchone()[0] + 1}"
     cur = conn.execute("INSERT INTO chats (source, source_id, kind) VALUES (?, ?, ?)",
                        (source, source_id, kind))
@@ -49,6 +49,6 @@ def add_message(conn, *, sender=None, counterpart=None, chat_kind="direct", from
 
 
 def add_lost_sent(conn, *, ts=T0, source=SOURCE) -> int:
-    """A message you sent whose recipient the source never recorded."""
+    # A message you sent whose recipient the source never recorded.
     return add_message(conn, from_me=1, chat_kind="direct", chat_link="unlinked",
                        ts=ts, source=source, unknown_recipient=True)

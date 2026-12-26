@@ -22,8 +22,7 @@ def main(argv=None, db: Path = MEMORY_DB, model=None, out=None) -> int:
                         help="every 'not shown' label plus N 'shown' ones")
     args = parser.parse_args(argv)
     out = out or sys.stdout
-    # open_memory, as every command does: it refuses a cloud-synced folder and keeps
-    # the database private. It would also create one, so a missing file is no labels.
+    # open_memory refuses a synced folder, but would create a missing file, so check first.
     if not Path(db).exists():
         print(NO_LABELS, file=out)
         return 1

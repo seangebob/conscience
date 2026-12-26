@@ -15,7 +15,8 @@ CHUNK_FILE = re.compile(r"messages-\d{4,}\.js")
 
 
 class UnsafeDestination(OSError):
-    """The page would be written through a link, out of the data folder."""
+    # The page would be written through a link, out of the data folder.
+    pass
 
 
 def write(conn, folder: Path, messages: bool = False) -> dict:
@@ -31,8 +32,7 @@ def write(conn, folder: Path, messages: bool = False) -> dict:
     if index is not None:
         index["generation"] = generation
     contents = {name: (PAGE / name).read_bytes() for name in FILES}
-    # The chunks before the index that names them, so a page reloaded during
-    # this export never finds its index's chunks missing.
+    # Chunks before their index, so a page reloaded mid-export finds them all.
     for n, rows in enumerate(chunks):
         contents[explore.chunk_name(n)] = _script(f'window.CONSCIENCE_CHUNK({n}, "{generation}", ', rows, ");\n")
     contents["messages.js"] = _script("window.CONSCIENCE_MESSAGES = ", index, ";\n")
@@ -88,13 +88,13 @@ def _check(folder: Path, name: str, dir_fd: int) -> None:
 
 
 def opened_path(fd: int) -> Path:
-    """Where the open folder `fd` really is (macOS F_GETPATH), links and all resolved."""
+    # Where the open folder `fd` really is (macOS F_GETPATH), links and all resolved.
     raw = fcntl.fcntl(fd, fcntl.F_GETPATH, bytes(1024))
     return Path(os.fsdecode(raw.split(b"\0", 1)[0]))
 
 
 def _put(name: str, body: bytes, dir_fd: int) -> None:
-    """Write `body` to a new owner-only file of this writer's own and move it onto `name`."""
+    # Write `body` to a new owner-only file of this writer's own and move it onto `name`.
     temp = f".{name}.{secrets.token_hex(8)}.writing"
     fd = os.open(temp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600, dir_fd=dir_fd)
     try:

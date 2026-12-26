@@ -150,7 +150,7 @@ def test_missing_contacts_warns_but_succeeds(sources, tmp_path):
 
 
 def test_awkward_paths(sources, tmp_path):
-    """Quotes and spaces in paths must not break the sqlite dot-command or the JSON."""
+    # Quotes and spaces in paths must not break the sqlite dot-command or the JSON.
     messages, book, _ = sources
     weird = tmp_path / "Sean's \"odd\" dir"
     moved = weird / "Messages"
@@ -164,7 +164,7 @@ def test_awkward_paths(sources, tmp_path):
 
 
 def test_manifest_uses_timestamp_from_successful_retry(sources, tmp_path):
-    """A changed first attempt must not leave a fresh snapshot looking stale."""
+    # A changed first attempt must not leave a fresh snapshot looking stale.
     messages, book, data = sources
     wrapper_dir = tmp_path / "bin"
     wrapper_dir.mkdir()
@@ -225,7 +225,7 @@ def test_failed_run_keeps_previous_snapshot(sources, tmp_path):
 
 
 def _tree(root: Path) -> dict:
-    """Every path under root: its permissions, and a file's bytes."""
+    # Every path under root: its permissions, and a file's bytes.
     import stat as st
     return {str(p.relative_to(root)): (st.S_IMODE(p.stat().st_mode),
                                        p.read_bytes() if p.is_file() else None)
@@ -233,8 +233,7 @@ def _tree(root: Path) -> dict:
 
 
 def _failing_install(tmp_path, how: str) -> dict:
-    # A stand-in mv that fails, or kills the script, when the new snapshot is being moved into
-    # place; every other mv is the real one.
+    # A mv that fails, or kills the script, as the new snapshot is moved in.
     import shutil
     bin_ = tmp_path / "bin"
     bin_.mkdir()

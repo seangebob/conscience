@@ -15,7 +15,7 @@ def _tables(conn) -> set[str]:
 
 
 def _handle_people(conn, tables: set[str]) -> dict[tuple[str, str], int]:
-    """{(source, raw handle): person id}, the joins person_messages makes."""
+    # {(source, raw handle): person id}, the joins person_messages makes.
     if not {"handle_keys", "person_handles"} <= tables:
         return {}
     return {(source, raw): pid for source, raw, pid in conn.execute(
@@ -24,7 +24,7 @@ def _handle_people(conn, tables: set[str]) -> dict[tuple[str, str], int]:
 
 
 def _people(conn, tables: set[str]) -> list[list]:
-    """[id, name, kind, is_self, [handle keys]] for everyone resolved."""
+    # [id, name, kind, is_self, [handle keys]] for everyone resolved.
     if not {"persons", "person_handles"} <= tables:
         return []
     keys = defaultdict(list)
@@ -35,7 +35,7 @@ def _people(conn, tables: set[str]) -> list[list]:
 
 
 def build(conn: sqlite3.Connection) -> tuple[dict, list[list]]:
-    """(index, chunks): what messages.js and each messages-NNNN.js hold."""
+    # (index, chunks): what messages.js and each messages-NNNN.js hold.
     tables = _tables(conn)
     if "messages" not in tables:
         rows = []

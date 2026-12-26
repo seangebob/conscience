@@ -35,8 +35,7 @@ NEXT_STEP = {
 }
 
 
-# What each step needs to have run first, and a table that proves it has.
-# `graph` and `shape` are siblings: both stand on `resolve`, neither on the other.
+# What each step needs first, and a table that proves it ran. `graph` and `shape` are siblings.
 REQUIRES = {"ingest": (), "resolve": ("ingest",), "graph": ("ingest", "resolve"),
             "shape": ("ingest", "resolve"),
             # Windows need only M2; picking from them reads M3's places and M4's changes.
@@ -108,8 +107,7 @@ def cmd_start(args) -> int:
 
     folder = args.data_dir.expanduser().resolve() if args.data_dir else None
     if folder and folder != db.DATA_DIR.expanduser().resolve():
-        # Every module reads the data folder once, when it is imported: so another
-        # folder is run in a process of its own, started with it.
+        # The data folder is read once, at import, so another folder needs its own process.
         argv = ["start"] + [flag for flag, on in (("--refresh", args.refresh),
                                                   ("--no-narrate", args.no_narrate),
                                                   ("--no-open", args.no_open)) if on]
@@ -240,7 +238,7 @@ def cmd_graph(extract: bool) -> int:
 
 
 def cmd_shape(show_list: bool, person: str | None, n: int) -> int:
-    """Builds and prints counts — unless asked to show, which prints names."""
+    # Builds and prints counts — unless asked to show, which prints names.
     from conscience.db import MEMORY_DB, open_memory
     from conscience.signal import display, frequency, shapes
     from conscience.signal import verify as verify_signal
@@ -273,8 +271,7 @@ def cmd_retrieve(person: str | None = None) -> int:
         mem.execute("SELECT 1 FROM selections LIMIT 1")
         return 0 if display.show_person(mem, person) else 1
 
-    # Loaded, and its hashes checked, before anything is rebuilt: a missing
-    # model should cost nothing but the message saying how to fetch it.
+    # Loaded first, so a missing model costs nothing.
     embedder = embed.Embedder()
     mem = open_memory(MEMORY_DB)
     # The last windows and picks stand until the new ones are complete (run.py).
@@ -367,7 +364,7 @@ def cmd_ground(label: bool = False, examples: bool = False, n: int = 5,
 
 
 def cmd_visual(open_it: bool, messages: bool = False) -> int:
-    """Write the page into the data folder. Counts only: the page itself shows text."""
+    # Write the page into the data folder. Counts only: the page itself shows text.
     from conscience import visual
     from conscience.db import DATA_DIR, MEMORY_DB, ensure_local, open_memory
 
@@ -380,7 +377,7 @@ def cmd_visual(open_it: bool, messages: bool = False) -> int:
 
 
 def cmd_places(n: int, rejected: bool) -> int:
-    """Prints text pulled out of your messages, so it is for your own terminal."""
+    # Prints text pulled out of your messages, so it is for your own terminal.
     from conscience.db import MEMORY_DB, open_memory
     from conscience.graph.ner import MIN_MENTIONS
 
@@ -409,7 +406,7 @@ def cmd_places(n: int, rejected: bool) -> int:
 
 
 def cmd_suggestions(write: bool) -> int:
-    """Shows handles, so it is for the owner's own terminal."""
+    # Shows handles, so it is for the owner's own terminal.
     import json
     import os
 
@@ -437,8 +434,8 @@ def cmd_suggestions(write: bool) -> int:
         message_ids = json.loads(evidence_message_ids)
         print("      - supporting messages: " + ", ".join(map(str, message_ids)))
     for name, keys in same_person:
-        # A handle on more than one card is anonymous, so the name is always
-        # given; the merge is needed only when the cards have several handles.
+        # A handle on two cards is anonymous, so always give the name; merge only if there are
+        # several handles.
         print(f"\n  {name}: cards in more than one Contacts account share a handle."
               "\n  The same person, or two people with one name? If the same, add")
         if len(keys) > 1:
@@ -460,7 +457,7 @@ def cmd_suggestions(write: bool) -> int:
 
 
 def cmd_people(n: int) -> int:
-    """Shows names and handles, so it is for the owner's own terminal."""
+    # Shows names and handles, so it is for the owner's own terminal.
     from conscience.db import MEMORY_DB, open_memory
 
     mem = open_memory(MEMORY_DB)

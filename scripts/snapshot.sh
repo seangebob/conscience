@@ -1,17 +1,7 @@
 #!/usr/bin/env bash
-# Snapshot iMessage + Contacts databases into <data dir>/snapshots/ (read-only
-# copies). The data dir defaults to ~/Library/Application Support/conscience and
-# must not be inside a cloud-synced folder.
-#
-# Every later stage reads these copies, never the live files. The live DBs run
-# in WAL mode, so recent messages may sit in chat.db-wal rather than chat.db;
-# we copy the db and its -wal, then use SQLite's backup API to fold them into
-# one self-contained file. (-shm is not copied: SQLite rebuilds it from the WAL
-# when the copy is opened with no other connections.)
-#
-# Requires Full Disk Access for the terminal/IDE running this script.
-# Source paths can be overridden (used by tests):
-#   CONSCIENCE_MESSAGES_DIR, CONSCIENCE_ADDRESSBOOK_DIR, CONSCIENCE_DATA_DIR
+# Copies the iMessage and Contacts databases, read-only, into <data dir>/snapshots/.
+# Needs Full Disk Access. The data dir must not be in a cloud-synced folder.
+# Paths can be set with CONSCIENCE_MESSAGES_DIR, CONSCIENCE_ADDRESSBOOK_DIR, CONSCIENCE_DATA_DIR.
 set -euo pipefail
 umask 077
 
@@ -28,9 +18,7 @@ command -v sqlite3 >/dev/null || die "sqlite3 not found"
   Grant Full Disk Access to your terminal/IDE:
   System Settings > Privacy & Security > Full Disk Access"
 
-# Refuse cloud-synced destinations (iCloud Desktop & Documents, Dropbox, Google
-# Drive, OneDrive): a snapshot there would upload the whole message history.
-# Mirrors conscience.db.synced_location; symlinks are resolved first.
+# Refuse cloud-synced folders, or the whole history would be uploaded. Mirrors db.synced_location.
 synced_ancestor() {
   local p="$1"
   while [[ ! -e "$p" ]]; do p="$(dirname "$p")"; done
@@ -55,8 +43,7 @@ fi
 mkdir -p "$DATA_DIR"
 chmod 700 "$DATA_DIR"
 STAGE="$(mktemp -d "$DATA_DIR/.snapshot.XXXXXX")"
-# On any exit: a last snapshot moved aside but not replaced (the run stopped
-# between the two moves below) goes back first; then the stage goes.
+# On any exit, put back a last snapshot that was moved aside but not replaced.
 cleanup() {
   if [[ -d "$STAGE/old" && ! -e "$DEST" ]]; then mv "$STAGE/old" "$DEST"; fi
   chmod -R u+w "$STAGE" 2>/dev/null; rm -rf "$STAGE"
@@ -70,10 +57,8 @@ fingerprint() {
   if [[ -e "$1-wal" ]]; then stat -f '%Fm %z' "$1-wal"; fi
 }
 
-# Copy a live db (+ -wal) to the raw area, then consolidate into $2.
-# The db and -wal are two separate copies, so the app can write (or checkpoint)
-# between them, producing a pair whose WAL SQLite silently ignores. Retry
-# until both files are unchanged across the copy.
+# Copy a live db and its -wal, then consolidate into $2. Retry until neither changed during the
+# copy: SQLite silently ignores a WAL that doesn't match.
 consolidate() {
   local src="$1" out="$2" raw before after attempt attempt_mtime attempt_wal_mtime
   raw="$STAGE/raw/$(basename "$out")"
@@ -94,14 +79,11 @@ consolidate() {
     [[ $attempt -lt 5 ]] || die "$src kept changing during copy; quit the app and retry"
     sleep 1
   done
-  # Only the fixed basename goes inside the dot-command's quotes, so project
-  # paths containing a ' can't break it.
+  # Only the basename goes inside the quotes, so a ' in the path can't break it.
   (cd "$(dirname "$out")" && sqlite3 "$raw" ".backup '$(basename "$out")'")
-  # The backup inherits WAL mode; switch to a plain single-file journal so
-  # read-only opens never need to create -wal/-shm sidecars.
+  # Leave WAL mode, so read-only opens never need -wal/-shm files.
   sqlite3 "$out" 'PRAGMA journal_mode=DELETE;' >/dev/null
-  # Apple's sqlite3 can leave a stale -shm behind; the db is closed and no
-  # longer in WAL mode, so the sidecars are safe to drop.
+  # Safe to drop: the db is closed and no longer in WAL mode.
   rm -f "$out-wal" "$out-shm"
   [[ "$(sqlite3 "$out" 'PRAGMA integrity_check;')" == "ok" ]] \
     || die "integrity check failed for $src"
@@ -153,9 +135,7 @@ chmod -R go-rwx "$STAGE/out"
 chmod -R a-w "$STAGE/out"
 chmod u+w "$STAGE/out"  # directory stays writable so the next run can replace it
 
-# Swap in: the old snapshot is only discarded once the new one is in place,
-# and is put back if the swap fails, as it was: moving a directory needs no
-# write permission on what it holds, so its read-only files stay read-only.
+# Swap in. The old snapshot goes only once the new one is in place, and comes back if that fails.
 if [[ -d "$DEST" ]]; then
   mv "$DEST" "$STAGE/old"
 fi

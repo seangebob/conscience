@@ -15,6 +15,6 @@ ALL_OBJECTS = GRAPH_OBJECTS + [("table", "place_mentions"),
 
 
 def drop_graph(conn: sqlite3.Connection) -> None:
-    """Drop the graph proper, keeping the extracted places it was built from."""
+    # Drop the graph proper, keeping the extracted places it was built from.
     for kind, name in GRAPH_OBJECTS:
         conn.execute(f"DROP {kind.upper()} IF EXISTS {name}")

@@ -68,7 +68,7 @@ def failure_summary(log: str) -> list[str]:
 
 
 def keep_for_owner(log: Path, step: str) -> Path:
-    """The full log, readable only by you, beside your data."""
+    # The full log, readable only by you, beside your data.
     kept = DATA_DIR / f"field-report-{step}.log"
     kept.unlink(missing_ok=True)
     fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)

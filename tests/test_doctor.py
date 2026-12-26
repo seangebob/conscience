@@ -62,7 +62,7 @@ def test_messages_check_fails_when_unreadable(doctor, tmp_path):
 
 
 def test_contacts_check_requires_readability_not_existence(doctor):
-    """Regression: an unreadable Contacts db used to pass because the path existed."""
+    # Regression: an unreadable Contacts db used to pass because the path existed.
     book = Path(os.environ["CONSCIENCE_ADDRESSBOOK_DIR"])
     assert not doctor.check_contacts_access().ok  # none present yet
 
@@ -139,7 +139,7 @@ def test_responsible_app_walks_to_an_app_bundle(doctor):
 
 
 def test_advisory_failure_does_not_fail_the_report(doctor, capsys):
-    """A stale snapshot is a warning: Messages touches chat.db constantly."""
+    # A stale snapshot is a warning: Messages touches chat.db constantly.
     checks = [doctor.Check("fresh", False, "live data is newer", "re-snapshot", advisory=True)]
     assert doctor.report(checks) is True
     out = capsys.readouterr().out
@@ -177,7 +177,7 @@ def test_main_runs_doctor_under_the_guard():
 
 
 def test_fresh_snapshot_is_not_reported_stale_immediately(doctor, tmp_path):
-    """Regression: second-truncated timestamps made a new snapshot look stale."""
+    # Regression: second-truncated timestamps made a new snapshot look stale.
     make_db(Path(os.environ["CONSCIENCE_MESSAGES_DIR"]) / "chat.db")
     env = {**os.environ, "CONSCIENCE_ADDRESSBOOK_DIR": str(tmp_path / "none")}
     assert subprocess.run(["bash", str(SCRIPT)], env=env, capture_output=True).returncode == 0
@@ -204,7 +204,7 @@ def test_schema_check_detects_missing_tables(doctor, tmp_path):
 
 
 def test_schema_check_passes_on_a_realistic_chat_db(doctor, tmp_path):
-    """Uses the shared builder, so this cannot drift from what the reader needs."""
+    # Uses the shared builder, so this cannot drift from what the reader needs.
     from conscience.demo.chatdb import ChatDB
 
     messages = Path(os.environ["CONSCIENCE_MESSAGES_DIR"])
@@ -218,7 +218,7 @@ def test_schema_check_passes_on_a_realistic_chat_db(doctor, tmp_path):
 # --- memory.db staleness ---------------------------------------------------------
 
 def ingest_snapshot(doctor_module, tmp_path, *, sha="abc123"):
-    """Pretend an ingest ran against a snapshot with this checksum."""
+    # Pretend an ingest ran against a snapshot with this checksum.
     doctor_module.MEMORY_DB.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(doctor_module.MEMORY_DB)
     conn.execute("CREATE TABLE IF NOT EXISTS ingest_runs (run_at TEXT, sources TEXT,"
@@ -255,7 +255,7 @@ def test_memory_db_matching_the_snapshot_passes(doctor, tmp_path):
 
 
 def test_memory_db_built_from_an_older_snapshot_fails(doctor, tmp_path):
-    """The silent case: tables exist, queries work, answers are out of date."""
+    # The silent case: tables exist, queries work, answers are out of date.
     old = sha_of("the old snapshot")
     ingest_snapshot(doctor, tmp_path, sha=old)
     new = write_manifest(doctor, "the new snapshot")

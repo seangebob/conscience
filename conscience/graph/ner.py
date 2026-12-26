@@ -15,8 +15,7 @@ MIN_MENTIONS = 3        # below this, one typo becomes a place
 MIN_LENGTH = 3          # "NY" survives as a known exception, "hi" must not
 MIN_PLACE_RATE = 0.25   # how often the word is a place, out of every time it is written
 
-# Two-letter places worth keeping despite MIN_LENGTH. The rules below still
-# apply to them: "us" is on this list and is still thrown out as a pronoun.
+# Two-letter places allowed despite MIN_LENGTH. The other rules still apply.
 SHORT_ALLOWED = {"ny", "la", "sf", "dc", "uk", "us", "eu"}
 
 # Words that put a noun in a location: "in Toronto", "at the airport".
@@ -28,7 +27,7 @@ PLACE_PREPOSITIONS = frozenset({
 
 @dataclass
 class Candidate:
-    """One string the model called a place at least once."""
+    # One string the model called a place at least once.
 
     name: str
     labels: Counter = field(default_factory=Counter)      # place labels only
@@ -52,14 +51,14 @@ class Candidate:
 
 
 def load_model(name: str = MODEL):
-    """The pipeline without the parts NER does not need — about 3x faster."""
+    # The pipeline without the parts NER does not need — about 3x faster.
     import spacy
 
     return spacy.load(name, exclude=["tagger", "parser", "attribute_ruler", "lemmatizer"])
 
 
 def normalize(text: str) -> str:
-    """One spelling per place, so 'Toronto' and 'toronto' are one candidate."""
+    # One spelling per place, so 'Toronto' and 'toronto' are one candidate.
     return " ".join(text.split()).strip(" .,!?;:'\"").casefold()
 
 
@@ -86,12 +85,10 @@ def rejection(c: Candidate, known_names: frozenset[str] = frozenset()) -> str | 
         return "mostly_a_person"
     if sum(c.other_labels.values()) > c.mentions:
         return "ambiguous"
-    # Capitalisation is the strongest signal the model itself relies on. A
-    # string never once written with a capital is almost always a common word.
+    # Never written with a capital: almost always a common word.
     if c.capitalized == 0:
         return "never_capitalized"
-    # Never once used as somewhere you go. This is the filter that separates a
-    # first name the model mistook for a country from an actual country.
+    # Never used as somewhere you go: this catches first names read as countries.
     if c.prepositional == 0:
         return "no_place_context"
     if c.mentions < MIN_MENTIONS:
@@ -144,8 +141,7 @@ def extract(rows, nlp=None, batch_size: int = 256) -> dict[str, Candidate]:
             c.seen(ts)
     for name, c in candidates.items():
         c.other_labels.update(others.get(name, ()))
-        # Multi-word names are not counted as single tokens; leaving the count
-        # at zero makes the frequency test abstain rather than guess.
+        # Multi-word names have no token count; zero makes the frequency test abstain.
         c.occurrences = written[name] if " " not in name else 0
     return candidates
 
@@ -167,8 +163,7 @@ SCHEMA = [
         CHECK ((kept = 1) = (rejected_for IS NULL))
     )""",
     "CREATE INDEX place_candidates_kept ON place_candidates (kept, mentions)",
-    # Which messages named it — all of them, not a sample. M3.3 attributes each
-    # mention to whoever wrote it, and that cannot be done from a sample.
+    # Every message that named it, not a sample: M3.3 needs them all.
     """CREATE TABLE place_mentions (
         name       TEXT NOT NULL REFERENCES place_candidates(name),
         message_id INTEGER NOT NULL REFERENCES messages(id),
@@ -179,7 +174,7 @@ SCHEMA = [
 
 
 def _rows(conn: sqlite3.Connection):
-    """Every message with text, and which person it was with, oldest first."""
+    # Every message with text, and which person it was with, oldest first.
     return conn.execute(
         "SELECT m.id, m.text, m.ts_unix, pm.person_id FROM messages m"
         " LEFT JOIN person_messages pm ON pm.message_id = m.id"
@@ -189,13 +184,12 @@ def _rows(conn: sqlite3.Connection):
 
 def extract_places(conn: sqlite3.Connection, nlp=None, *,
                    manage_transaction: bool = True) -> dict:
-    """Rebuild place_candidates from the message text. The slow step in M3."""
+    # Rebuild place_candidates from the message text. The slow step in M3.
     known = contact_names(conn)
     candidates = extract(_rows(conn).fetchall(), nlp=nlp)
     verdicts = {name: rejection(c, known) for name, c in candidates.items()}
     counts: Counter = Counter(why or "kept" for why in verdicts.values())
-    # Distinct messages behind the survivors: summing each candidate's own
-    # count would double every message that names two places.
+    # Distinct messages, so one naming two places counts once.
     covered = set().union(*(candidates[n].messages for n, why in verdicts.items()
                             if why is None), set())
     if manage_transaction:

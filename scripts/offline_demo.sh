@@ -1,26 +1,13 @@
 #!/bin/bash
-# M9: the wifi-off run, ready to screen-record.
+# M9: the wifi-off run, ready to screen-record. Uses only the made-up demo history.
 #
-#   1. Quit the Ollama app if it is running: the script starts its own model
-#      server, with Ollama's cloud features off (OLLAMA_NO_CLOUD=1).
+#   1. Quit the Ollama app: its server contacts ollama.com. This script starts its own.
 #   2. Turn wifi off (and unplug ethernet).
 #   3. Start a screen recording that shows the menu bar.
 #   4. ./scripts/offline_demo.sh
 #
-# Why not the app: with its defaults, Ollama's server reaches ollama.com
-# (its cloud features), and the app checks for updates every hour. netlog
-# caught both (2026-12-01); with OLLAMA_NO_CLOUD=1 and no app, nothing.
-#
-# It shows the Mac is offline, and stops if it is not, so a recording of it
-# cannot be a recording of an online run. Then it runs every step on the
-# made-up demo history, local model included, under scripts/netlog.py (the
-# operating system's own log of every connection), and opens the page. The
-# pinned model is required, not just a server that answers: without it the
-# run fails rather than skipping narrate and ground, and a failed run opens
-# no page.
-# Everything on screen is about people who do not exist.
-#
-#   --anyway   run while online (for trying it out; the recording must not use this)
+# Stops if the Mac is online, and fails if the pinned model is missing.
+#   --anyway   run while online (never for the recording)
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 

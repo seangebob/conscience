@@ -6,8 +6,7 @@ import unicodedata
 from pathlib import Path
 
 CLS, SEP, UNK, PAD = "[CLS]", "[SEP]", "[UNK]", "[PAD]"
-# Matched in the raw text before anything else, case-sensitively, exactly as
-# the reference does: someone typing "[MASK]" gets the special token.
+# Matched first in the raw text, case-sensitively, as the reference does.
 SPECIALS = ("[PAD]", "[UNK]", "[CLS]", "[SEP]", "[MASK]")
 _SPECIAL = re.compile("|".join(re.escape(s) for s in SPECIALS))
 MAX_CHARS_PER_WORD = 100
@@ -38,7 +37,7 @@ def _is_cjk(c: str) -> bool:
 
 
 def normalize(text: str) -> str:
-    """Clean, space out CJK, strip accents, lowercase — in the reference's order."""
+    # Clean, space out CJK, strip accents, lowercase — in the reference's order.
     text = "".join(" " if _is_whitespace(c) else c for c in text
                    if c not in "\x00\ufffd" and not _is_control(c))
     text = "".join(f" {c} " if _is_cjk(c) else c for c in text)
@@ -48,7 +47,7 @@ def normalize(text: str) -> str:
 
 
 def pre_tokenize(text: str) -> list[str]:
-    """Split on whitespace (dropped) and punctuation (kept, one per piece)."""
+    # Split on whitespace (dropped) and punctuation (kept, one per piece).
     words: list[str] = []
     for chunk in text.split(" "):
         word = ""
@@ -79,7 +78,7 @@ class WordPiece:
         self.unk, self.pad = self.vocab[UNK], self.vocab[PAD]
 
     def _word(self, word: str) -> list[int]:
-        """Greedy longest match; a word with any unmatched part is one [UNK]."""
+        # Greedy longest match; a word with any unmatched part is one [UNK].
         if len(word) > MAX_CHARS_PER_WORD:
             return [self.unk]
         ids, start = [], 0
@@ -97,7 +96,7 @@ class WordPiece:
         return ids
 
     def ids(self, text: str) -> list[int]:
-        """Token ids without [CLS]/[SEP], and without truncation."""
+        # Token ids without [CLS]/[SEP], and without truncation.
         out: list[int] = []
         pos = 0
         for special in _SPECIAL.finditer(text):
@@ -110,7 +109,7 @@ class WordPiece:
         return [i for word in pre_tokenize(normalize(text)) for i in self._word(word)]
 
     def frame(self, ids: list[int], max_tokens: int) -> list[int]:
-        """[CLS] ids [SEP], cut to `max_tokens` in all — the model's input."""
+        # [CLS] ids [SEP], cut to `max_tokens` in all — the model's input.
         return [self.cls, *ids[:max_tokens - 2], self.sep]
 
     def encode(self, text: str, max_tokens: int) -> list[int]:

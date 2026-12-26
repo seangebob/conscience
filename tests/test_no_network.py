@@ -77,7 +77,7 @@ def test_http_blocked():
 
 @pytest.mark.parametrize("host", ["127.0.0.1", "localhost"])
 def test_loopback_allowed(host):
-    """The local model server (Ollama) listens on loopback; it must stay reachable."""
+    # The local model server (Ollama) listens on loopback; it must stay reachable.
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as server:
         server.bind(("127.0.0.1", 0))
         server.listen(1)

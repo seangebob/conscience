@@ -25,14 +25,13 @@ def _has(conn, name):
 
 
 def _place(c) -> tuple:
-    """Where a sentence is: its relationship and position, as gold.matching keys it."""
+    # Where a sentence is: its relationship and position, as gold.matching keys it.
     return (c.person_id, c.chat_kind, c.position)
 
 
 def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
     found = load_claims(conn)
-    # Read-only: each sentence's label, matched on the evidence it was given on
-    # (two sentences can share a key and show different messages), and the rest.
+    # Read-only. Labels are matched on the evidence they were given on.
     given = gold.matching(conn, found)
     again = gold.sort(conn, found)["review"]
     labelled = sum(_place(c) in given for c in found)
@@ -85,8 +84,7 @@ def render(conn: sqlite3.Connection, show_verdicts: bool) -> tuple[str, dict]:
             for c in asked:
                 at = checks.get((c.person_id, c.chat_kind, c.position))
                 out += [f"**Sentence {c.position + 1}**", "", "```", judges.question(c), "```"]
-                # Your own answer is always shown: it cannot sway itself. The
-                # judge's stays hidden until labelling is done.
+                # Your answer is always shown; the judge's stays hidden until labelling is done.
                 mark = {"supported": "y — the messages show it",
                         "unsupported": "n — they do not"}.get(given.get(_place(c)))
                 yours = f"your label **{mark}**" if mark else \

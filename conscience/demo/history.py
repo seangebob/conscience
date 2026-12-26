@@ -25,7 +25,7 @@ class NotADemoFolder(RuntimeError):
 
 
 def is_real_data_folder(path: Path) -> bool:
-    """The default data folder, or the one CONSCIENCE_DATA_DIR names."""
+    # The default data folder, or the one CONSCIENCE_DATA_DIR names.
     from conscience.db import DEFAULT_DATA_DIR
 
     real = Path(os.environ.get("CONSCIENCE_DATA_DIR", DEFAULT_DATA_DIR)).expanduser()
@@ -48,13 +48,12 @@ LANDLORD, CODES = "+16135550177", "72345"
 
 
 def day(text: str, hour: int = 19, minute: int = 0) -> int:
-    """'2024-06-12' at the given UTC time, as a unix timestamp."""
+    # '2024-06-12' at the given UTC time, as a unix timestamp.
     d = datetime.strptime(text, "%Y-%m-%d").replace(hour=hour, minute=minute, tzinfo=timezone.utc)
     return int(d.timestamp())
 
 
-# Scenes: the moments a narration should find. (date, chat, [(who, text), ...]),
-# where who is "me", "them" in a direct chat, or a name in the group.
+# Moments a narration should find: (date, chat, [(who, text), ...]).
 SCENES = [
     ("2023-01-05", "maya", [
         ("them", "ok I finally signed up for the climbing gym on Bank st"),
@@ -202,7 +201,7 @@ GROUP = {"Maya": MAYA, "Theo": THEO, "Sam": SAM}
 
 
 def apple(unix: int) -> int:
-    """chat.db's date: seconds since 2001 on older macOS, nanoseconds since."""
+    # chat.db's date: seconds since 2001 on older macOS, nanoseconds since.
     seconds = unix - APPLE_EPOCH
     return seconds if unix < NS_FROM else seconds * 1_000_000_000
 
@@ -228,7 +227,7 @@ class _Writer:
                      identifier="chat8417263", name="Climbing crew")
 
     def say(self, chat: str, who: str, text: str, ts: int, *, via: str | None = None) -> int:
-        """One message. `via` sends a direct message on another of their handles."""
+        # One message. `via` sends a direct message on another of their handles.
         group = chat == "crew"
         mine = who == "me"
         raw = GROUP[who] if group and not mine else PEOPLE.get(chat, CODES)
@@ -295,7 +294,7 @@ def _contacts(path: Path) -> None:
 
 
 def build(data_dir: Path, seed: int = SEED) -> dict:
-    """Write the demo snapshot into `data_dir/snapshots`. Returns counts."""
+    # Write the demo snapshot into `data_dir/snapshots`. Returns counts.
     data_dir = Path(data_dir)
     check_folder(data_dir)                            # never over real data
     snap = data_dir / "snapshots"

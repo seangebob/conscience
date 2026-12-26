@@ -33,7 +33,7 @@ def model_path() -> Path:
 
 
 def local(name: str) -> Path:
-    """Where the repo file `name` is kept once fetched."""
+    # Where the repo file `name` is kept once fetched.
     return model_path() / Path(name).name
 
 
@@ -50,7 +50,7 @@ def digest(path: Path) -> str:
 
 
 def problems() -> list[str]:
-    """What is wrong with the local copy, if anything. Empty means usable."""
+    # What is wrong with the local copy, if anything. Empty means usable.
     found = []
     for name, (size, sha) in FILES.items():
         path = local(name)
@@ -64,7 +64,7 @@ def problems() -> list[str]:
 
 
 def require() -> Path:
-    """The verified model folder, or an error that says how to get it."""
+    # The verified model folder, or an error that says how to get it.
     found = problems()
     if found:
         raise ModelMissing(

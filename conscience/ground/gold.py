@@ -20,8 +20,7 @@ GOLD_SCHEMA = [
         label       TEXT NOT NULL CHECK (label IN ('supported', 'unsupported')),
         labelled_at TEXT NOT NULL
     )""",
-    # Each label with the evidence it was given on: a hash of the cited
-    # messages as shown, no text. One per showing of a key's words.
+    # Each label with a hash of the evidence it was given on. No text.
     """CREATE TABLE IF NOT EXISTS gold_answers (
         claim_key     TEXT NOT NULL,
         evidence_hash TEXT NOT NULL,
@@ -58,7 +57,7 @@ def _place(c: Claim) -> tuple:
 
 
 def _unit(c: Claim) -> tuple[str, str]:
-    """What one label answers for: these words, with their messages shown this way."""
+    # What one label answers for: these words, with their messages shown this way.
     return (c.key, judges.evidence_hash(c))
 
 
@@ -97,8 +96,7 @@ def _vouched(conn: sqlite3.Connection, found: list[Claim], old: dict) -> dict[st
         digest, created = made.get(rel, (None, None))
         ok = digest and digest == now[rel] and created <= old[c.key][1]
         shown[c.key].add(judges.evidence_hash(c) if ok else "")
-    # Two showings of its words could each be what the label answered for (or
-    # one cannot be vouched for): nothing says which, so it is asked again.
+    # Nothing says which showing the label was for, so it is asked again.
     return {key: next(iter(h)) for key, h in shown.items() if len(h) == 1 and "" not in h}
 
 
@@ -143,7 +141,7 @@ def sort(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
 
 
 def labels(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict[str, str]:
-    """The labels that count, by key: on a current sentence, given on what it shows."""
+    # The labels that count, by key: on a current sentence, given on what it shows.
     return sort(conn, found)["valid"]
 
 
@@ -174,7 +172,7 @@ def _together(conn: sqlite3.Connection):
 
 
 def _give(conn: sqlite3.Connection, claim: Claim, label: str) -> None:
-    """File a label with the evidence it was given on, and as the key's latest."""
+    # File a label with the evidence it was given on, and as the key's latest.
     with _together(conn):
         now = _now()
         conn.execute("INSERT OR REPLACE INTO gold_answers (claim_key, evidence_hash, label,"
@@ -184,7 +182,7 @@ def _give(conn: sqlite3.Connection, claim: Claim, label: str) -> None:
 
 
 def _take_back(conn: sqlite3.Connection, claim: Claim) -> None:
-    """Delete the label on this showing; the key's latest goes with its last label."""
+    # Delete the label on this showing; the key's latest goes with its last label.
     with _together(conn):
         conn.execute("DELETE FROM gold_answers WHERE claim_key = ? AND evidence_hash = ?",
                      _unit(claim))
@@ -194,7 +192,7 @@ def _take_back(conn: sqlite3.Connection, claim: Claim) -> None:
 
 
 def order(found: list[Claim]) -> list[Claim]:
-    """A fixed shuffle: spread across relationships, the same on every session."""
+    # A fixed shuffle: spread across relationships, the same on every session.
     return sorted(found, key=lambda c: hashlib.sha256(c.key.encode()).hexdigest())
 
 
@@ -211,7 +209,7 @@ def counts(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
 
 
 def _held(conn: sqlite3.Connection, claim: Claim) -> tuple:
-    """This showing's label and the key's latest, as they stand, for undo."""
+    # This showing's label and the key's latest, as they stand, for undo.
     return (conn.execute("SELECT label, labelled_at FROM gold_answers WHERE claim_key = ?"
                          " AND evidence_hash = ?", _unit(claim)).fetchone(),
             conn.execute("SELECT label, labelled_at FROM gold_labels WHERE claim_key = ?",

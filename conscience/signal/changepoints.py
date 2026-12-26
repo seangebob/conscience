@@ -6,8 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-# Chosen by calibration sweeps against synthetic series with the real data's
-# statistics; the tables are in the M4.2 notes in docs/milestone.md.
+# Calibrated on synthetic series; see M4.2 in docs/milestone.md.
 SIGNAL = "active"        # 'active' | 'log1p' | 'anscombe' — active won by 6 points
 COST = "l2"              # beat the milestone's suggested 'rbf' by 6 points
 PENALTY = 1.2            # x series variance x log(n)
@@ -47,10 +46,9 @@ def transform(counts: np.ndarray, how: str = SIGNAL) -> np.ndarray:
 
 def detect(counts: np.ndarray, *, signal: str = SIGNAL, cost: str = COST,
            penalty: float = PENALTY, min_size: int = MIN_SIZE) -> list[int]:
-    """Week indices where a new regime begins (never 0 or len)."""
+    # Week indices where a new regime begins (never 0 or len).
     y = transform(counts, signal)
-    # l2 is measured in the signal's own units, so its penalty is scaled by
-    # the series' variance; rbf's kernel cost is already unit-free.
+    # l2 is in the signal's units, so scale its penalty by the variance; rbf needs none.
     scale = y.var() if cost == "l2" else 1.0
     if y.var() == 0 or len(y) < 2 * min_size:
         return []
@@ -70,8 +68,7 @@ def _pelt_l2(y: np.ndarray, pen: float, min_size: int) -> list[int]:
     sums, squares = np.r_[0.0, np.cumsum(y)], np.r_[0.0, np.cumsum(y * y)]
     near = 1e-9 * (1 + squares[-1] + n * pen)       # far above rounding, far below a real gap
     column = y.reshape(-1, 1)
-    # Where the unbroken run of 0s, or of 1s, up to each week began. Only those
-    # two: the variance of any other repeated value can round to more than 0.
+    # Where each run of 0s or 1s began. Only those two have a variance of exactly 0.
     run_start = [0] * (n + 1)
     for t in range(2, n + 1):
         same = y[t - 1] == y[t - 2] and y[t - 1] in (0.0, 1.0)
@@ -150,7 +147,7 @@ def segments(counts: np.ndarray, breaks: list[int], *, off_rate: float = OFF_RAT
 
 
 def _seasonal(segs: list[Segment]) -> bool:
-    """Three short bursts, a year apart. Three years of data allow no fewer."""
+    # Three short bursts, a year apart. Three years of data allow no fewer.
     bursts = [s for s in segs if s.on and s.length <= MAX_BURST]
     if len(bursts) < 3 or len(bursts) != sum(s.on for s in segs):
         return False

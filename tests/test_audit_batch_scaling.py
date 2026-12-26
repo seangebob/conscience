@@ -18,7 +18,7 @@ SEEDS = range(12)
 # -- retrieval: one index instead of a scan per relationship ---------------------------
 
 def old_candidates(person_id, kind, windows, members, authored):
-    """select.candidates before finding 27: a pass over every window per call."""
+    # select.candidates before finding 27: a pass over every window per call.
     out = []
     mine = authored.get(person_id, set())
     for wid, (_, w_kind, w_person, _, first_ts, words, from_me, n, _) in windows.items():
@@ -130,7 +130,7 @@ def test_a_verification_pass_builds_the_candidates_once(monkeypatch):
 # -- graph: co-presence without a copy of the room per pair ---------------------------
 
 def old_evidence(rows, witnesses=()):
-    """_write_edge's sampling before finding 27."""
+    # _write_edge's sampling before finding 27.
     ids = [message_id for message_id, _ in rows]
     if len(ids) <= EVIDENCE_SAMPLE:
         return ids
@@ -139,7 +139,7 @@ def old_evidence(rows, witnesses=()):
 
 
 def old_co_present(posts):
-    """_co_present_edges before finding 27: every pair's posts copied, then sorted."""
+    # _co_present_edges before finding 27: every pair's posts copied, then sorted.
     pairs, witnesses = defaultdict(list), {}
     for by_node in posts.values():
         present = sorted(by_node)
@@ -196,7 +196,7 @@ def test_co_presence_matches_every_pair_copied(seed, repeat, monkeypatch):
 
 @pytest.mark.parametrize("seed", SEEDS)
 def test_co_presence_does_not_lean_on_lists_arriving_sorted(seed, monkeypatch):
-    """The old code sorted each pair itself, so a list out of order was fine."""
+    # The old code sorted each pair itself, so a list out of order was fine.
     rng = random.Random(seed)
     posts = random_rooms(rng, repeat=True)
     for by_node in posts.values():
@@ -239,7 +239,7 @@ def test_a_pair_is_never_given_its_own_copy_of_the_room(monkeypatch):
 
 
 def test_the_benchmark_runs_and_reports_both_paths():
-    """scripts/bench_scaling.py, at sizes that take seconds: each row checks old == new."""
+    # scripts/bench_scaling.py, at sizes that take seconds: each row checks old == new.
     import io
     import sys
     from pathlib import Path

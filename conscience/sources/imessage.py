@@ -25,7 +25,7 @@ REQUIRED_SCHEMA = {
 
 
 def missing_schema(conn) -> list[str]:
-    """Tables and columns this reader needs but the database does not have."""
+    # Tables and columns this reader needs but the database does not have.
     tables = {r[0] for r in conn.execute(
         "SELECT name FROM sqlite_master WHERE type IN ('table', 'view')")}
     missing: list[str] = []
@@ -73,7 +73,7 @@ class _Chat:
 
 
 class IMessageSource:
-    """Reads a macOS chat.db snapshot (opened read-only)."""
+    # Reads a macOS chat.db snapshot (opened read-only).
 
     name = "imessage_mac"
 
@@ -102,9 +102,8 @@ class IMessageSource:
         )
 
     def _handles(self) -> list[HandleRecord]:
-        # One record per handle string, with the first non-empty country as its region.
-        # `country` arrived in a later macOS; without it, local-form numbers
-        # fall back to the region most other handles carry.
+        # One record per handle string, with the first non-empty country as its region. Older macOS
+        # has no `country`.
         columns = {r[1] for r in self.conn.execute("PRAGMA table_info(handle)")}
         country_col = "country" if "country" in columns else "NULL"
         service_col = "service" if "service" in columns else "NULL"
@@ -124,14 +123,14 @@ class IMessageSource:
 
     @staticmethod
     def _strip_prefix(value: str) -> str:
-        """Apple stores the sending account as `tel:+1…`, `E:a@b.com`, `P:+1…`."""
+        # Apple stores the sending account as `tel:+1…`, `E:a@b.com`, `P:+1…`.
         for prefix in ("tel:", "mailto:", "E:", "P:", "e:", "p:"):
             if value.startswith(prefix):
                 return value[len(prefix):]
         return value
 
     def _self_handles(self) -> list[str]:
-        """Which addresses this account sent from — i.e. the owner's own handles."""
+        # Which addresses this account sent from — i.e. the owner's own handles.
         found: list[str] = []
         columns = {r[1] for r in self.conn.execute("PRAGMA table_info(message)")}
         for column in ("destination_caller_id", "account"):
@@ -185,7 +184,7 @@ class IMessageSource:
     @staticmethod
     def _infer_direct_chat(sender: str | None, service: str | None,
                            direct_by_handle: dict[str, list[_Chat]]) -> _Chat | None:
-        """The sender's direct chat, when exactly one fits (preferring the same service)."""
+        # The sender's direct chat, when exactly one fits (preferring the same service).
         candidates = direct_by_handle.get(sender or "", [])
         same_service = [c for c in candidates if c.service == service]
         if len(same_service) == 1:

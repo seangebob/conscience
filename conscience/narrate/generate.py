@@ -71,8 +71,7 @@ SCHEMA = [
         CHECK (json_valid(cited_message_ids) AND json_type(cited_message_ids) = 'array'
                AND json_array_length(cited_message_ids) > 0)
     )""",
-    # The database's own refusal, whatever code tries: a claim may cite only
-    # messages its prompt showed.
+    # The database refuses a claim that cites a message its prompt didn't show.
     "DROP TRIGGER IF EXISTS claims_cite_only_what_was_shown",
     """CREATE TRIGGER claims_cite_only_what_was_shown
         BEFORE INSERT ON claims
@@ -144,7 +143,7 @@ class Narration:
 
 
 def ask(llm, prompt: prompts.Prompt) -> Narration:
-    """Ask until an attempt is clean, at most ATTEMPTS times. Touches no database."""
+    # Ask until an attempt is clean, at most ATTEMPTS times. Touches no database.
     narration = Narration(prompt)
     for n in range(ATTEMPTS):
         reply = llm.generate(prompt.system, prompt.user, seed=SEED + n)
@@ -189,7 +188,7 @@ def _store(conn: sqlite3.Connection, narration: Narration, model: str) -> None:
 
 
 def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
-    """Narrate every relationship M5 selected for, asking only where something changed."""
+    # Narrate every relationship M5 selected for, asking only where something changed.
     conn.isolation_level = None
     counts: Counter = Counter()
 
@@ -222,8 +221,7 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
             (person_id, kind)).fetchone()
         current_statements = _cached_claims_valid(conn, p)
         if stored and tuple(stored) == (p.digest, llm.model_id) and current_statements:
-            # The same prompt, word for word: what it shows now is what it showed
-            # then, so a row narrated before the lines were kept can have them.
+            # The prompt is unchanged, so an older row can be given its shown lines.
             conn.executemany(
                 "UPDATE narration_messages SET speaker = ?, text = ?, day = ? WHERE"
                 " person_id = ? AND chat_kind = ? AND number = ? AND message_id = ?"
@@ -262,7 +260,7 @@ def narrate(conn: sqlite3.Connection, llm, *, progress=None) -> dict:
 
 
 def _usable_narration(conn: sqlite3.Connection, prompt: prompts.Prompt, model: str) -> bool:
-    """A stored narration of exactly this prompt, by this model, worth reusing."""
+    # A stored narration of exactly this prompt, by this model, worth reusing.
     stored = conn.execute(
         "SELECT prompt_digest, model FROM narrations WHERE person_id = ? AND chat_kind = ?",
         (prompt.person_id, prompt.chat_kind)).fetchone()

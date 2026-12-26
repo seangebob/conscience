@@ -1,12 +1,7 @@
 #!/usr/bin/env bash
-# Unread messages, without opening them: they stay unread in Messages and no
-# read receipt is sent, because this only reads the snapshot copy.
-#
-#   ./scripts/unread.sh                 # fresh snapshot, then the list
-#   ./scripts/unread.sh --no-snapshot   # just the list, from the last snapshot
-#
-# Shows message text: run it in your own terminal. Senders are named from
-# memory.db when it knows them (after `conscience resolve`), else shown by handle.
+# Lists unread messages from the snapshot, so they stay unread and no read receipt is sent.
+# Shows message text: run it in your own terminal.
+#   --no-snapshot   use the last snapshot instead of taking a new one
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -19,8 +14,7 @@ if [[ "${1:-}" != "--no-snapshot" ]]; then
 fi
 [[ -r "$CHAT_DB" ]] || { echo "unread: no snapshot yet — run ./scripts/snapshot.sh" >&2; exit 1; }
 
-# Names come from memory.db once `conscience resolve` has filled it; before
-# that (no memory.db, or only `ingest` run), the handle stands in.
+# Names come from memory.db after `conscience resolve`; before that, handles are shown.
 names="SELECT NULL AS raw, NULL AS name WHERE 0"
 attach=""
 resolved=0
@@ -41,9 +35,8 @@ if [[ "$resolved" == "4" ]]; then
          WHERE p.name IS NOT NULL"
 fi
 
-# -readonly applies to the attached memory.db too: nothing here can write.
-# Older rows count seconds since 2001, newer ones nanoseconds: convert before
-# sorting too, or a seconds row sorts first whatever its time.
+# -readonly covers the attached memory.db too. Dates are seconds in old rows, nanoseconds in new
+# ones: convert before sorting.
 secs="(CASE WHEN m.date > 100000000000 THEN m.date / 1000000000 ELSE m.date END)"
 list() {   # $1: the ATTACH statement, or nothing; $2: the query naming senders
   sqlite3 -readonly -header -column "$CHAT_DB" "
@@ -63,9 +56,8 @@ WHERE m.is_from_me = 0 AND m.is_read = 0
 GROUP BY m.ROWID
 ORDER BY $secs, m.ROWID;"
 }
-# `ingest` can finish between the check above and this query, taking the
-# tables the names come from with it: then the list is shown by handle.
-# Captured first, so a failed try prints nothing.
+# `ingest` can remove the name tables mid-run: then list by handle. Captured first, so a failed
+# try prints nothing.
 if ! out="$(list "$attach" "$names" 2>/dev/null)"; then
   out="$(list "" "SELECT NULL AS raw, NULL AS name WHERE 0")"
 fi

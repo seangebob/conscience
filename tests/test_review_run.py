@@ -27,8 +27,7 @@ spec.loader.exec_module(review)
 @pytest.fixture
 def judged(story, tmp_path):
     build_selections(story, model_id=FAKE)
-    # The first attempt writes an uncited line, so the narration is asked again
-    # and the refused line has to appear in the file.
+    # The first attempt has an uncited line, which must appear in the file.
     narrate(story, FakeLLM(["You grew very close.\n" + CLEAN, CLEAN, CLEAN, CLEAN, CLEAN]))
     ground(story, FakeEmbedder(), FakeJudge(default="no"))
     story.commit()
@@ -177,8 +176,7 @@ def test_a_label_counts_for_the_sentence_it_was_given_on_only(judged):
 
 
 def test_the_file_waits_on_exactly_what_labelling_asks(judged):
-    # What --label still asks and what the file counts as unlabelled agree: verdicts show when, and
-    # only when, there is nothing left to ask.
+    # Verdicts show only when --label has nothing left to ask.
     from conscience.ground import gold
     from tests.test_ground import _twins
 

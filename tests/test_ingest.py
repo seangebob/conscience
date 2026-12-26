@@ -22,7 +22,7 @@ ALICE, BOB, CAROL, DAVE = 1, 2, 3, 4
 
 @pytest.fixture
 def build(tmp_path):
-    """Returns (ChatDB builder, run) where run() ingests and returns (report, memory conn)."""
+    # Returns (ChatDB builder, run) where run() ingests and returns (report, memory conn).
     db = ChatDB(tmp_path / "chat.db")
     for rowid, ident in [(ALICE, "+15550000001"), (BOB, "+15550000002"),
                          (CAROL, "carol@example.com"), (DAVE, "+15550000004")]:
@@ -37,8 +37,7 @@ def build(tmp_path):
 
 
 def row(mem, mid):
-    # A message by its id in the *source* (chat.db ROWID), with chat_id translated back to the
-    # source's chat id so tests read naturally.
+    # A message by its chat.db ROWID, with the source's chat id.
     mem.row_factory = sqlite3.Row
     found = mem.execute(
         "SELECT m.*, CAST((SELECT c.source_id FROM chats c WHERE c.id = m.chat_id) AS INTEGER)"
@@ -189,7 +188,7 @@ def test_sent_direct_message_with_multiple_members_uses_chat_identifier(build):
 
 
 def test_all_group_participants_including_those_who_left(build):
-    """chat_handle_join lists current members only; past posters must not vanish."""
+    # chat_handle_join lists current members only; past posters must not vanish.
     db, run = build
     db.chat(20, STYLE_GROUP, [ALICE, BOB])  # DAVE left
     db.message(chat=20, date=ns(T0), handle=DAVE, text="bye all", roomname="chat20")
@@ -313,7 +312,7 @@ def test_report_counts_and_coverage(build):
 
 
 def test_sources_may_be_given_one_at_a_time_in_a_list_or_as_a_generator(build, tmp_path):
-    """A generator is the natural shape once sources come from configuration."""
+    # A generator is the natural shape once sources come from configuration.
     db, _ = build
     db.chat(10, STYLE_DIRECT, [ALICE])
     db.message(chat=10, date=ns(T0), handle=ALICE, text="hi")

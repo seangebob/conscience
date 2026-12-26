@@ -71,7 +71,7 @@ def test_all_contacts_phone_formats_normalize(book):
 
 
 def test_missing_optional_tables_are_tolerated(tmp_path):
-    """An older or trimmed AddressBook must not break the read."""
+    # An older or trimmed AddressBook must not break the read.
     path = tmp_path / "old.abcddb"
     conn = sqlite3.connect(path)
     conn.executescript("""
@@ -128,7 +128,7 @@ def test_same_contact_in_two_databases_is_merged_by_uid(tmp_path, mem):
 
 
 def test_empty_database_contributes_nothing(tmp_path, mem, book):
-    """main.abcddb on this machine holds 2 rows and no handles."""
+    # main.abcddb on this machine holds 2 rows and no handles.
     book.contact("uid-1", first="Ada")
     empty = ContactsDB(tmp_path / "empty.abcddb").done()
     report = load_contacts(mem, [book.done(), empty], region="CA")

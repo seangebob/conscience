@@ -43,7 +43,7 @@ def responsible_app(pid: int | None = None) -> str:
 
 
 def responsible_process(pid: int | None = None) -> tuple[str, int | None]:
-    """The app `responsible_app` names, and its process id when it was found."""
+    # The app `responsible_app` names, and its process id when it was found.
     pid = pid if pid is not None else os.getppid()
     app, app_pid = "", None
     for _ in range(24):  # bounded: pid 1 ends the walk, but never loop forever
@@ -72,7 +72,7 @@ def responsible_process(pid: int | None = None) -> tuple[str, int | None]:
 
 
 def process_started(pid: int) -> float | None:
-    """When a process started, in seconds since the epoch; None if it can't be read."""
+    # When a process started, in seconds since the epoch; None if it can't be read.
     try:
         out = subprocess.run(["/bin/ps", "-o", "lstart=", "-p", str(pid)], capture_output=True,
                              text=True, timeout=5, env={**os.environ, "LC_ALL": "C"}).stdout
@@ -153,7 +153,7 @@ def contacts_dbs() -> list[Path]:
 
 
 def _listed(folder: Path) -> list[Path]:
-    """What a folder holds, nothing if it isn't there. PermissionError if it can't be listed."""
+    # What a folder holds, nothing if it isn't there. PermissionError if it can't be listed.
     try:
         return list(folder.iterdir())
     except (FileNotFoundError, NotADirectoryError):
@@ -161,7 +161,7 @@ def _listed(folder: Path) -> list[Path]:
 
 
 def no_messages_database() -> bool:
-    """True only when the Messages folder was listed, or isn't there, and holds no chat.db."""
+    # True only when the Messages folder was listed, or isn't there, and holds no chat.db.
     try:
         return all(path.name != "chat.db" for path in _listed(MESSAGES_DIR))
     except OSError:
@@ -286,8 +286,7 @@ def check_memory_db_current() -> Check:
     if row is None or row[0] is None:
         return Check("memory.db matches the snapshot", False, "no ingest recorded",
                      "Run `python -m conscience ingest`", advisory=True)
-    # The bytes on disk, not the manifest's word for them: the manifest and
-    # ingest_runs can agree while chat.db itself has been changed since.
+    # Hash the file itself: the manifest can agree while chat.db has changed.
     try:
         actual = file_sha256(CHAT_DB)
     except OSError as e:
@@ -317,7 +316,7 @@ def check_snapshot_readonly() -> Check:
 
 
 def check_resolution_current() -> Check:
-    """Contacts and corrections can change without a single message changing."""
+    # Contacts and corrections can change without a single message changing.
     from conscience.resolve.state import fingerprints
 
     name = "Resolution matches Contacts and overrides"
@@ -367,7 +366,7 @@ def check_snapshot_schema() -> Check:
 
 
 def check_netguard() -> Check:
-    """Prove the guard blocks the outside world and still allows loopback."""
+    # Prove the guard blocks the outside world and still allows loopback.
     if not netguard.is_installed():
         return Check("Network guard active", False, "not installed",
                      "Run via `python -m conscience`, which installs it at startup")

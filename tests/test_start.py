@@ -64,7 +64,7 @@ def run(capsys, **kw) -> tuple[int, str]:
 
 
 def private_words(folder) -> set[str]:
-    """Every name, handle and message text in the history: none may be printed."""
+    # Every name, handle and message text in the history: none may be printed.
     conn = sqlite3.connect(folder / "memory.db")
     words = {name for (name,) in conn.execute("SELECT name FROM persons WHERE name IS NOT NULL")}
     words |= {key for (key,) in conn.execute("SELECT key FROM person_handles")}
@@ -170,7 +170,7 @@ def test_preflight_stops_before_anything_runs(demo, monkeypatch, capsys, change,
 
 @pytest.fixture
 def live(tmp_path, monkeypatch):
-    """A made-up history laid out as macOS keeps the real one, and an empty data folder."""
+    # A made-up history laid out as macOS keeps the real one, and an empty data folder.
     made = tmp_path / "made"
     history.build(made)
     messages, book = tmp_path / "Messages", tmp_path / "AddressBook"
@@ -219,7 +219,7 @@ def test_with_access_it_copies_the_messages_then_builds(live, capsys):
 
 
 def test_a_demo_folder_is_never_copied_into(demo, capsys):
-    """The live Messages is the owner's: its copy must never land in a made-up history."""
+    # The live Messages is the owner's: its copy must never land in a made-up history.
     code, out = run(capsys, refresh=True)
     assert code == 0
     assert "== copying" not in out and "no messages to copy again" in out
@@ -300,7 +300,7 @@ def test_a_step_run_by_hand_that_failed_is_not_skipped_either(demo, monkeypatch,
 
 
 def test_a_layer_rebuilt_by_hand_leaves_what_was_built_on_it_to_rebuild(demo, capsys):
-    """`graph` does not clear the picks made from the last graph."""
+    # `graph` does not clear the picks made from the last graph.
     assert run(capsys)[0] == 0
     assert cli.main(["graph"]) == 0
     assert start.present("windows")
@@ -309,7 +309,7 @@ def test_a_layer_rebuilt_by_hand_leaves_what_was_built_on_it_to_rebuild(demo, ca
 
 
 def test_a_history_built_before_failures_were_recorded_is_not_rebuilt(demo, capsys):
-    """Rebuilding clears the summaries, which take hours: no record is not a failure."""
+    # Rebuilding clears the summaries, which take hours: no record is not a failure.
     assert run(capsys)[0] == 0
     conn = sqlite3.connect(demo / "memory.db")
     conn.execute("DROP TABLE IF EXISTS unfinished_steps")
@@ -322,7 +322,7 @@ def test_a_history_built_before_failures_were_recorded_is_not_rebuilt(demo, caps
 
 @pytest.mark.parametrize("folder", ["empty", "missing", "accounts without one"])
 def test_with_no_contacts_database_it_warns_and_builds(live, capsys, folder):
-    """There is nothing Full Disk Access would unlock: asking for it again would never end."""
+    # There is nothing Full Disk Access would unlock: asking for it again would never end.
     data, _ = live
     book = doctor.ADDRESSBOOK_DIR
     (book / "AddressBook-v22.abcddb").unlink()
@@ -339,7 +339,7 @@ def test_with_no_contacts_database_it_warns_and_builds(live, capsys, folder):
 
 @pytest.mark.parametrize("locked", ["database", "folder", "accounts", "one account"])
 def test_contacts_that_are_there_but_locked_still_ask_for_access(live, capsys, locked):
-    """A folder that can't be listed looks empty: that is not the same as having no Contacts."""
+    # A folder that can't be listed looks empty: that is not the same as having no Contacts.
     data, _ = live
     book = doctor.ADDRESSBOOK_DIR
     path = {"database": book / "AddressBook-v22.abcddb", "folder": book,
@@ -363,7 +363,7 @@ def test_contacts_that_are_there_but_locked_still_ask_for_access(live, capsys, l
 # --- a summary step that fails: the page is still written ------------------------------------
 
 def model_that_fails(error, after: int, on_judge: bool = False):
-    """The stand-in model, until `after` answers have been given; then `error`."""
+    # The stand-in model, until `after` answers have been given; then `error`.
     from conscience.ground import judge
 
     class Fails(StandInModel):
@@ -424,7 +424,7 @@ def test_a_summary_step_that_returns_an_error_leaves_the_page_too(demo, monkeypa
 
 
 def test_a_blocked_connection_during_a_summary_still_stops_the_run(demo, monkeypatch, capsys):
-    """Something tried to reach outside this Mac: never a detail beside a finished page."""
+    # Something tried to reach outside this Mac: never a detail beside a finished page.
     from conscience.netguard import NetworkBlocked
 
     monkeypatch.setattr(llm, "Ollama", model_that_fails(NetworkBlocked("example.com"), after=0))
@@ -449,7 +449,7 @@ def test_with_no_messages_database_it_says_so_and_does_not_ask_for_access(live, 
 
 
 def test_a_messages_folder_that_cannot_be_listed_still_asks_for_access(live, capsys):
-    """As macOS leaves it without Full Disk Access: whether chat.db is there can't be known."""
+    # As macOS leaves it without Full Disk Access: whether chat.db is there can't be known.
     _, messages = live
     messages.chmod(0o000)
     opened = []

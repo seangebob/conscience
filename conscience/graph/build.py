@@ -22,7 +22,7 @@ def sample(ids: list[int], n: int = EVIDENCE_SAMPLE) -> list[int]:
 
 
 def _person_nodes(conn: sqlite3.Connection) -> dict[int, int]:
-    """One node per real person. Organizations are not relationships (M2.5)."""
+    # One node per real person. Organizations are not relationships (M2.5).
     nodes = {}
     for person_id, name, is_self, key in conn.execute(
         "SELECT p.id, p.name, p.is_self, min(ph.key) FROM persons p"
@@ -37,14 +37,14 @@ def _person_nodes(conn: sqlite3.Connection) -> dict[int, int]:
 
 
 def _self_node(conn: sqlite3.Connection, nodes: dict[int, int]) -> int | None:
-    """The owner's node, if the source ever said which handles are theirs."""
+    # The owner's node, if the source ever said which handles are theirs.
     row = conn.execute("SELECT id FROM persons WHERE is_self = 1").fetchone()
     return nodes.get(row[0]) if row else None
 
 
 def _messaged_edges(conn: sqlite3.Connection, nodes: dict[int, int],
                     self_node: int | None) -> int:
-    """Direct messages, in the direction the source actually recorded."""
+    # Direct messages, in the direction the source actually recorded.
     if self_node is None:
         return 0
     sent: dict[tuple[int, int], list[tuple[int, int]]] = defaultdict(list)
@@ -74,8 +74,7 @@ def group_posts(conn: sqlite3.Connection, nodes: dict[int, int],
     ):
         if person_id in nodes:
             posts[chat_id][nodes[person_id]].append((message_id, ts))
-    # Your own group messages name no recipient, so M2 attributes them to
-    # nobody — but you were plainly in the room.
+    # M2 gives your own group messages to nobody, but you were in the room.
     if self_node is not None:
         for chat_id, message_id, ts in conn.execute(
             "SELECT chat_id, id, ts_unix FROM messages"
@@ -126,8 +125,7 @@ class _PostOrder:
 
     @staticmethod
     def _stream(rows: list[tuple[int, int]], k: int):
-        # List `k`'s posts as (ts, id, k, index as listed), in order. group_posts lists them in
-        # order already; nothing here relies on it.
+        # List `k`'s posts as (ts, id, k, index as listed), in order.
         listed = sorted(range(len(rows)), key=lambda j: (rows[j][1], rows[j][0]))
         return ((rows[j][1], rows[j][0], k, j) for j in listed)
 
@@ -142,8 +140,7 @@ class _PostOrder:
         if n > EVIDENCE_SAMPLE:
             spots = set(sample(range(n), EVIDENCE_SAMPLE - len(witnesses)))
             spots.update(bisect_left(merged, r) for r in witnesses)
-            # A message listed twice (a person reached through two handle keys)
-            # sits in adjacent positions; cited once, it is cited every time.
+            # A message listed twice sits in adjacent positions: cite it every time or not at all.
             cited = set()
             for i in spots:
                 message_id = ids[merged[i]]
@@ -253,7 +250,7 @@ def _gaps(conn: sqlite3.Connection, nodes: dict[int, int]) -> int:
 
 
 def build_graph(conn: sqlite3.Connection, *, manage_transaction: bool = True) -> dict:
-    """Rebuild nodes, edges and gaps from the resolved people."""
+    # Rebuild nodes, edges and gaps from the resolved people.
     counts: Counter = Counter()
     if manage_transaction:
         conn.isolation_level = None
@@ -302,8 +299,7 @@ def _report(conn: sqlite3.Connection, counts: Counter) -> dict:
         "isolated_people": q(
             "SELECT count(*) FROM nodes n WHERE n.kind = 'person' AND NOT EXISTS"
             " (SELECT 1 FROM edges e WHERE e.source_id = n.id OR e.target_id = n.id)"),
-        # Contacts contributes people who never messaged at all. They are
-        # real, they are just not evidence of anything yet.
+        # People from Contacts who never messaged.
         "silent_people": q(
             "SELECT count(*) FROM nodes n JOIN person_reciprocity pr ON pr.person_id = n.person_id"
             " WHERE n.kind = 'person' AND n.is_self = 0"

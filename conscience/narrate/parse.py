@@ -9,8 +9,7 @@ REASONS = (UNCITED, UNKNOWN, MALFORMED, PREAMBLE)
 MIN_WORDS = 3        # "Yes. [3]" is not a statement about anyone
 
 _MARKER = re.compile(r"^(?:[-*•]|\d{1,2}[.)])\s+")
-# The sentence, then one bracket of numbers ending the line; a closing period
-# after the bracket is tolerated. No brackets inside the sentence itself.
+# A sentence with no brackets, then one bracket of numbers; a period after it is allowed.
 _CITED = re.compile(r"^(?P<text>[^\[\]]*?\S)\s*\[(?P<numbers>[^\[\]]*)\]\s*\.?\s*$")
 _NUMBERS = re.compile(r"^\s*\d+(?:\s*,\s*\d+)*\s*$")
 _TERMINAL = re.compile(r'''[.!?。！？]+["”’')]*$''')
@@ -48,7 +47,7 @@ class Rejected:
 
 
 def parse(output: str, shown: int) -> tuple[list[Sentence], list[Rejected]]:
-    """Accepted sentences and rejected lines, both in the order written."""
+    # Accepted sentences and rejected lines, both in the order written.
     accepted: list[Sentence] = []
     rejected: list[Rejected] = []
     for raw in output.splitlines():

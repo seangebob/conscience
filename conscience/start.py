@@ -21,13 +21,13 @@ MIN_MACOS = 14
 SUMMARY_RAM_GB = 16
 BASE_SPACE = 400 * 2**20          # the models, the environment and an empty build
 SPACE_PER_MESSAGE = 4 * 2**10     # the snapshot and memory.db, measured on the owner's history
-# When `start` last opened the Full Disk Access pane: so the next run can tell an app
-# not restarted since from one restarted that still has no access (the wrong app).
+# When the access pane was last opened, to tell "not restarted" from "wrong app".
 ASKED = ".access-asked"
 
 
 class Stop(Exception):
-    """Something to do before `start` can go on: printed as it is, then exit 1."""
+    # Something to do before `start` can go on: printed as it is, then exit 1.
+    pass
 
 
 def say(line: str = "", out=None) -> None:
@@ -45,7 +45,7 @@ def ram_gb() -> float:
 
 
 def preflight() -> None:
-    """Stop on what no later step can work around."""
+    # Stop on what no later step can work around.
     if platform.machine() != "arm64":
         raise Stop(str(failures.intel(platform.machine())))
     version = platform.mac_ver()[0]
@@ -132,7 +132,7 @@ def space() -> None:
 # --- the summaries ---------------------------------------------------------------------
 
 def summaries_problem(no_narrate: bool) -> str | None:
-    """None when narrate and ground can run; otherwise why not, and what to do."""
+    # None when narrate and ground can run; otherwise why not, and what to do.
     from conscience.narrate import llm
 
     if no_narrate:

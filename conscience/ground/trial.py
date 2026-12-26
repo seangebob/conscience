@@ -9,8 +9,7 @@ from conscience.ground.calibrate import NEVER_BELOW, Labelled, balanced, wilson
 from conscience.ground.evidence import claims as load_claims
 from conscience.ground.judge import CURRENT, SYSTEM, USER, Question, evidence_hash, judge_all
 
-# Same wording, but allowed to reason before answering. Reasoning spends tokens
-# first: 512 ran out before any answer in the narration probe, so it gets room.
+# Same wording, but allowed to think first, so it gets more tokens.
 THINK_TOKENS = 4096
 
 # Reworded to accept a fair summary: judge-1 and judge-2 demanded near-verbatim proof.
@@ -53,7 +52,7 @@ def sample(conn, extra_shown: int | None = None) -> list:
 
 
 def score(conn, found: list, answers: dict) -> dict:
-    """The judge alone against the owner: every label counts, nothing is fitted."""
+    # The judge alone against the owner: every label counts, nothing is fitted.
     have = gold.matching(conn, found)
     rows = [Labelled(c.key, 0.0, answers[(c.person_id, c.chat_kind, c.position)],
                      have[(c.person_id, c.chat_kind, c.position)]) for c in found]
@@ -68,7 +67,7 @@ def score(conn, found: list, answers: dict) -> dict:
 
 
 def run(conn, llm, names: list[str], *, extra_shown: int | None = None, progress=None) -> dict:
-    """Ask each named variant about the sample and score it. Counts only."""
+    # Ask each named variant about the sample and score it. Counts only.
     found = sample(conn, extra_shown)
     out = {}
     for name in names:

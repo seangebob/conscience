@@ -25,7 +25,7 @@ def test_activity_is_the_share_of_recent_weeks_with_a_message():
 
 @pytest.fixture(scope="module")
 def demo_db(tmp_path_factory):
-    """The demo history through ingest, resolve, graph and shape: no model needed."""
+    # The demo history through ingest, resolve, graph and shape: no model needed.
     from _pytest.monkeypatch import MonkeyPatch
 
     from conscience import __main__ as cli
@@ -124,7 +124,7 @@ def test_every_citation_opens_the_message_it_cites(narrated_story):
 
 @pytest.fixture
 def narrated_story(story):
-    """The story fixture, picked and narrated by a scripted model."""
+    # The story fixture, picked and narrated by a scripted model.
     from conscience.narrate.generate import narrate
     from conscience.retrieve.select import build_selections
     from tests.fixtures.fake_embedder import FakeEmbedder

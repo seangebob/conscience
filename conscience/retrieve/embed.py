@@ -20,8 +20,7 @@ CACHE_SCHEMA = [
         vector    BLOB NOT NULL,      -- little-endian float32, unit length
         PRIMARY KEY (model, text_hash)
     )""",
-    # One row per run: how long a full pass takes, and that a re-run only
-    # embeds what changed. Counts and timings only.
+    # One row per run. Counts and timings only.
     """CREATE TABLE IF NOT EXISTS embedding_runs (
         run_at   TEXT NOT NULL,
         model    TEXT NOT NULL,
@@ -151,8 +150,7 @@ def finish(conn: sqlite3.Connection, embedder, made: dict, *,
     if manage_transaction:
         conn.execute("BEGIN IMMEDIATE")
     try:
-        # Nothing about a message outlives it here: a vector no window needs —
-        # its messages deleted, or made by a model no longer pinned — goes.
+        # Remove vectors no window needs: nothing about a deleted message stays.
         pruned = conn.execute(
             "DELETE FROM embedding_cache WHERE model != ?"
             " OR text_hash NOT IN (SELECT text_hash FROM windows)",
@@ -180,7 +178,7 @@ def finish(conn: sqlite3.Connection, embedder, made: dict, *,
 
 
 def embed_windows(conn: sqlite3.Connection, embedder) -> dict:
-    """Embed every window whose text the cache does not already hold usably."""
+    # Embed every window whose text the cache does not already hold usably.
     made = embed_texts(conn, embedder, windows.texts(conn))
     return finish(conn, embedder, made)
 

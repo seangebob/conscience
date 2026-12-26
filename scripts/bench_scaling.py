@@ -105,7 +105,7 @@ def retrieval_case(n_windows, people, old_verifier_limit):
 # -- graph -------------------------------------------------------------------------------
 
 def busy_room(posters, posts, seed=3):
-    """{chat: {node: [(message_id, ts), …]}}: one room, posts spread at random."""
+    # {chat: {node: [(message_id, ts), …]}}: one room, posts spread at random.
     rng = random.Random(seed)
     by_node = defaultdict(list)
     for message_id in range(posts):

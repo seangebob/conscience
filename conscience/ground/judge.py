@@ -84,7 +84,7 @@ def evidence_hash(claim: Claim) -> str:
 
 
 def parse_answer(text: str) -> str:
-    """`yes` or `no`, allowing only case, a full stop and stray quotes or spaces."""
+    # `yes` or `no`, allowing only case, a full stop and stray quotes or spaces.
     word = text.strip().strip("\"'`*").rstrip(".!").strip().lower()
     return word if word in ("yes", "no") else "unparsed"
 

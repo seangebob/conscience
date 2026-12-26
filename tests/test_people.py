@@ -16,7 +16,7 @@ ADA, BOB = "+16135550123", "+16135550124"
 
 @pytest.fixture
 def mem(tmp_path):
-    """memory.db with M1's tables, ready for handles to be added."""
+    # memory.db with M1's tables, ready for handles to be added.
     return memory_db(tmp_path / "memory.db")
 
 
@@ -60,7 +60,7 @@ def test_contact_gives_a_name_and_joins_its_handles(mem, tmp_path):
 
 
 def test_handles_are_not_merged_without_contact_evidence(mem):
-    """Two handles of the same human stay separate until M2.6/M2.7 say otherwise."""
+    # Two handles of the same human stay separate until M2.6/M2.7 say otherwise.
     add_handle(mem, ADA)
     add_handle(mem, "ada@example.com")
     report = resolve_all(mem)
@@ -164,7 +164,7 @@ def reciprocity(conn, key):
 
 
 def test_group_messages_you_sent_are_counted_for_every_member(mem):
-    """person_messages cannot hold them — they were addressed to no one."""
+    # person_messages cannot hold them — they were addressed to no one.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     chat = add_chat(mem, [ADA, BOB])
@@ -182,7 +182,7 @@ def test_group_messages_you_sent_are_counted_for_every_member(mem):
 
 
 def test_group_silence_is_not_a_one_way_relationship(mem):
-    """Nothing direct passed either way, so there is no direction to report."""
+    # Nothing direct passed either way, so there is no direction to report.
     add_handle(mem, ADA)
     chat = add_chat(mem, [ADA])
     for _ in range(30):
@@ -193,7 +193,7 @@ def test_group_silence_is_not_a_one_way_relationship(mem):
 
 
 def test_a_lost_recipient_makes_the_sent_side_untrustworthy(mem):
-    """They wrote, nothing is recorded back, and replies were lost nearby."""
+    # They wrote, nothing is recorded back, and replies were lost nearby.
     add_handle(mem, ADA)
     for i in range(25):
         add_message(mem, sender=ADA, counterpart=ADA, ts=T0 + i * 60)
@@ -223,7 +223,7 @@ def test_a_lost_message_far_from_the_conversation_is_not_charged_to_it(mem):
 
 
 def test_one_lost_message_is_charged_to_everyone_it_could_belong_to(mem):
-    """Deliberate: we do not know whose it was, so no one is cleared by it."""
+    # Deliberate: we do not know whose it was, so no one is cleared by it.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     add_message(mem, sender=ADA, counterpart=ADA, ts=T0)

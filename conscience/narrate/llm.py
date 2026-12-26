@@ -14,8 +14,7 @@ from dataclasses import dataclass
 from conscience import failures
 
 HOST = "http://127.0.0.1:11434"
-# Re-pinned 2026-11-28 from qwen2.5:7b to the build the owner installed. No
-# narration had been written by the old pin, so no number changes meaning.
+# Changing the pin changes every narration and M7's numbers.
 MODEL = "qwen3.5:9b"
 DIGEST = "d63f830f28d515fefea546f213fca7a75e9dd5176ef51a6deabc952d1c99a911"
 MODEL_ID = f"{MODEL}@{DIGEST[:12]}"
@@ -58,7 +57,7 @@ QUIT_APP = ("Quit the Ollama app (menu bar › Quit Ollama; if it will not quit:
 
 @dataclass(frozen=True)
 class Listener:
-    """A process listening on the model's port, as lsof and ps report it."""
+    # A process listening on the model's port, as lsof and ps report it.
     pid: int
     uid: int
     executable: str
@@ -76,7 +75,7 @@ def _run(*argv: str) -> str:
 
 
 def listeners(port: int) -> list[Listener]:
-    """Every process listening on `port`, read from lsof (no DNS, no port names)."""
+    # Every process listening on `port`, read from lsof (no DNS, no port names).
     found, pid = {}, None
     for line in _run(LSOF, "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpu").splitlines():
         if line[:1] == "p" and line[1:].isdigit():
@@ -132,7 +131,7 @@ def private_problem(found: list[Listener], uid: int) -> tuple[str, str] | None:
 
 
 def confirm_private(host: str) -> None:
-    """Raise NotPrivate unless the server at `host` is confirmed private."""
+    # Raise NotPrivate unless the server at `host` is confirmed private.
     port = urllib.parse.urlsplit(host).port
     problem = private_problem(listeners(port), os.getuid()) if port else (
         f"no port in {host}, so the process serving it can't be looked up",
@@ -154,15 +153,14 @@ def _call(host: str, path: str, body: dict | None = None, timeout: float = 600) 
     data = json.dumps(body).encode("utf-8") if body is not None else None
     request = urllib.request.Request(host + path, data=data,
                                      headers={"Content-Type": "application/json"})
-    # No proxies, decided per request: a loopback request must never be handed
-    # to one, whatever the environment says by the time it is made.
+    # Never through a proxy, whatever the environment says.
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     with opener.open(request, timeout=timeout) as response:
         return json.load(response)
 
 
 class Ollama:
-    """The pinned model, checked before it is asked anything."""
+    # The pinned model, checked before it is asked anything.
 
     model_id = MODEL_ID
 
@@ -190,9 +188,8 @@ class Ollama:
 
     def generate(self, system: str, user: str, *, seed: int, think: bool = THINK,
                  num_predict: int | None = None) -> Reply:
-        # `think` and `num_predict` are for M7's judge trials only.
-        # Again for every request: a run takes minutes, and if the server stops in
-        # that time the app's can take its port. A few hundredths of a second.
+        # `think` and `num_predict` are for M7's judge trials only. The server is checked again for
+        # every request, as another can take the port mid-run.
         confirm_private(self.host)
         started = time.perf_counter()
         options = {**OPTIONS, "seed": seed}

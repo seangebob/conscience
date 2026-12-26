@@ -53,7 +53,7 @@ def _tables(conn: sqlite3.Connection) -> set[str]:
 
 
 def _contact_entity_ids(conn: sqlite3.Connection) -> list[int] | None:
-    """Z_ENT values for contacts; None means this legacy DB has no metadata."""
+    # Z_ENT values for contacts; None means this legacy DB has no metadata.
     if "Z_PRIMARYKEY" not in _tables(conn):
         return None
     return [r[0] for r in conn.execute(
@@ -74,7 +74,7 @@ def _messaging_identity(value: str, service, region: str | None) -> Identity:
 
 
 def read_db(path: Path, region: str | None = None) -> list[Contact]:
-    """Read one .abcddb into Contact records. Unreadable or empty returns []."""
+    # Read one .abcddb into Contact records. Unreadable or empty returns [].
     conn = sqlite3.connect(f"{Path(path).resolve().as_uri()}?mode=ro", uri=True)
     try:
         tables = _tables(conn)
@@ -149,7 +149,7 @@ def read_db(path: Path, region: str | None = None) -> list[Contact]:
 
 def load_contacts(conn: sqlite3.Connection, paths, region: str | None = None, *,
                   manage_transaction: bool = True) -> dict:
-    """Rebuild the contacts tables from the snapshot's Contacts databases."""
+    # Rebuild the contacts tables from the snapshot's Contacts databases.
     merged: dict[str, Contact] = {}
     counts: Counter = Counter()
     for path in paths:

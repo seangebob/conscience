@@ -11,7 +11,7 @@ from conscience.resolve.verify import Finding, _q
 
 
 def _claims(conn, found):
-    """The sentences run_checks loaded once for every check, or load them."""
+    # The sentences run_checks loaded once for every check, or load them.
     return load_claims(conn) if found is None else found
 
 
@@ -42,8 +42,7 @@ def check_the_run_adds_up(conn, found=None) -> Finding:
     stored = _q(conn, "SELECT claims FROM ground_runs ORDER BY rowid DESC LIMIT 1")
     runs = _q(conn, "SELECT count(*) FROM ground_runs")
     rows = _q(conn, "SELECT count(*) FROM claim_checks")
-    # Rows can only fall below the run's count: `narrate` replacing claims takes
-    # their checks with them. More rows than the run made cannot happen honestly.
+    # Rows can fall below the run's count, as `narrate` removes checks, but never exceed it.
     ok = runs == 1 and rows <= stored
     return Finding("one run recorded, and no check it did not make", ok,
                    f"{rows:,} checks from a run of {stored:,}" if ok else

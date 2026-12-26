@@ -29,7 +29,7 @@ def matches(text: str, grep: str) -> bool:
 
 
 def person_messages(conn: sqlite3.Connection, person_id: int, f: Filters) -> list[tuple]:
-    """(id, ts_unix, chat_kind, is_from_me, chat name, text), oldest first."""
+    # (id, ts_unix, chat_kind, is_from_me, chat name, text), oldest first.
     sql = ("SELECT m.id, m.ts_unix, m.chat_kind, m.is_from_me, c.name, m.text"
            " FROM person_messages pm JOIN messages m ON m.id = pm.message_id"
            " LEFT JOIN chats c ON c.id = m.chat_id"

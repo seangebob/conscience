@@ -12,7 +12,7 @@ from conscience import netguard  # noqa: E402
 
 @pytest.fixture(autouse=True)
 def no_network():
-    """Every test runs with outbound networking disabled."""
+    # Every test runs with outbound networking disabled.
     netguard.install()
     yield
     netguard.uninstall()

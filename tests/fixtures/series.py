@@ -10,12 +10,11 @@ SHAPES = ("steady", "faded", "new", "reawakened", "seasonal")
 
 
 def _week_counts(on: np.ndarray, rng: np.random.Generator) -> np.ndarray:
-    """A hurdle model: is the week active at all, then how many messages."""
+    # A hurdle model: is the week active at all, then how many messages.
     on_p = rng.uniform(0.2, 0.5)          # share of weeks active while "on"
     off_p = rng.uniform(0.0, 0.02)        # the stray message while "off"
     mu = rng.lognormal(math.log(12), 0.8)  # messages in an active week
-    # Negative binomial with variance/mean spread from ~10 to ~100: the real
-    # data's tail is where a detector goes wrong, so it must be in here too.
+    # Variance/mean from ~10 to ~100: the tail is where a detector goes wrong.
     r = max(mu / rng.lognormal(math.log(25), 0.8), 0.02)
     counts = np.zeros(len(on), dtype=int)
     for week, is_on in enumerate(on):
@@ -28,7 +27,7 @@ def _week_counts(on: np.ndarray, rng: np.random.Generator) -> np.ndarray:
 
 
 def synthetic(shape: str, rng: np.random.Generator, weeks: int = WEEKS):
-    """(counts, true on/off per week, the weeks where it switched)."""
+    # (counts, true on/off per week, the weeks where it switched).
     on = np.zeros(weeks, dtype=bool)
     if shape == "steady":
         on[:] = True

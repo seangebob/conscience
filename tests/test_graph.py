@@ -77,7 +77,7 @@ def test_every_real_person_becomes_a_node(mem):
 
 
 def test_organizations_are_not_in_the_graph(mem):
-    """M2.5 keeps services out of relationships; the graph inherits that."""
+    # M2.5 keeps services out of relationships; the graph inherits that.
     add_handle(mem, ADA)
     add_handle(mem, "262966")
     add_message(mem, sender="262966", counterpart="262966")
@@ -87,7 +87,7 @@ def test_organizations_are_not_in_the_graph(mem):
 
 
 def test_two_people_sharing_a_name_stay_two_nodes(mem, tmp_path):
-    """Names are not identity — the unique index is on the person, not the label."""
+    # Names are not identity — the unique index is on the person, not the label.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     mem.execute("UPDATE handles SET region = 'CA'")
@@ -129,7 +129,7 @@ def test_evidence_is_capped_but_the_count_is_not(mem):
 
 
 def test_a_group_message_you_sent_is_not_a_message_to_anyone(mem):
-    """The trap M2 exposed: it would invent a reply to every member."""
+    # The trap M2 exposed: it would invent a reply to every member.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     chat = add_chat(mem, [ADA, BOB])
@@ -140,7 +140,7 @@ def test_a_group_message_you_sent_is_not_a_message_to_anyone(mem):
 
 
 def test_edge_weights_are_the_direct_counts_m2_recorded(mem):
-    """The graph may not invent traffic M2 did not count."""
+    # The graph may not invent traffic M2 did not count.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     for i in range(4):
@@ -195,7 +195,7 @@ def test_co_presence_is_stored_once(mem):
 
 
 def test_someone_who_never_posted_is_not_co_present(mem):
-    """Membership is not presence: evidence has to be a message."""
+    # Membership is not presence: evidence has to be a message.
     add_handle(mem, ADA)
     add_handle(mem, BOB)
     chat = add_chat(mem, [ADA, BOB])
@@ -380,15 +380,13 @@ def test_every_derived_table_is_also_torn_down():
             continue
         package = importlib.import_module(f"conscience.{layer.name}")
         for info in pkgutil.iter_modules(package.__path__):
-            # "export 2.py" is a sync tool's copy, not a module: no import
-            # statement can name it, so nothing in conscience runs it.
+            # "export 2.py" is a sync tool's copy, not a module.
             if not info.name.isidentifier():
                 continue
             module = importlib.import_module(f"{package.__name__}.{info.name}")
             statements += getattr(module, "SCHEMA", [])
     assert statements, "found no schemas at all — the discovery is broken, not the list"
-    # "IF NOT EXISTS" is not a table: a layer that keeps its tables across runs
-    # (M6's narrations) must still be torn down when M1 or M2 is rebuilt.
+    # Tables made with IF NOT EXISTS must be torn down too.
     created = {m.group(2) for stmt in statements
                for m in [re.match(r"\s*CREATE (TABLE|VIEW)\s+(?:IF NOT EXISTS\s+)?(\w+)", stmt)]
                if m}
@@ -397,7 +395,7 @@ def test_every_derived_table_is_also_torn_down():
 
 
 def test_the_whole_chain_runs_in_order_and_again(tmp_path):
-    """Ingest, resolve, graph — then ingest again with a graph already there."""
+    # Ingest, resolve, graph — then ingest again with a graph already there.
     from conscience.db import open_memory, open_snapshot
     from conscience.ingest.pipeline import ingest
     from conscience.sources.imessage import STYLE_DIRECT, IMessageSource
@@ -454,8 +452,7 @@ def test_rebuilding_the_people_takes_the_extracted_places_too(mem):
 
 
 def test_re_ingesting_is_not_blocked_by_the_graph(mem, tmp_path):
-    # Message ids are handed out afresh by ingest, so stored evidence would point at whatever
-    # message inherited the number.
+    # Ingest renumbers messages, so old evidence would point at the wrong ones.
     from conscience.ingest.pipeline import SCHEMA
 
     add_handle(mem, ADA)

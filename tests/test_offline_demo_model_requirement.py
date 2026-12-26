@@ -88,8 +88,7 @@ def test_offline_demo_runs_both_model_stages_when_the_pinned_model_is_there(tmp_
 
 
 def test_offline_demo_fails_when_the_model_is_gone_by_the_time_ground_asks(tmp_path):
-    # The model passes the check before the run and answers narrate, then is gone when ground
-    # starts: ground must fail, not fall back to similarity.
+    # The model goes away before ground starts: ground must fail.
     result = _offline_demo(tmp_path, "gone at ground")
     assert result.returncode != 0, result.stdout + result.stderr
     assert "=== narrate\n" in result.stdout and "=== ground\n" in result.stdout

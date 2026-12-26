@@ -132,7 +132,7 @@ def test_typos_are_reported_not_silently_ignored(mem):
 
 
 def m1_state(conn):
-    """Everything M1 owns, as one comparable value."""
+    # Everything M1 owns, as one comparable value.
     conn.row_factory = None
     return {table: conn.execute(f"SELECT * FROM {table}").fetchall()
             for table in ("chats", "chat_members", "handles", "messages",

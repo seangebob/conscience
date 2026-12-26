@@ -15,8 +15,7 @@ MEMORY_DB = DATA_DIR / "memory.db"
 OVERRIDES = DATA_DIR / "overrides.toml"   # your corrections (M2.7); holds handles, so it lives with the data
 
 
-# Set on folders managed by a File Provider: iCloud Drive (incl. Desktop &
-# Documents sync), Dropbox, Google Drive, OneDrive.
+# Set on folders synced by iCloud Drive, Dropbox, Google Drive or OneDrive.
 SYNC_MARKER = "com.apple.file-provider-domain-id"
 _SYNCED_DIRS = ("/Library/Mobile Documents/", "/Library/CloudStorage/")
 
@@ -65,7 +64,7 @@ def file_sha256(path: Path) -> str:
 
 
 def open_snapshot(path: Path = CHAT_DB) -> sqlite3.Connection:
-    """Open a snapshot read-only. Writes raise sqlite3.OperationalError."""
+    # Open a snapshot read-only. Writes raise sqlite3.OperationalError.
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(
@@ -81,8 +80,7 @@ def open_memory(path: Path = MEMORY_DB) -> sqlite3.Connection:
     path = Path(path).expanduser().resolve()
     ensure_local(path)
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    # This is the data directory, including existing installations. Read-only
-    # snapshots are private too: removing write bits alone never protected reads.
+    # Owner-only, for existing installations too.
     path.parent.chmod(0o700)
     fd = os.open(path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW, 0o600)
     try:

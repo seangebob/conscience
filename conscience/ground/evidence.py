@@ -29,11 +29,11 @@ class Claim:
 
     @property
     def evidence(self) -> str:
-        """The cited messages, one per line, speaker first: what tier 1 embeds."""
+        # The cited messages, one per line, speaker first: what tier 1 embeds.
         return "\n".join(f"{c.speaker}: {c.text}" for c in self.cited)
 
     def shown(self, indent: str = "") -> str:
-        """The cited messages as the prompt showed them: numbered, under their date."""
+        # The cited messages as the prompt showed them: numbered, under their date.
         lines, day = [], None
         for c in self.cited:
             if c.day != day:
@@ -49,7 +49,7 @@ def claim_key(text: str, sources: list[tuple[str, str]]) -> str:
 
 
 def _speaker(kind: str, person_id: int, mine, author, names: dict) -> str:
-    """The prompt's rule for who said it, kept in step with narrate/prompt.py."""
+    # The prompt's rule for who said it, kept in step with narrate/prompt.py.
     if mine:
         return "you"
     if kind == "direct" or author == person_id:
@@ -75,8 +75,7 @@ def claims(conn: sqlite3.Connection) -> list[Claim]:
             " FROM narration_messages nm JOIN messages m ON m.id = nm.message_id"
             " LEFT JOIN person_messages pm ON pm.message_id = m.id"):
         shown.setdefault((pid, kind, mid), tuple(rest))
-    # Narrations from before the shown lines were kept: each message's window
-    # start, all in one query rather than one per citation.
+    # Older narrations: each message's window start, in one query.
     starts = _window_starts(conn) if any(r[2] is None for r in shown.values()) else {}
     out = []
     for person_id, kind, position, text, raw in rows:

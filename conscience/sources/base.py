@@ -13,7 +13,7 @@ MISS_REASONS = ("no_text", "decode_failed", "unknown_recipient", "unknown_sender
 
 @dataclass(frozen=True)
 class ChatRecord:
-    """A conversation. `source_id` is unique within the source, any format."""
+    # A conversation. `source_id` is unique within the source, any format.
 
     source_id: str
     kind: str                                  # direct | group
@@ -26,7 +26,7 @@ class ChatRecord:
 
 @dataclass(frozen=True)
 class MessageRecord:
-    """One message, already resolved to a chat, a direction, and its text."""
+    # One message, already resolved to a chat, a direction, and its text.
 
     source_id: str
     ts_unix: int
@@ -63,7 +63,7 @@ class SourceData:
 
 @runtime_checkable
 class Source(Protocol):
-    """Read a history into canonical records. No database writes."""
+    # Read a history into canonical records. No database writes.
 
     name: str
 

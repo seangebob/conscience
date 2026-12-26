@@ -94,7 +94,7 @@ _KIND_OF_KEY = {PHONE: PERSON, EMAIL: PERSON, USERNAME: PERSON, SHORT_CODE: ORGA
 
 
 def _kind_for(key_kinds: set[str]) -> str:
-    """A person is a person if any of their handles could belong to a human."""
+    # A person is a person if any of their handles could belong to a human.
     kinds = {_KIND_OF_KEY.get(k, UNKNOWN) for k in key_kinds}
     if PERSON in kinds:
         return PERSON
@@ -231,7 +231,7 @@ def _groups_to_confirm(contact_ids_by_key: dict[str, set[int]], names, kinds, so
 
 
 def _still_to_confirm(conn: sqlite3.Connection, groups: list[tuple[int, set[str]]]):
-    """Drop the groups the owner has already confirmed: one named person holds every key."""
+    # Drop the groups the owner has already confirmed: one named person holds every key.
     if not _has_table(conn, "person_handles"):
         return groups
     left = []
@@ -269,7 +269,7 @@ def cards_to_confirm(conn: sqlite3.Connection) -> list[tuple[str, list[str]]]:
 
 def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *,
                  manage_transaction: bool = True) -> dict:
-    """Rebuild persons / person_handles from handle_keys, contacts and overrides."""
+    # Rebuild persons / person_handles from handle_keys, contacts and overrides.
     overrides = validate_overrides(overrides or Overrides())
     conn.row_factory = sqlite3.Row
     key_kinds: dict[str, str] = {}
@@ -309,8 +309,7 @@ def build_people(conn: sqlite3.Connection, overrides: Overrides | None = None, *
         if len(contact_ids) == 1
     }
 
-    # Contacts is strong identity evidence: if any handle on a card is known to
-    # be the owner, every handle on that same card belongs to the self group.
+    # If one handle on a card is the owner's, they all are.
     self_contact_ids = {contact_of_key[key] for key in self_keys if key in contact_of_key}
     self_keys |= {
         key for key, contact_id in contact_of_key.items() if contact_id in self_contact_ids

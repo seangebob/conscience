@@ -46,8 +46,7 @@ def ts(day: str, hour: int = 12) -> int:
 
 @pytest.fixture
 def mixed(tmp_path):
-    # Direct and group chats, unlinked messages, a handle no one resolves to, text that is not plain
-    # ASCII, and a message with no text.
+    # Direct, group and unlinked messages, an unknown handle, non-ASCII text, and no text.
     conn = memory_db(tmp_path / "memory.db")
     for raw in (ADA, BOB):
         add_handle(conn, raw)
@@ -159,7 +158,7 @@ def read_script(path: Path, head: str):
 
 
 def read_chunk(path: Path) -> tuple[int, str, list]:
-    """(number, generation, rows) from a messages-NNNN.js."""
+    # (number, generation, rows) from a messages-NNNN.js.
     raw = path.read_text()
     m = re.fullmatch(r'window\.CONSCIENCE_CHUNK\((\d+), "(\w+)", (.*)\);\n', raw, flags=re.DOTALL)
     assert raw.isascii() and m, raw[:80]
@@ -281,7 +280,7 @@ SHOWN = """
 
 
 def ask(**f) -> str:
-    """JS setting the filter inputs, as typing would, and waiting for the page."""
+    # JS setting the filter inputs, as typing would, and waiting for the page.
     lines = [f'page.ids["ex-{k}"].value = {json.dumps(v)};' for k, v in
              {"text": f.get("grep", ""), "from": f.get("start", ""), "to": f.get("end", ""),
               "who": f.get("who", "both"), "kind": f.get("chat", "all")}.items()]
@@ -494,13 +493,12 @@ def test_300000_messages_are_read_a_chunk_and_drawn_a_page_at_a_time(tmp_path):
     assert seen["first"]["read"] == 60 and seen["first"]["drawn"] == 100       # every chunk, still one page
     assert f"{expected:,} matches" in seen["first"]["status"]
     assert seen["listed"] == 101                                               # 100 and "show more"
-    # Generous bounds for a slow machine; on the one it was written on these
-    # take about a tenth of that (docs/scaling.md).
+    # Generous bounds for a slow machine (docs/scaling.md).
     assert seen["opened"]["ms"] < 2000 and seen["first"]["ms"] < 15000 and seen["again"]["ms"] < 5000
 
 
 def test_the_export_of_300000_messages_takes_seconds(tmp_path):
-    """explore.build on a memory.db that size: one pass, no query per message."""
+    # explore.build on a memory.db that size: one pass, no query per message.
     conn = memory_db(tmp_path / "memory.db")
     for i in range(400):
         add_handle(conn, f"+1613555{i:04d}")
@@ -604,7 +602,7 @@ def test_a_page_reloaded_while_it_is_written_says_reload(mixed, tmp_path):
 
 @needs_node
 def test_the_same_export_reads_as_before(mixed, tmp_path, monkeypatch):
-    """Nothing written again: every chunk is its own and is read."""
+    # Nothing written again: every chunk is its own and is read.
     monkeypatch.setattr(explore, "CHUNK", 3)
     folder = tmp_path / "visual"
     visual.write(mixed, folder, messages=True)

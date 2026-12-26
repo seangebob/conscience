@@ -70,14 +70,14 @@ SCHEMA = [
 
 
 def verdict(similarity: float, judge: str | None, low: float) -> tuple[str, int]:
-    """What a sentence is called, and which tier called it."""
+    # What a sentence is called, and which tier called it.
     if similarity < low:
         return "unsupported", 1
     return {"yes": "supported", "no": "unsupported"}.get(judge, "undecided"), 2
 
 
 def similarities(found: list[Claim], embedder) -> list[float]:
-    """Cosine between each sentence and its cited messages. Unit vectors: a dot product."""
+    # Cosine between each sentence and its cited messages. Unit vectors: a dot product.
     if not found:
         return []
     vectors = np.asarray(embedder.encode([c.text for c in found] + [c.evidence for c in found]))
@@ -86,7 +86,7 @@ def similarities(found: list[Claim], embedder) -> list[float]:
 
 
 def verifier_passes(conn: sqlite3.Connection) -> bool | None:
-    """Whether the last run's verifier met the bar: True, False, or None if not calibrated."""
+    # Whether the last run's verifier met the bar: True, False, or None if not calibrated.
     row = conn.execute("SELECT calibrated, agreement, baseline FROM ground_runs"
                        " ORDER BY rowid DESC LIMIT 1").fetchone()
     if not row or not row[0]:
@@ -244,7 +244,7 @@ def report(conn: sqlite3.Connection, found: list[Claim] | None = None) -> dict:
 
 
 def _m6(conn) -> dict:
-    """What happened before any check: the lines the narrator wrote that M6 refused."""
+    # What happened before any check: the lines the narrator wrote that M6 refused.
     lines = conn.execute(
         "SELECT coalesce(sum(accepted + rejected), 0) FROM narration_attempts").fetchone()[0]
     refused = conn.execute(
@@ -330,8 +330,7 @@ def format_report(r: dict) -> str:
            if f["not_shown"] else " — none in the held-out half, so catching is untested"),
         f"  flagged {f['false_alarms']:,} of the {f['shown']:,} you said are shown, by mistake"
         + ("" if f["shown"] else " — none in the held-out half, so accepting is untested"),
-        # With one kind of label held out, "balanced" is only agreement on that
-        # kind: printed as balanced accuracy it reads as a measurement it is not.
+        # With only one kind of label held out, this is not a balanced score.
         (f"  balanced accuracy {pct(f['balanced'])}   similarity alone {pct(f['similarity_alone'])}"
          + ("" if f["judge_alone"] is None else f"   judge alone {pct(f['judge_alone'])}"))
         if f["not_shown"] and f["shown"] else
@@ -341,8 +340,7 @@ def format_report(r: dict) -> str:
            ": above it only by calling things supported" if not beats else
            ": never tested on a sentence you said is shown"),
         "",
-        # A verifier below the bar has not shown it can tell the two kinds apart,
-        # so its count is not a rate of anything: say so rather than print it as one.
+        # Below the bar, the count is not a rate: say so.
         (f"BY THE VERIFIER: {unsupported:,} of {r['claims']:,} sentences"
          f" ({pct(unsupported / r['claims'])}) are not shown by the messages they cite"
          + (f"; {r['undecided']:,} undecided" if r["undecided"] else ""))

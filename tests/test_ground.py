@@ -114,7 +114,7 @@ def test_a_narration_from_before_the_lines_were_kept_is_rebuilt_then_filled_in(n
 
 
 def test_an_older_table_gains_the_shown_columns(story):
-    """narration_messages made before the columns existed gets them, empty."""
+    # narration_messages made before the columns existed gets them, empty.
     story.execute("""CREATE TABLE narration_messages (person_id INTEGER NOT NULL,
         chat_kind TEXT NOT NULL, number INTEGER NOT NULL, message_id INTEGER NOT NULL,
         PRIMARY KEY (person_id, chat_kind, number))""")
@@ -149,7 +149,7 @@ def test_the_key_is_the_sentence_and_the_sources_own_ids_in_any_order():
 
 
 def test_the_key_survives_message_ids_being_handed_out_again(narrated):
-    """`ingest` renumbers every message; the owner's labels must not notice."""
+    # `ingest` renumbers every message; the owner's labels must not notice.
     before = {(c.person_id, c.chat_kind, c.position): c.key for c in claims(narrated)}
     narrated.execute("PRAGMA foreign_keys = OFF")
     narrated.execute("PRAGMA defer_foreign_keys = ON")
@@ -267,7 +267,7 @@ def failed(conn):
 
 
 def unlabelled_only(conn):
-    """Nothing open but the review asking for the owner's labels."""
+    # Nothing open but the review asking for the owner's labels.
     return {f.name for f in verify_ground.run_checks(conn) if not f.ok} == {
         "enough of your labels to calibrate the verifier"}
 
@@ -338,8 +338,7 @@ def test_ground_prints_counts_and_never_what_was_written(story, tmp_path, monkey
 
 def test_ground_require_model_fails_without_it_and_checks_nothing(story, tmp_path, monkeypatch,
                                                                   capsys):
-    # The recorded demo asks for this: similarity alone must not pass for a model-backed check, so a
-    # missing model stops ground before it checks.
+    # A missing model must stop ground, not leave similarity to stand in for it.
     import conscience.db
     import conscience.retrieve.embed as embed
     from conscience.__main__ import main
@@ -381,7 +380,7 @@ def closed_port() -> int:
 # --- tier 2: the judge -------------------------------------------------------------------
 
 class FakeJudge:
-    """Scripted yes/no answers, by statement; records every question. Never a real model."""
+    # Scripted yes/no answers, by statement; records every question. Never a real model.
     model_id = "fake-judge@test"
 
     def __init__(self, answers=None, default="yes"):
@@ -423,7 +422,7 @@ def test_the_judge_is_shown_the_sentence_and_only_its_cited_messages(narrated):
 
 
 def test_the_judge_decides_everything_similarity_does_not_reject(narrated):
-    """High similarity is no defence: an on-topic sentence can still be false."""
+    # High similarity is no defence: an on-topic sentence can still be false.
     scripted = Scripted(narrated, {FIRST: 0.9, SECOND: 0.1})
     fake = FakeJudge({FIRST: "no", SECOND: "yes"})
     r = ground(narrated, scripted, fake)
@@ -488,7 +487,7 @@ def test_a_changed_source_is_asked_about_again_and_only_there(narrated):
 
 
 def test_answers_survive_a_rebuild_and_go_when_their_sentence_does(narrated):
-    """Kept across M1/M2 like the embedding cache — but nothing about a sentence outlives it."""
+    # Kept across M1/M2 like the embedding cache — but nothing about a sentence outlives it.
     import re
 
     from conscience.derived import DERIVED_OBJECTS
@@ -729,7 +728,7 @@ def test_the_order_is_a_fixed_shuffle_whatever_order_the_sentences_come_in(narra
 
 
 def test_each_label_is_saved_the_moment_it_is_given(narrated):
-    """Seen from another connection mid-session: a crash after an answer loses nothing."""
+    # Seen from another connection mid-session: a crash after an answer loses nothing.
     import sqlite3
 
     narrated.isolation_level = ""                 # as a fresh connection opens
@@ -756,7 +755,7 @@ from conscience.ground.calibrate import Labelled, fit, held_out, wilson  # noqa:
 
 
 def keys(n, side):
-    """n claim keys that fall on the given side of the split."""
+    # n claim keys that fall on the given side of the split.
     out, i = [], 0
     while len(out) < n:
         k = f"key-{i}"
@@ -783,7 +782,7 @@ def test_the_interval_is_wilsons():
 
 
 def separable(k, i):
-    """Low similarity unsupported, high supported, the middle told apart by a correct judge."""
+    # Low similarity unsupported, high supported, the middle told apart by a correct judge.
     band = i % 3
     sim = (0.1, 0.45, 0.8)[band] + (i % 7) / 100
     label = "unsupported" if band == 0 or (band == 1 and i % 2) else "supported"
@@ -804,7 +803,7 @@ def test_with_equal_scores_the_judge_decides_the_most():
 
 
 def test_the_fit_never_sees_the_held_out_half():
-    """Held-out labels that contradict everything cannot move the cut."""
+    # Held-out labels that contradict everything cannot move the cut.
     def wrong_judge(k, i):          # the judge says yes to all; only similarity can reject
         r = separable(k, i)
         return Labelled(k, r.similarity, "yes", r.label)
@@ -845,7 +844,7 @@ def test_without_a_judge_nothing_is_called_supported():
 
 
 def test_a_verifier_never_tested_on_a_shown_sentence_does_not_pass():
-    """Only "not shown" labels held out: calling everything unsupported agrees 100%."""
+    # Only "not shown" labels held out: calling everything unsupported agrees 100%.
     every_no = lambda k, i: Labelled(k, 0.1 + (i % 7) / 100, "no", "unsupported")  # noqa: E731
     f = fit(rows_for(False, 30, separable) + rows_for(True, 30, every_no))
     assert f.agreement == 1.0 and f.baseline == 0.0 and f.false_alarms == (0, 0)
@@ -868,7 +867,7 @@ SIX = "\n".join(f"You and them talked about topic number {n} together. [{n}]" fo
 
 @pytest.fixture
 def many(story, monkeypatch):
-    """Twelve sentences, every one labelled, and a minimum low enough to fit them."""
+    # Twelve sentences, every one labelled, and a minimum low enough to fit them.
     build_selections(story, model_id=FAKE)
     narrate(story, FakeLLM([SIX] * 4))
     found = claims(story)
@@ -913,8 +912,7 @@ def test_m6s_refusals_are_counted_before_any_check(many):
     narrate(many, type("Newer", (FakeLLM,), {"model_id": "fake-llm@newer"})(
         [SIX + "\nYou grew close."] * 8))
     text = checks.format_report(ground(many, FakeEmbedder(), judged_right(many)))
-    # Every attempt has an uncited line, so each narration is asked 3 times: 2 x 3 x 7
-    # lines, one refused in each — all attempts count, not only the one kept.
+    # 2 narrations x 3 attempts x 7 lines, one refused in each: every attempt counts.
     assert "the narrator wrote 42 lines; 6 (14%) were refused" in text
 
 
@@ -1015,8 +1013,7 @@ def test_the_ungrounded_count_adds_both_tiers():
 
 
 def test_a_fit_that_switches_similarity_off_says_so_not_a_cut_of_minus_one():
-    # With no "not shown" label, every cut above -1 only rejects sentences the owner accepted, so
-    # the fit switches similarity off.
+    # With no "not shown" label, the fit switches similarity off.
     from conscience.ground.calibrate import NEVER_BELOW
 
     r = {"claims": 10, "narrations": 2, "quantiles": [0.1, 0.5, 0.9],
@@ -1057,7 +1054,7 @@ def lopsided(k, i):
 
 
 def test_the_fit_weighs_both_kinds_of_label_equally():
-    """Plain agreement would let the 1-in-10 "not shown" be thrown away; balanced cannot."""
+    # Plain agreement would let the 1-in-10 "not shown" be thrown away; balanced cannot.
     def judge_wrong_on_negatives(k, i):
         r = lopsided(k, i)
         return Labelled(k, 0.2 if r.label == "unsupported" else r.similarity, "yes", r.label)
@@ -1178,7 +1175,7 @@ def test_the_stored_catches_and_false_alarms_reach_the_report(many):
 
 
 def test_a_verifier_below_the_bar_on_its_own_merits_gives_no_rate(many):
-    """The real first run: harsh judge, worse than chance. Its count is not a number."""
+    # The real first run: harsh judge, worse than chance. Its count is not a number.
     text = checks.format_report(ground(many, FakeEmbedder(), FakeJudge(default="no")))
     assert "BELOW the 85% bar" in text
     assert "BY THE VERIFIER: not a measurement" in text
@@ -1219,8 +1216,7 @@ def test_an_uncalibrated_verifier_shows_flags_not_catches(narrated):
 
 @pytest.mark.parametrize("answer", ["y", "d"])
 def test_examples_after_a_label_changes_show_flags_not_catches(many, answer):
-    # The pass was scored on labels that have since changed: no catch is confirmed until `ground`
-    # runs again.
+    # The labels have changed, so no catch is confirmed until `ground` runs again.
     ground(many, FakeEmbedder(), judged_right(many))
     assert "Caught by the verifier" in examples(many)
     review(many, [answer, "q"], only="n")
@@ -1241,7 +1237,7 @@ def test_examples_of_a_failed_run_whose_labels_changed_say_so(many):
 
 
 def test_a_label_change_that_leaves_cut_and_agreement_alone_is_still_stale(many, monkeypatch):
-    """One label fewer on the fitting side: the held-out score cannot move."""
+    # One label fewer on the fitting side: the held-out score cannot move.
     monkeypatch.setattr(gold, "MINIMUM", 5)
     ground(many, FakeEmbedder(), judged_right(many))
     key = next(c.key for c in claims(many) if not held_out(c.key))
@@ -1252,7 +1248,7 @@ def test_a_label_change_that_leaves_cut_and_agreement_alone_is_still_stale(many,
 
 
 def _unlabel(conn, claim):
-    """Take one label away; returns what puts it back."""
+    # Take one label away; returns what puts it back.
     rows = {name: conn.execute(f"SELECT * FROM {name} WHERE claim_key = ?", (claim.key,)).fetchall()
             for name in ("gold_labels", "gold_answers")}
     for name in rows:
@@ -1268,7 +1264,7 @@ def _unlabel(conn, claim):
 def test_a_label_swapped_for_one_that_scores_the_same_is_stale(many):
     # Every number stays the same, but the new label was never in the calibration.
     class Alike(FakeEmbedder):
-        """Every sentence equally like its sources, so no score tells two labels apart."""
+        # Every sentence equally like its sources, so no score tells two labels apart.
         def encode(self, texts):
             return np.tile([1.0, 0.0], (len(texts), 1))
 
@@ -1465,7 +1461,7 @@ def test_answers_are_read_in_any_case(narrated):
 # --- judge-2: the dates the narrator saw ---------------------------------------------------
 
 def heading_above(prompt: str, line: str) -> str:
-    """The date heading the prompt shows above a numbered line."""
+    # The date heading the prompt shows above a numbered line.
     lines = prompt.splitlines()
     i = lines.index(line)
     return next(x for x in reversed(lines[:i]) if x and not x.startswith("["))
@@ -1549,7 +1545,7 @@ from conscience.ground import trial  # noqa: E402
 
 
 class ByWording(FakeJudge):
-    """Answers by which question it is asked: the fair wording says yes, the rest no."""
+    # Answers by which question it is asked: the fair wording says yes, the rest no.
     def generate(self, system, user, *, seed, **options):
         super().generate(system, user, seed=seed, **options)
         return Reply("yes" if system == trial.FAIR_SYSTEM else "no", "stop", 80, 1, 0.01)
@@ -1697,8 +1693,7 @@ def test_the_answer_cache_key_does_not_depend_on_the_wording(narrated, monkeypat
 # --- a label answers for the evidence it was given on -------------------------------------
 
 def _edit_and_narrate_again(conn):
-    # Edit the message behind number 1 and narrate again: the same sentences, citing the same
-    # messages, now showing other text.
+    # Edit message 1 and narrate again: same sentences and citations, new text.
     before = {c.key: c.shown() for c in claims(conn)}
     conn.execute("UPDATE messages SET text = 'edited after the fact' WHERE id ="
                  " (SELECT message_id FROM narration_messages WHERE number = 1 LIMIT 1)")
@@ -1709,7 +1704,7 @@ def _edit_and_narrate_again(conn):
 
 
 def test_a_label_stops_counting_when_its_cited_text_changes(narrated):
-    """Before anything is narrated again: the label was given on other text."""
+    # Before anything is narrated again: the label was given on other text.
     label(narrated, ["y"])
     assert gold.counts(narrated)["labelled"] == 1
     c = next(c for c in claims(narrated) if c.key in gold.labels(narrated))
@@ -1832,8 +1827,7 @@ def test_the_command_says_the_sentences_changed(narrated, tmp_path, monkeypatch,
 
 
 def test_one_check_reads_the_sentences_twice_and_no_citation_alone(narrated):
-    # Once to check them, once to see they did not change before the verdicts are kept: never once
-    # per citation, nor again for the report.
+    # Once to check and once to confirm nothing changed, never per citation.
     statements = []
     narrated.set_trace_callback(statements.append)
     ground(narrated, FakeEmbedder(), FakeJudge())
@@ -1955,7 +1949,7 @@ def test_a_label_applies_to_the_claim_showing_its_evidence():
 
 
 def _as_before_fingerprints(conn):
-    """A database from before this change: no shown lines kept, no fingerprints."""
+    # A database from before this change: no shown lines kept, no fingerprints.
     conn.execute("UPDATE narration_messages SET speaker = NULL, text = NULL, day = NULL")
     conn.execute("DELETE FROM gold_answers")
 
@@ -2179,8 +2173,7 @@ def test_both_showings_count_in_calibration_and_trials(narrated):
 
 
 def test_one_answer_for_a_sentence_shown_alike_twice_counts_both(narrated):
-    # Two sentences show the same evidence: one answer labels both, and the session says so in its
-    # count.
+    # One answer labels both, and the count says so.
     _twins(narrated, differ=False)
     found = claims(narrated)
     added, out = label(narrated, ["y"] * len(gold.pending(narrated)))

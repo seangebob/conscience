@@ -21,7 +21,7 @@ def _month(ts: int) -> str:
 
 
 def describe(anchor: str, changes: dict[int, tuple[str, int]]) -> str:
-    """What an anchor means, in words: "last before it went quiet, Mar 2025"."""
+    # What an anchor means, in words: "last before it went quiet, Mar 2025".
     if not anchor.startswith("change:"):
         return MOMENTS.get(anchor, anchor)
     _, week, side = anchor.split(":")
@@ -31,7 +31,7 @@ def describe(anchor: str, changes: dict[int, tuple[str, int]]) -> str:
 
 
 def show_person(conn: sqlite3.Connection, query: str, out=None) -> int:
-    """Every window picked for one person, oldest first, each with why."""
+    # Every window picked for one person, oldest first, each with why.
     out = out or sys.stdout
     pid, found = find_person(conn, query, out)
     if pid is None:

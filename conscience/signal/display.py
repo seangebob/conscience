@@ -9,7 +9,7 @@ COLUMNS = 38
 
 
 def sparkline(weekly: list[int], columns: int = COLUMNS) -> str:
-    """One character per stretch of weeks; height is how many of them were active."""
+    # One character per stretch of weeks; height is how many of them were active.
     n = len(weekly)
     if n == 0:
         return ""
@@ -23,7 +23,7 @@ def sparkline(weekly: list[int], columns: int = COLUMNS) -> str:
 
 
 def markers(weeks: list[int], n: int, columns: int = COLUMNS) -> str:
-    """A caret under the stretch where each changepoint falls."""
+    # A caret under the stretch where each changepoint falls.
     columns = min(columns, n) if n else columns
     line = [" "] * columns
     for w in weeks:
@@ -32,7 +32,7 @@ def markers(weeks: list[int], n: int, columns: int = COLUMNS) -> str:
 
 
 def week_label(week_start: int) -> str:
-    """The Monday a week begins on, as a calendar date rather than a moment."""
+    # The Monday a week begins on, as a calendar date rather than a moment.
     return datetime.fromtimestamp(week_start, timezone.utc).strftime("%Y-%m-%d")
 
 
@@ -42,8 +42,7 @@ def local_time(ts: int) -> str:
 
 def snippet(text: str | None, width: int = 70) -> str:
     if not text:
-        # Reactions never reach here — M1 skips them — so a text-less message
-        # is an attachment, sticker or sketch.
+        # M1 skips reactions, so no text means an attachment, sticker or sketch.
         return "(no text: an attachment, sticker or sketch)"
     flat = " ".join(text.split())
     return f'"{flat[:width - 1]}…"' if len(flat) > width else f'"{flat}"'
@@ -80,7 +79,7 @@ def _month(week_start: int) -> str:
 
 
 def _chat_label(conn, person_id: int, lo: int, hi: int) -> str | None:
-    """The group chat most of their messages in [lo, hi) went to."""
+    # The group chat most of their messages in [lo, hi) went to.
     rows = conn.execute(
         "SELECT m.chat_id, count(*) FROM person_messages pm JOIN messages m ON m.id = pm.message_id"
         " WHERE pm.person_id = ? AND pm.chat_kind = 'group' AND pm.ts_unix >= ? AND pm.ts_unix < ?"
@@ -134,7 +133,7 @@ def _quote(conn, label: str, message_id: int | None, out) -> None:
 
 
 def show_list(conn: sqlite3.Connection, n: int, out=None) -> int:
-    """Every shaped relationship, busiest first, numbered for the owner to judge."""
+    # Every shaped relationship, busiest first, numbered for the owner to judge.
     out = out or sys.stdout
     rows = conn.execute(
         "SELECT s.person_id, s.chat_kind, s.shape, s.why, s.weeks_analysed, r.messages"
@@ -184,8 +183,7 @@ def find_person(conn: sqlite3.Connection, query: str, out) -> tuple[int | None, 
         keys = [key.casefold() for key in keys.split("\x1f")]
         if wanted in name or any(wanted in key for key in keys):
             matches.append(pid)
-            # A whole name or handle beats a piece of one: a contact called
-            # "Ar" must stay findable however many names contain "ar".
+            # A whole name beats part of one, so a contact called "Ar" can be found.
             if wanted == name or any(wanted in (key, key.partition(":")[2]) for key in keys):
                 exact.append(pid)
     if not matches:
@@ -198,8 +196,7 @@ def find_person(conn: sqlite3.Connection, query: str, out) -> tuple[int | None, 
               file=out)
         return exact[0], 1
     if len(matches) > 1:
-        # Each with a handle, since two people can share a name; the handle is
-        # what tells them apart, and typing it picks exactly one.
+        # Shown with a handle, since two people can share a name.
         shown = exact if exact else matches
         print(f"{len(shown)} people match {query!r}{' exactly' if exact else ''}"
               " — be more specific, or type a phone number or email from this list:", file=out)
@@ -212,13 +209,13 @@ def find_person(conn: sqlite3.Connection, query: str, out) -> tuple[int | None, 
 
 
 def _handles(conn, person_id: int) -> str:
-    """A person's handles, scheme dropped: the things you can type to pick them."""
+    # A person's handles, scheme dropped: the things you can type to pick them.
     return ", ".join(key.partition(":")[2] or key for (key,) in conn.execute(
         "SELECT key FROM person_handles WHERE person_id = ? ORDER BY key", (person_id,)))
 
 
 def show_person(conn: sqlite3.Connection, query: str, out=None) -> int:
-    """One person's relationships, with every change dated and bracketed."""
+    # One person's relationships, with every change dated and bracketed.
     out = out or sys.stdout
     pid, found = find_person(conn, query, out)
     if pid is None:
@@ -259,8 +256,7 @@ def show_person(conn: sqlite3.Connection, query: str, out=None) -> int:
             week, start, change, rb, ra, ab, aa, before, after = changes[i]
             follow = changes[i + 1] if i + 1 < len(changes) else None
             if change == "stop" and follow and follow[2] == "start":
-                # A stop and the start after it bracket the same silence, so
-                # they quote the same two messages: one entry, not two.
+                # A stop and the start after it are one silence: one entry, not two.
                 gap = follow[0] - week
                 print(f"\n  quiet {week_label(start)} → {week_label(follow[1])}, {gap} weeks",
                       file=out)

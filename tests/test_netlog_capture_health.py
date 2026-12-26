@@ -134,7 +134,7 @@ def _alive(pid: int) -> bool:
 
 @pytest.fixture
 def stand_in(tmp_path, monkeypatch, fast):
-    """The healthy stand-in nettop, writing its pid to a file: returns that file."""
+    # The healthy stand-in nettop, writing its pid to a file: returns that file.
     pidfile = tmp_path / "collector.pid"
     monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", _healthy(), str(pidfile)])
     return pidfile
@@ -180,7 +180,7 @@ def test_an_interrupted_run_stops_nettop_and_removes_the_raw_file(tmp_path, monk
 
 
 def test_sigterm_to_netlog_stops_nettop_and_removes_the_raw_file(tmp_path):
-    """End to end, in a process of its own: by default SIGTERM skips all cleanup."""
+    # End to end, in a process of its own: by default SIGTERM skips all cleanup.
     import os
     import signal
     import subprocess
@@ -225,7 +225,7 @@ def test_the_caller_s_signal_handlers_are_put_back(tmp_path, stand_in):
 
 
 def test_samples_from_before_the_run_cannot_vouch_for_it(tmp_path, monkeypatch, fast):
-    """Two good samples at startup, then a stall: the run itself was never seen."""
+    # Two good samples at startup, then a stall: the run itself was never seen.
     stalls = _healthy().replace("while True:", "for _ in range(2):") + "\ntime.sleep(60)\n"
     monkeypatch.setattr(netlog, "NETTOP", [sys.executable, "-c", stalls])
     status, text = run(tmp_path, None)
@@ -259,7 +259,7 @@ def test_a_late_sample_must_list_a_process_itself():
 
 
 def test_a_capture_whose_output_broke_after_startup_is_inconclusive(tmp_path, monkeypatch, fast):
-    """Two good samples at startup, then only headers over unreadable rows."""
+    # Two good samples at startup, then only headers over unreadable rows.
     from tests.test_netlog import HEADER
     breaks = (_healthy().replace("while True:", "for _ in range(2):")
               + f"\nwhile True:\n    print({HEADER!r}); print('garbage,,,', flush=True)"
@@ -271,8 +271,7 @@ def test_a_capture_whose_output_broke_after_startup_is_inconclusive(tmp_path, mo
 
 
 def test_a_second_run_in_the_same_folder_is_refused_and_touches_nothing(tmp_path, stand_in, capfd):
-    # Two runs sharing --out would delete each other's raw capture and overwrite each other's
-    # summaries: while one runs, the folder is its own.
+    # Two runs sharing --out would overwrite each other's files.
     import subprocess
     import time
     script = (
@@ -363,8 +362,7 @@ def test_ctrl_c_stops_the_watched_command_and_its_children(tmp_path, monkeypatch
     assert _gone(child)
 
 
-# The command starts a child in its group, writes both pids, and exits at
-# once: the child is left in the group after the leader is gone.
+# The command exits at once and leaves a child in its group.
 LEADER_EXITS = """
 import os, subprocess, sys
 child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
@@ -420,7 +418,7 @@ def test_a_child_that_ignores_sigterm_is_killed_after_the_grace(tmp_path, monkey
 
 
 def test_ctrl_c_stops_the_control_too(tmp_path, monkeypatch, stand_in):
-    """A real Ctrl-C (SIGINT) while netlog waits on the command, control running."""
+    # A real Ctrl-C (SIGINT) while netlog waits on the command, control running.
     import os
     import signal
     import subprocess
@@ -471,7 +469,7 @@ def test_a_command_that_left_its_group_is_still_stopped():
 
 
 def _opened_raw(monkeypatch):
-    """Record (fd, dev, ino) of every open of the raw capture."""
+    # Record (fd, dev, ino) of every open of the raw capture.
     import os
     opened, real_open = [], os.open
 
@@ -521,8 +519,7 @@ def test_a_raw_file_that_cannot_be_wrapped_is_closed_once_and_removed(tmp_path, 
 
 
 def test_a_raw_file_left_by_an_earlier_run_is_replaced_not_followed(tmp_path, stand_in):
-    # --keep-raw, or a run killed with SIGKILL, leaves .nettop.csv behind; the next run in the
-    # folder starts a fresh one (and never writes through a link).
+    # A leftover .nettop.csv is replaced, never written through a link.
     elsewhere = tmp_path / "elsewhere.csv"
     elsewhere.write_text("unrelated")
     (tmp_path / ".nettop.csv").symlink_to(elsewhere)

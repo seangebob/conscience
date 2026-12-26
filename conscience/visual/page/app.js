@@ -1,6 +1,5 @@
 // M8: the graph, the timeline and the panel. Plain DOM, no library.
-// Every piece of text from the data goes in through textContent, never as
-// HTML: a message is shown as what it says, and can never become markup.
+// Text from the data goes in only through textContent, never as HTML.
 "use strict";
 
 const DATA = window.CONSCIENCE;
@@ -27,17 +26,14 @@ function weekDate(week) {
 
 // -- layout: a small force simulation, run once, the same every time ---------
 
-// Where nodes may go: a margin, and room on the right for labels. The margins
-// give way in a narrow window (at most 40% of its width, 20% of its height),
-// so there is always somewhere to put a node.
+// Where nodes may go. The margins shrink in a narrow window, so there is always room.
 function bounds(width, height) {
   const left = Math.min(50, width * 0.1), top = Math.min(40, height * 0.1);
   return { left, right: width - Math.min(150, width * 0.3), top, bottom: height - top };
 }
 
 function layout(nodes, edges, width, height) {
-  // Fruchterman–Reingold: every pair pushes apart, every edge pulls together,
-  // and the moves shrink as it cools. You stay in the middle.
+  // Fruchterman–Reingold: pairs push apart, edges pull together. You stay in the middle.
   const n = nodes.length;
   const { left, right, top, bottom } = bounds(width, height);
   const cx = (left + right) / 2, cy = (top + bottom) / 2;
@@ -170,9 +166,7 @@ function draw() {
   place(laid.pos);
 }
 
-// While the window is being resized: the last layout, stretched to fit. It
-// costs one pass over the nodes, keeps every node on screen, and moves the
-// same elements, so focus and an open panel stay where they are.
+// While resizing: stretch the last layout to fit, keeping focus and an open panel.
 function stretch(width, height) {
   const from = bounds(laid.width, laid.height), to = bounds(width, height);
   const sx = (to.right - to.left) / (from.right - from.left);
@@ -209,8 +203,7 @@ function fade() {
 
 // -- the panel -------------------------------------------------------------------
 
-// The message explorer (explore.js), when the page was written with every
-// message (`conscience visual --messages`); otherwise null.
+// The message explorer (explore.js), or null without `--messages`.
 function explorer() {
   return window.EXPLORER && window.EXPLORER.available ? window.EXPLORER : null;
 }
@@ -306,7 +299,7 @@ function sparkline() {
   });
 }
 
-// No messages yet: say so, and what to run, rather than draw an empty timeline.
+// No messages yet: say what to run.
 function empty() {
   panel.replaceChildren(el("h2", {}, "Nothing to show yet"),
     el("p", { class: "note" }, "There are no messages in memory.db yet. Run `conscience ingest`, "
@@ -338,8 +331,7 @@ if (DATA.weeks > 0) {
   build();
   draw();
 
-  // A link can open a view: #week=40&node=5 (add &cites=open to open every citation),
-  // or, with every message written, #messages, #person=3 or #message=812 (a cited one).
+  // A link can open a view: #week=40&node=5 (&cites=open), #messages, #person=3 or #message=812.
   const asked = new URLSearchParams(location.hash.slice(1));
   if (asked.has("week")) { slider.value = Number(asked.get("week")); fade(); }
   const chosen = DATA.nodes.find(n => String(n.id) === asked.get("node"));

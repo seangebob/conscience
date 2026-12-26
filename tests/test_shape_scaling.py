@@ -51,7 +51,7 @@ def blocks(*widths, first=1):
 
 
 def test_a_tie_is_broken_as_before():
-    """Two cuts of these weeks, at 42 or at 51, cost the same. Prefix sums alone pick 42."""
+    # Two cuts of these weeks, at 42 or at 51, cost the same. Prefix sums alone pick 42.
     x = blocks(6, 6, 12, 3, 6, 9, 3, 6, 3, 3, 3)
     assert detect(x) == old_detect(x) == [6, 12, 33, 51]
 
@@ -88,8 +88,7 @@ def test_other_signals_and_settings_agree_too():
 # -- the messages either side --------------------------------------------------
 
 def test_brackets_are_the_ones_two_queries_per_change_found(mem):  # noqa: F811
-    # Dates with nothing between them, before everything and after everything, and messages sent in
-    # the same second and exactly on a date.
+    # Includes dates with nothing between, before or after them, and tied times.
     talk(mem, ADA, [3, 4, 9, 30])
     for w in (9, 30, 30):
         add_message(mem, sender=ADA, counterpart=ADA, ts=MONDAY + w * WEEK)
@@ -103,7 +102,7 @@ def test_brackets_are_the_ones_two_queries_per_change_found(mem):  # noqa: F811
 
 
 def test_the_messages_are_read_a_fixed_number_of_times(mem):  # noqa: F811
-    """However many changes there are: each read is of every message."""
+    # However many changes there are: each read is of every message.
     def reads(work):
         seen = []
         mem.set_trace_callback(lambda sql: seen.append(sql) if "person_messages" in sql else None)

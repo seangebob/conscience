@@ -49,7 +49,7 @@ def check_messages_resolved(conn) -> Finding:
 
 
 def check_reciprocity_matches_messages(conn) -> Finding:
-    """The direct counts must add up to the direct messages they came from."""
+    # The direct counts must add up to the direct messages they came from.
     counted = _q(conn, "SELECT coalesce(sum(direct_received + direct_sent), 0)"
                        " FROM person_reciprocity")
     actual = _q(conn, "SELECT count(*) FROM person_messages WHERE chat_kind = 'direct'")
@@ -59,7 +59,7 @@ def check_reciprocity_matches_messages(conn) -> Finding:
 
 
 def check_single_self(conn) -> Finding:
-    """Two selves means the collapse broke; none means the source never said."""
+    # Two selves means the collapse broke; none means the source never said.
     selves = _q(conn, "SELECT count(*) FROM persons WHERE is_self = 1")
     return Finding("you are exactly one person", selves == 1,
                    f"{selves} self person(s)",
@@ -132,7 +132,7 @@ def review_duplicate_names(conn) -> Finding:
 
 
 def review_one_way_relationships(conn) -> Finding:
-    """People who look one-way only because your half of it was never recorded."""
+    # People who look one-way only because your half of it was never recorded.
     n = _q(conn, f"""SELECT count(*) FROM person_reciprocity pr
         JOIN persons p ON p.id = pr.person_id
         WHERE p.kind = 'person' AND p.is_self = 0 AND pr.sent_complete = 0
@@ -145,7 +145,7 @@ def review_one_way_relationships(conn) -> Finding:
 
 
 def review_merged_overlap(conn) -> Finding:
-    """A merged person whose handles were both busy in the same week is worth a look."""
+    # A merged person whose handles were both busy in the same week is worth a look.
     # By the handle each message came from: joining all of a person's handles would flag every
     # merge.
     n = _q(conn, """SELECT count(*) FROM (

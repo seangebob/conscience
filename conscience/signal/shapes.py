@@ -54,7 +54,7 @@ SCHEMA = [
 
 
 def _month(week_start: int) -> str:
-    """How a person names a time: "Mar 2025", not "week 59 of 152"."""
+    # How a person names a time: "Mar 2025", not "week 59 of 152".
     return datetime.fromtimestamp(week_start, timezone.utc).strftime("%b %Y")
 
 
@@ -99,7 +99,7 @@ def _series(conn):
 
 
 def build_shapes(conn: sqlite3.Connection, *, manage_transaction: bool = True) -> dict:
-    """Detect, classify and store. Requires M4.1's series."""
+    # Detect, classify and store. Requires M4.1's series.
     counts: Counter = Counter()
     if manage_transaction:
         conn.isolation_level = None

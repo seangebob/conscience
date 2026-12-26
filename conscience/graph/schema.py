@@ -23,8 +23,7 @@ SCHEMA = [
         is_self   INTEGER NOT NULL DEFAULT 0 CHECK (is_self IN (0, 1)),
         CHECK ((kind = 'person') = (person_id IS NOT NULL))
     )""",
-    # People are identified by who they are, not by what they are called: two
-    # of the contacts here share a name. Places and events are the label.
+    # People are identified by id, since names can repeat. Places and events are their label.
     "CREATE UNIQUE INDEX nodes_person ON nodes (person_id) WHERE person_id IS NOT NULL",
     "CREATE UNIQUE INDEX nodes_label ON nodes (kind, label) WHERE person_id IS NULL",
     f"""CREATE TABLE edges (

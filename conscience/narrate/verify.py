@@ -66,7 +66,7 @@ def check_every_claim_names_its_prompt_and_model(conn) -> Finding:
 
 
 def check_the_record_adds_up(conn) -> Finding:
-    """What each narration says it kept and tried is what is stored."""
+    # What each narration says it kept and tried is what is stored.
     off = _q(conn, """SELECT count(*) FROM narrations n WHERE
         n.accepted != (SELECT count(*) FROM claims c
                        WHERE c.person_id = n.person_id AND c.chat_kind = n.chat_kind)
@@ -82,7 +82,7 @@ def check_the_record_adds_up(conn) -> Finding:
 
 
 def review_out_of_date(conn) -> Finding:
-    """Narrations whose prompt would differ now — M5 picked again since."""
+    # Narrations whose prompt would differ now — M5 picked again since.
     stale = 0
     for person_id, kind, digest in conn.execute(
             "SELECT person_id, chat_kind, prompt_digest FROM narrations"):

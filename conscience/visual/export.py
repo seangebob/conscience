@@ -13,7 +13,7 @@ ACTIVE_WINDOW = 8        # weeks: long enough to bridge a quiet fortnight, short
 
 
 def activity(weekly: list[int], window: int = ACTIVE_WINDOW) -> list[float]:
-    """Share of the last `window` weeks (this one included) with any message."""
+    # Share of the last `window` weeks (this one included) with any message.
     out, active = [], 0
     for i, count in enumerate(weekly):
         active += count > 0
@@ -24,7 +24,7 @@ def activity(weekly: list[int], window: int = ACTIVE_WINDOW) -> list[float]:
 
 
 def _weekly(rows, origin: int, weeks: int) -> dict:
-    """{key: [messages in week 0, 1, …]} from (key, ts) rows."""
+    # {key: [messages in week 0, 1, …]} from (key, ts) rows.
     out = defaultdict(lambda: [0] * weeks)
     for key, ts in rows:
         week = (ts - origin) // WEEK
@@ -62,7 +62,7 @@ def _tables(conn) -> set[str]:
 
 
 def _narrations(conn, tables: set[str]) -> dict:
-    """{person_id: {chat_kind: [sentence, …]}} — each sentence with its citations."""
+    # {person_id: {chat_kind: [sentence, …]}} — each sentence with its citations.
     if "claims" not in tables:
         return {}
     from conscience.ground.evidence import claims
@@ -71,8 +71,7 @@ def _narrations(conn, tables: set[str]) -> dict:
     if "claim_checks" in tables:
         verdicts = {(p, k, i): v for p, k, i, v in conn.execute(
             "SELECT person_id, chat_kind, position, verdict FROM claim_checks")}
-    # Each citation's message id, in the order claims() gives them: the
-    # explorer opens the message itself, in its conversation.
+    # Each citation's message id, in claims() order, so the explorer can open it.
     ids = {(p, k, i): json.loads(raw) for p, k, i, raw in conn.execute(
         "SELECT person_id, chat_kind, position, cited_message_ids FROM claims")}
     out: dict = defaultdict(lambda: defaultdict(list))

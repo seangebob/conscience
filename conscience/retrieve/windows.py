@@ -42,7 +42,7 @@ SCHEMA = [
 
 
 def split(n: int) -> list[int]:
-    """Window sizes for a conversation of `n` messages, in order."""
+    # Window sizes for a conversation of `n` messages, in order.
     if n <= WINDOW:
         return [n]
     sizes = [WINDOW] * (n // WINDOW)
@@ -64,7 +64,7 @@ def text_hash(text: str) -> str:
 
 
 def _streams(conn: sqlite3.Connection, counts: Counter) -> dict[tuple, list[tuple]]:
-    """Messages with text, grouped into streams, each in time order."""
+    # Messages with text, grouped into streams, each in time order.
     streams: dict[tuple, list[tuple]] = {}
     for mid, kind, chat_id, person_id, person_ok, ts, is_from_me, text in conn.execute(
         "SELECT m.id, m.chat_kind, m.chat_id, pm.person_id,"
@@ -93,7 +93,7 @@ def _streams(conn: sqlite3.Connection, counts: Counter) -> dict[tuple, list[tupl
 
 
 def build_windows(conn: sqlite3.Connection, *, manage_transaction: bool = True) -> dict:
-    """Rebuild windows from M1's messages and M2's people. Embeds nothing."""
+    # Rebuild windows from M1's messages and M2's people. Embeds nothing.
     counts: Counter = Counter()
     sizes: Counter = Counter()
     if manage_transaction:
@@ -154,7 +154,7 @@ def _insert(conn, kind: str, key: int, number: int, rows: list[tuple]) -> None:
 
 
 def texts(conn: sqlite3.Connection) -> dict[str, str]:
-    """Each window's text by its hash — what the embedding cache is keyed on."""
+    # Each window's text by its hash — what the embedding cache is keyed on.
     parts: dict[int, tuple[str, list[str]]] = {}
     for window_id, digest, text in conn.execute(
         "SELECT w.id, w.text_hash, m.text FROM windows w"

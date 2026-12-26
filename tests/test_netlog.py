@@ -178,8 +178,7 @@ def test_an_lsof_connection_to_an_ipv6_link_local_peer_is_outside():
 
 
 def test_link_local_over_loopback_is_still_this_mac():
-    # macOS gives lo0 its own link-local address, fe80::1%lo0: a connection to it never leaves the
-    # machine, in either tool's view.
+    # fe80::1%lo0 is lo0's own address, so it never leaves this Mac.
     found = netlog.parse(log(row("Python.100"),
                              row("tcp6 fe80::1%lo0.50000<->fe80::1%lo0.11434", "lo0")))
     assert len(found) == 1 and not netlog.outside(found[0])

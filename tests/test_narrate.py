@@ -132,7 +132,7 @@ def test_messages_are_numbered_from_one_in_the_order_they_happened(story):
 
 
 def test_the_prompt_holds_messages_and_nothing_derived_from_them(story):
-    """No shape, no moment labels: every fact the model sees is a message."""
+    # No shape, no moment labels: every fact the model sees is a message.
     build_selections(story, model_id=FAKE)
     p = build(story, person(story, ADA), "direct")
     for derived in ("faded", "went quiet", "busiest", "earliest", "changepoint", "shape"):
@@ -193,7 +193,7 @@ CLEAN = "You and them talked about dinner plans downtown. [1, 2]\nYou made plans
 
 
 class FakeLLM:
-    """Scripted answers; records every question. Never a real model."""
+    # Scripted answers; records every question. Never a real model.
     model_id = "fake-llm@test"
 
     def __init__(self, replies=(), *, fail_after=None):
@@ -453,15 +453,14 @@ class _Ollama(BaseHTTPRequestHandler):
 
 class _Server(HTTPServer):
     def server_bind(self):
-        # HTTPServer looks up its own name by reverse DNS, which on macOS can
-        # hang for half a minute. Nothing here needs the name.
+        # HTTPServer's reverse DNS lookup can hang on macOS, and isn't needed.
         socketserver.TCPServer.server_bind(self)
         self.server_name, self.server_port = self.server_address[:2]
 
 
 @pytest.fixture
 def stand_in():
-    """A stand-in server, in this process: answering like Ollama, but not `ollama serve`."""
+    # A stand-in server, in this process: answering like Ollama, but not `ollama serve`.
     _Ollama.tags = {"models": [{"name": llm.MODEL, "digest": llm.DIGEST}]}
     _Ollama.chats = []
     httpd = _Server(("127.0.0.1", 0), _Ollama)
@@ -474,7 +473,7 @@ def stand_in():
 
 @pytest.fixture
 def server(stand_in, monkeypatch):
-    """The stand-in, taken as private: these tests are about what is asked of it."""
+    # The stand-in, taken as private: these tests are about what is asked of it.
     _Ollama.confirmed = []
     monkeypatch.setattr(llm, "confirm_private", _Ollama.confirmed.append)
     return stand_in
@@ -534,7 +533,7 @@ APP_PARENT = "/Applications/Ollama.app/Contents/MacOS/Ollama"
 
 
 def own(**changes) -> llm.Listener:
-    """The owner's own `ollama serve`, started as setup says."""
+    # The owner's own `ollama serve`, started as setup says.
     return llm.Listener(**{"pid": 4242, "uid": ME, "executable": "ollama",
                            "command": "ollama serve", "parent": "-zsh",
                            "environment": " TERM=xterm-256color OLLAMA_NO_CLOUD=1 HOME=/Users/o",
@@ -543,8 +542,7 @@ def own(**changes) -> llm.Listener:
 
 def test_the_owners_own_ollama_serve_with_its_cloud_off_is_private():
     assert llm.private_problem([own()], ME) is None
-    # The `ollama` on PATH may be the app's own program, linked from /usr/local/bin:
-    # run by the owner from a terminal, it is still the owner's server.
+    # The app's own program, run from a terminal, is still the owner's server.
     linked = own(executable="/usr/local/bin/ollama", command="/usr/local/bin/ollama serve")
     assert llm.private_problem([linked], ME) is None
     assert llm.private_problem([own(environment=" OLLAMA_NO_CLOUD=true")], ME) is None
@@ -583,8 +581,7 @@ def test_a_server_whose_process_cannot_be_found_is_not_taken_as_private():
 
 
 def test_the_listener_is_read_from_lsof_and_ps(monkeypatch):
-    # Recorded output, shaped as macOS prints it: lsof -F gives a p line and a u line per process;
-    # ps -E puts the environment after the command.
+    # Recorded lsof -F and ps -E output, as macOS prints it.
     asked = []
     out = {
         ("lsof",): "p25385\nu501\nf3\nf4\np777\nu0\nf5\n",
@@ -620,8 +617,7 @@ def test_the_listener_is_read_from_lsof_and_ps(monkeypatch):
 
 
 def test_the_real_check_refuses_the_stand_in_and_sends_it_nothing(stand_in):
-    # No patching: lsof and ps find this test process on the port, which is not `ollama serve`, so
-    # nothing is ever asked of it.
+    # No patching: the real check finds this test process and refuses it.
     with pytest.raises(llm.NotPrivate, match=f"pid {os.getpid()}, .*is not `ollama serve`"):
         llm.Ollama(stand_in)
     assert _Ollama.chats == []
@@ -642,7 +638,7 @@ def test_a_server_that_takes_the_port_mid_run_is_sent_nothing(stand_in, monkeypa
 @pytest.mark.parametrize("models", [[], [{"name": llm.MODEL, "digest": "another build"}]],
                          ids=["model missing", "another build"])
 def test_not_private_is_said_before_anything_about_the_model(stand_in, monkeypatch, models):
-    """Told only to pull the model, the owner would pull it into the wrong server."""
+    # Told only to pull the model, the owner would pull it into the wrong server.
     from conscience import doctor
 
     _Ollama.tags = {"models": models}
@@ -847,7 +843,7 @@ def test_a_judge_trial_can_turn_thinking_on_and_give_it_room(server):
 
 
 def test_the_setup_hint_starts_ollama_with_its_cloud_features_off():
-    """With its defaults Ollama's server reaches ollama.com; the hint must not lead there."""
+    # With its defaults Ollama's server reaches ollama.com; the hint must not lead there.
     assert "OLLAMA_NO_CLOUD=1 ollama serve" in llm.SETUP and llm.MODEL in llm.SETUP
     assert "brew services" not in llm.SETUP
 

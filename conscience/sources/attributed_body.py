@@ -9,7 +9,7 @@ OBJECT_REPLACEMENT = "￼"  # stands in for an inline attachment
 
 
 def decode(blob: bytes | None) -> str | None:
-    """Return the message text, or None if the blob holds none or can't be read."""
+    # Return the message text, or None if the blob holds none or can't be read.
     if not blob:
         return None
     try:
@@ -70,7 +70,7 @@ def decode_by_markers(blob: bytes) -> str | None:
 
 
 def clean(text: str | None) -> str | None:
-    """Drop attachment placeholders and surrounding whitespace; empty becomes None."""
+    # Drop attachment placeholders and surrounding whitespace; empty becomes None.
     if text is None:
         return None
     text = text.replace(OBJECT_REPLACEMENT, "").strip()

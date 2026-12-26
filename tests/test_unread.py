@@ -119,8 +119,7 @@ def test_every_database_it_opens_is_opened_read_only():
 
 
 def test_a_folder_name_cannot_reach_the_sql(data):
-    # Whatever the folder is called, it stays a path: a name that would close the SQL string and
-    # attach something else does neither.
+    # A folder name must stay a path, never become SQL.
     import hashlib
 
     named(data)
@@ -140,7 +139,7 @@ def test_a_folder_name_cannot_reach_the_sql(data):
 
 @pytest.mark.parametrize("persons", [False, True])
 def test_a_partly_built_memory_db_falls_back_to_handles(data, persons):
-    """Tables from `ingest` and none or not all of `resolve`'s: handles stand in."""
+    # Tables from `ingest` and none or not all of `resolve`'s: handles stand in.
     plain = rows(run(data, "--no-snapshot").stdout)          # no memory.db at all
     conn = memory_db(data / "memory.db")
     if persons:

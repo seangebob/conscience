@@ -1,17 +1,7 @@
 // The message explorer: every conversation, searched and read a page at a time.
-// Plain DOM, no library. Every piece of text from the data goes in through
-// textContent, never as HTML, exactly as in app.js.
-//
-// The messages are written only with `conscience visual --messages`, as
-// messages-NNNN.js beside this file, a chunk each. A chunk is read when a
-// conversation or a search first needs it, by adding a <script> for it: a page
-// opened from disk may not fetch, and the policy forbids it anyway. At most
-// PAGE messages are ever drawn, however many match.
-//
-// The filters follow conscience/messages.py, which scripts/messages.py uses:
-// a person's messages are person_messages' (a direct chat both ways, what they
-// wrote in groups), days are whole local days with the last included, text is
-// matched by casefold, and a filter never returns a message without text.
+// Text from the data goes in only through textContent, never as HTML.
+// Chunks (messages-NNNN.js) load through a <script> when needed: a page on disk may not fetch.
+// The filters must match conscience/messages.py.
 "use strict";
 
 window.EXPLORER = (() => {
@@ -39,8 +29,7 @@ window.EXPLORER = (() => {
 
   // -- the data ------------------------------------------------------------------
 
-  // casefold, as Python has it: lowercase, then the few characters where the
-  // two differ (messages.py's fold_table, written into the index).
+  // Python's casefold: lowercase, then the characters that differ (messages.py's fold_table).
   const FOLD = INDEX ? INDEX.fold : {};
   const FOLD_RE = new RegExp("[" + Object.keys(FOLD).map(c => "\\u{" + c.codePointAt(0).toString(16) + "}")
     .join("") + "]", "gu");
@@ -56,9 +45,7 @@ window.EXPLORER = (() => {
     [id, { id, name, kind, self, keys, find: [squash(name || ""), ...keys.map(fold)] }]));
   const convos = INDEX ? INDEX.conversations : [];
 
-  // Which export this page is. Writing the page again replaces the chunks
-  // under an open page, and its index no longer describes them: a chunk of
-  // another generation is never read, and the page asks to be reloaded.
+  // Which export this page is. A chunk from another export is never read: the page asks to reload.
   const GENERATION = INDEX ? INDEX.generation : null;
   const STALE = "This page was written again since it was opened, so its messages have changed."
     + " Reload the page to read them.";
@@ -175,8 +162,7 @@ window.EXPLORER = (() => {
       && (state.person === null || c.people.includes(state.person)));
   }
 
-  // The messages a view holds: a conversation as it is, or what matches.
-  // Returns { size, at(i) → offset } over messages in time order.
+  // The messages a view holds, in time order: { size, at(i) → offset }.
   async function gather(token, progress) {
     const f = filters();
     if (state.convo) {
@@ -369,8 +355,7 @@ window.EXPLORER = (() => {
     return redraw();
   }
 
-  // A message in its conversation, the filters cleared, with what came before
-  // and after it on the page. `off` is its place, when the caller knows it.
+  // A message in its conversation, filters cleared. `off` is its place, if known.
   function openMessage(id, off) {
     show();
     if (!INDEX || stale) return Promise.resolve(false);

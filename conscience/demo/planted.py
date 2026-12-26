@@ -10,8 +10,7 @@ from conscience.ground.checks import LOW, similarities, verdict
 from conscience.ground.evidence import Cited, Claim, claim_key
 from conscience.narrate.prompt import heading
 
-# Similarity alone, for comparison only: where the old LOW 0.30 / HIGH 0.60 pair
-# split, kept so this row reads the same as before the HIGH cut was dropped.
+# The old LOW/HIGH midpoint, kept so this row stays comparable.
 SIMILARITY_CUT = 0.45
 
 KINDS = ("added", "wrong person", "wrong time", "opposite", "wrong detail")

@@ -14,8 +14,7 @@ from conscience.sources.base import (
     CHAT_KINDS, CHAT_LINKS, MISS_REASONS, TEXT_SOURCES, Source,
 )
 
-# Bump whenever the tables below change shape. memory.db is entirely derived,
-# so an older layout is dropped and rebuilt rather than migrated.
+# Bump when the tables below change: an older layout is dropped and rebuilt.
 SCHEMA_VERSION = 4
 DERIVED_TABLES = (tuple(name for _, name in DERIVED_OBJECTS)
                   + ("resolution_inputs", "merge_suggestions", "person_reciprocity", "person_handles", "persons",
@@ -112,9 +111,8 @@ def unix_to_iso(ts: int) -> str:
 
 def ingest(sources: Source | Iterable[Source], dst: sqlite3.Connection,
            snapshot_sha256: str | None = None) -> dict:
-    """Rebuild memory.db's M1 tables from one or more sources."""
-    # One source, or any iterable of them. A generator has to be drawn out here:
-    # the sources are named in the run record before any of them is read.
+    # Rebuild memory.db's M1 tables from one or more sources.
+    # Drawn out of a generator here, because the sources are named before any is read.
     sources = [sources] if isinstance(sources, Source) else list(sources)
     counts: Counter = Counter()
     dst.isolation_level = None  # explicit transaction below
@@ -195,8 +193,7 @@ def _write_source(source: Source, dst: sqlite3.Connection, counts: Counter) -> N
         " AND NOT EXISTS (SELECT 1 FROM chat_members cm"
         "                 WHERE cm.chat_id = messages.chat_id AND cm.handle = messages.sender)",
         (source.name,))
-    # Handles seen only in messages or membership (e.g. a chat identifier used
-    # as a fallback recipient) still need a row, with no region hint.
+    # Handles seen only in messages or membership still need a row.
     dst.execute(
         "INSERT OR IGNORE INTO handles (source, raw) "
         " SELECT ?, h FROM ("
@@ -278,8 +275,7 @@ def spot_check(dst: sqlite3.Connection, n: int = 10, seed: int | None = None) ->
             " m.sender, m.counterpart, c.name AS chat_name, m.text"
             " FROM messages m LEFT JOIN chats c ON c.id = m.chat_id"
             " WHERE m.text IS NOT NULL AND substr(m.ts_utc, 1, 4) = ?"
-            # The shuffle below is seeded, so it is only reproducible if what
-            # goes into it is. Row order without ORDER BY is SQLite's choice.
+            # ORDER BY makes the seeded shuffle reproducible.
             " ORDER BY m.ts_unix, m.id", (year,)).fetchall()
         rng.shuffle(rows)
         pools[year] = rows

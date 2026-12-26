@@ -24,7 +24,7 @@ def a_fit(agreement, baseline):
 
 
 def passes(*rows):
-    """verifier_passes on a ground_runs table holding `rows`, (calibrated, agreement, baseline)."""
+    # verifier_passes on a ground_runs table holding `rows`, (calibrated, agreement, baseline).
     with closing(sqlite3.connect(":memory:")) as conn:
         conn.execute("CREATE TABLE ground_runs (calibrated, agreement, baseline)")
         conn.executemany("INSERT INTO ground_runs VALUES (?, ?, ?)", rows)
@@ -47,7 +47,7 @@ def test_calibration_reports_and_examples_give_one_answer(agreement, baseline):
 
 
 def test_every_caller_asks_the_one_rule(monkeypatch):
-    """Change the rule in its one place and all three follow."""
+    # Change the rule in its one place and all three follow.
     asked = []
     monkeypatch.setattr(checks, "meets_bar", lambda a, b: asked.append((a, b)) or True)
     assert a_fit(0.1, 0.9).meets_bar is True

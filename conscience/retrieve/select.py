@@ -95,7 +95,7 @@ def anchors_for(cands: list[Window], *, weeks, changes, place_messages) -> dict[
 
 
 def slot(anchor: str) -> str:
-    """The moment an anchor fills: both sides of one change fill one slot."""
+    # The moment an anchor fills: both sides of one change fill one slot.
     return anchor.rsplit(":", 1)[0] if anchor.startswith("change:") else anchor
 
 
@@ -127,8 +127,7 @@ def pick(groups: dict[str, list[int]], rel: dict[int, float], index: Index,
     def take(w: int, why: str) -> None:
         chosen.append((w, why, None if not chosen else float(closest[at[w]])))
         used_texts.add(text_key[w])
-        # Only similarity to the at-most-K chosen windows is ever needed.
-        # Materializing pool x pool made long histories require gigabytes.
+        # Compare only with chosen windows: a full pool x pool matrix takes gigabytes.
         np.maximum(closest, index.similarity(pool, [w])[:, 0], out=closest)
         standing.update({slot(a) for a, ids in groups.items() if w in ids})
 
@@ -194,13 +193,13 @@ def candidate_index(windows, members, authored) -> dict[tuple[int, str], list[Wi
 
 
 def candidates(person_id: int, kind: str, windows, members, authored) -> list[Window]:
-    """One relationship's candidates (see candidate_index, which a build uses)."""
+    # One relationship's candidates (see candidate_index, which a build uses).
     return candidate_index(windows, members, authored).get((person_id, kind), [])
 
 
 def build_selections(conn: sqlite3.Connection, *, model_id: str = model.MODEL_ID,
                      manage_transaction: bool = True) -> dict:
-    """Pick K windows for every eligible relationship. Requires M3, M4 and M5.2."""
+    # Pick K windows for every eligible relationship. Requires M3, M4 and M5.2.
     index = Index.load(conn, model_id)
     windows, members, authored, places = _load(conn)
     by_relationship = candidate_index(windows, members, authored)
@@ -247,8 +246,7 @@ def build_selections(conn: sqlite3.Connection, *, model_id: str = model.MODEL_ID
             by_id = {w.id: w for w in cands}
             counts["exchanges"] += sum(by_id[w].exchange for w, _, _ in chosen)
             counts["short"] += len(chosen) < K
-            # How much picking for novelty spread the selection out, against
-            # simply taking the same number of the most substantial windows.
+            # How much novelty spread the picks, against taking the most substantial windows.
             ids = [w for w, _, _ in chosen]
             top = sorted({w for g in groups.values() for w in g},
                          key=lambda w: (-rel[w], first_ts[w]))[:len(ids)]

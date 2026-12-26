@@ -29,7 +29,7 @@ def resolve(conn):
 
 
 def places(conn, message_ids):
-    """M3's place tables, holding one kept place mentioned in the given messages."""
+    # M3's place tables, holding one kept place mentioned in the given messages.
     for stmt in PLACE_SCHEMA:
         conn.execute(stmt)
     conn.execute("INSERT INTO place_candidates VALUES ('toronto', 'GPE', ?, ?, 1, ?, ?, ?, 0, 0,"

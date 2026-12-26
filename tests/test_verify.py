@@ -146,7 +146,7 @@ def test_merging_the_duplicate_clears_the_flag(mem, tmp_path):
 
 
 def test_a_relationship_missing_your_side_is_flagged(mem):
-    """They wrote plenty, your replies lost their recipient: shape unknown."""
+    # They wrote plenty, your replies lost their recipient: shape unknown.
     handle(mem, ADA)
     talk(mem, ADA, 25)
     add_lost_sent(mem, ts=T0 + 5)
@@ -166,7 +166,7 @@ def test_a_conversation_you_answered_is_not_flagged(mem):
 
 
 def test_someone_who_barely_wrote_is_not_flagged(mem):
-    """A lopsided handful of messages is not evidence of anything."""
+    # A lopsided handful of messages is not evidence of anything.
     handle(mem, ADA)
     talk(mem, ADA, 3)
     add_lost_sent(mem, ts=T0 + 5)
@@ -185,7 +185,7 @@ def test_miscounted_reciprocity_fails_the_invariant(mem):
 
 
 def test_merged_handles_busy_in_the_same_week_are_flagged(mem):
-    """Legitimate for two devices, and exactly what a wrong merge looks like."""
+    # Legitimate for two devices, and exactly what a wrong merge looks like.
     handle(mem, ADA)
     handle(mem, BOB)
     talk(mem, ADA, 8, week=1)
@@ -227,7 +227,7 @@ def test_coverage_numbers(mem):
 
 
 def test_a_failed_invariant_fails_the_run(mem, capsys):
-    """`verify` is a gate: a broken invariant must exit non-zero, not just print."""
+    # `verify` is a gate: a broken invariant must exit non-zero, not just print.
     handle(mem, ADA)
     talk(mem, ADA, 3)
     resolve(mem)

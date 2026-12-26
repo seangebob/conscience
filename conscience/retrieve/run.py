@@ -19,7 +19,7 @@ class MessagesChanged(Interrupted):
 
 
 class PicksFailed(RuntimeError):
-    """The new picks failed M5's checks: nothing was replaced."""
+    # The new picks failed M5's checks: nothing was replaced.
 
     def __init__(self, findings):
         super().__init__("the new picks failed the checks above; the last windows and picks"

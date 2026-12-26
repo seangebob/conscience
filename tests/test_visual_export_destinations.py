@@ -51,7 +51,7 @@ def cli_data(tmp_path, monkeypatch):
 @pytest.mark.parametrize("name", ["visual", "index.html", "app.js", "explore.js", "style.css",
                                   "data.js", "messages.js"])
 def test_any_link_is_refused_even_to_a_local_folder(tmp_path, cli_data, capsys, name):
-    """Not only synced storage: the page stays in the data folder, full stop."""
+    # Not only synced storage: the page stays in the data folder, full stop.
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     target = elsewhere / name
@@ -103,7 +103,7 @@ def test_a_repeat_export_replaces_the_files_and_stays_owner_only(cli_data):
 
 
 def test_write_itself_refuses_a_real_folder_in_synced_storage(tmp_path, monkeypatch):
-    """write() is called directly too (the demo, tests), not only by the command."""
+    # write() is called directly too (the demo, tests), not only by the command.
     monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": []})
     synced = tmp_path / "Library" / "CloudStorage" / "fixture" / "visual"
     with pytest.raises(db.SyncedLocationError):
@@ -120,8 +120,7 @@ def test_write_itself_refuses_a_real_folder_in_synced_storage(tmp_path, monkeypa
 ])
 def test_a_parent_swapped_for_a_link_after_the_check_is_caught(tmp_path, monkeypatch, where,
                                                                 moment, refusal):
-    # O_NOFOLLOW guards only the last name, so a parent replaced by a link after the path was
-    # checked must be caught by checking the folder opened.
+    # O_NOFOLLOW guards only the last name, so a swapped parent must be caught too.
     import os
     data = tmp_path / "data"
     (data / "visual").mkdir(parents=True)
@@ -144,8 +143,7 @@ def test_a_parent_swapped_for_a_link_after_the_check_is_caught(tmp_path, monkeyp
 
 
 def test_overlapping_exports_each_publish_their_own_page(tmp_path, monkeypatch):
-    # A second export that runs while the first is mid-write (here, from inside the first's last
-    # move) must not take over or delete the first's file.
+    # A second export mid-write must not take over or delete the first's file.
     import os
     payloads = iter(["first", "second"])
     monkeypatch.setattr(export, "build", lambda _: {"weeks": 0, "nodes": [], "edges": [],

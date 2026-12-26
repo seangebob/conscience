@@ -35,8 +35,7 @@ SCHEMA = [
         CHECK ((chat_kind = 'group') = (direction_known IS NULL))
     )""",
     "CREATE INDEX relationships_eligible ON relationships (eligible, messages)",
-    # One row per week of the whole corpus, for every eligible relationship.
-    # The weeks with nothing in them are written down on purpose.
+    # One row per week, empty weeks included, for every eligible relationship.
     """CREATE TABLE relationship_weeks (
         person_id  INTEGER NOT NULL,
         chat_kind  TEXT NOT NULL,
@@ -59,7 +58,7 @@ def week_origin(ts: int) -> int:
 
 
 def corpus_span(conn: sqlite3.Connection) -> tuple[int, int] | None:
-    """The first and last week index of the whole corpus, or None if empty."""
+    # The first and last week index of the whole corpus, or None if empty.
     row = conn.execute("SELECT min(ts_unix), max(ts_unix) FROM messages").fetchone()
     if row is None or row[0] is None:
         return None
@@ -68,7 +67,7 @@ def corpus_span(conn: sqlite3.Connection) -> tuple[int, int] | None:
 
 
 def exclusion(messages: int, active_weeks: int) -> str | None:
-    """Why this relationship has no shape — or None if it does."""
+    # Why this relationship has no shape — or None if it does.
     if messages < MIN_MESSAGES:
         return "too_few_messages"
     if active_weeks < MIN_ACTIVE_WEEKS:
@@ -77,7 +76,7 @@ def exclusion(messages: int, active_weeks: int) -> str | None:
 
 
 def build_series(conn: sqlite3.Connection, *, manage_transaction: bool = True) -> dict:
-    """Rebuild relationships and their weekly counts from M2's attribution."""
+    # Rebuild relationships and their weekly counts from M2's attribution.
     span = corpus_span(conn)
     counts: Counter = Counter()
     if manage_transaction:
@@ -101,8 +100,7 @@ def build_series(conn: sqlite3.Connection, *, manage_transaction: bool = True) -
 
 def _write(conn: sqlite3.Connection, origin: int, last_week: int) -> Counter:
     counts: Counter = Counter()
-    # Direction is only meaningful in a direct chat, and only where M2 found
-    # your side of it intact.
+    # Direction only means something in a direct chat with your side intact.
     known = {row[0]: row[1] for row in conn.execute(
         "SELECT person_id, sent_complete FROM person_reciprocity")}
 

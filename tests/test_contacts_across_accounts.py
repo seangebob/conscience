@@ -71,7 +71,7 @@ def printed_suggestions(mem, monkeypatch) -> str:
 
 
 def as_the_owner_would_paste(printed: str) -> str:
-    """Every [[merge]] block, then every name line under one [name] table."""
+    # Every [[merge]] block, then every name line under one [name] table.
     merges, names = [], []
     for part in printed.split(" If the same, add\n")[1:]:
         part = part.split("\n\n", 1)[0]
@@ -177,8 +177,7 @@ def test_same_named_cards_in_one_account_are_not_proposed(mem, tmp_path):
 
 
 def test_a_group_reaching_two_cards_in_one_account_is_not_proposed(mem, tmp_path):
-    # Two same-named cards in iCloud, each sharing a different number with one
-    # Google card that has both: which of them is the Google card?
+    # Which of two same-named iCloud cards is the Google card? Each shares a number with it.
     book = ContactsDB(tmp_path / "icloud.abcddb")
     for uid, handle in (("uid-1", ADA), ("uid-2", BOB)):
         book.phone(book.contact(uid, first="Ada"), handle)

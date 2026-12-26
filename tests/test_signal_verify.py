@@ -53,7 +53,7 @@ def findings(conn):
 
 @pytest.fixture
 def faded(mem):
-    """Ada talked for 30 weeks and stopped; Bob keeps the corpus going."""
+    # Ada talked for 30 weeks and stopped; Bob keeps the corpus going.
     talk(mem, ADA, range(30))
     talk(mem, BOB, [100])
     shaped(mem, name="Ada Lovelace")
@@ -79,7 +79,7 @@ def test_a_missing_shape_fails(faded):
 
 
 def test_a_series_missing_its_empty_weeks_fails(faded):
-    """Drop the silences and a fade becomes invisible."""
+    # Drop the silences and a fade becomes invisible.
     faded.execute("DELETE FROM relationship_weeks WHERE messages = 0")
     assert not findings(faded)["every series spans the whole corpus"].ok
 
@@ -90,7 +90,7 @@ def test_weekly_counts_that_disagree_with_m2_fail(faded):
 
 
 def test_a_relationship_with_no_weeks_at_all_fails(faded):
-    """Its shape is still there, and no other series is short: only the count can tell."""
+    # Its shape is still there, and no other series is short: only the count can tell.
     faded.execute("DELETE FROM relationship_weeks")
     assert not findings(faded)["series count M2's messages"].ok
 
@@ -105,7 +105,7 @@ def test_a_bracket_on_the_wrong_side_fails(faded):
 
 
 def test_a_bracket_must_cite_the_nearest_message_on_each_side(mem):
-    """The right side is not enough: one message further off is the wrong evidence."""
+    # The right side is not enough: one message further off is the wrong evidence.
     talk(mem, ADA, range(20))
     talk(mem, ADA, range(70, 100))
     talk(mem, BOB, [110])
@@ -266,7 +266,7 @@ def run(env, *args):
 
 
 def test_building_shapes_prints_no_names(faded, tmp_path):
-    """The bare command is the one that is safe to run anywhere: counts only."""
+    # The bare command is the one that is safe to run anywhere: counts only.
     env = {**os.environ, "CONSCIENCE_DATA_DIR": str(tmp_path)}
     result = run(env, "shape")
     assert result.returncode == 0, result.stderr
@@ -332,7 +332,7 @@ def test_an_empty_list_is_not_an_error_at_the_command_line(mem, tmp_path):
 
 @pytest.fixture
 def returned(mem):
-    """Ada, active in one group, quiet for 40 weeks, then active in another."""
+    # Ada, active in one group, quiet for 40 weeks, then active in another.
     from tests.fixtures.memdb import add_chat
     study = add_chat(mem, [ADA], source_id="study")
     party = add_chat(mem, [ADA, BOB], source_id="party")

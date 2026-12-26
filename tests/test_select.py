@@ -98,7 +98,7 @@ def test_a_place_window_holds_a_place():
 # --- picking -------------------------------------------------------------------------
 
 class StubIndex:
-    """Similarity from given vectors, so a test decides which windows look alike."""
+    # Similarity from given vectors, so a test decides which windows look alike.
     def __init__(self, vectors: dict[int, list[float]]):
         ids = sorted(vectors)
         m = np.array([vectors[i] for i in ids], dtype=np.float32)
@@ -117,8 +117,7 @@ def test_one_window_for_each_moment_before_a_second_for_any():
 
 
 def test_a_moment_already_stood_for_waits_its_turn():
-    # Window 1 is both earliest and busiest: busiest does not take a second
-    # window in the first round, and the first window is what it stands for.
+    # Window 1 is both earliest and busiest, so busiest takes no second window.
     groups = {"earliest": [1], "busiest": [1, 2, 3], "latest": [4]}
     index = StubIndex({i: np.eye(5)[i] for i in range(1, 5)})
     chosen = pick(groups, {i: 0.5 for i in range(1, 5)}, index, {i: i for i in range(1, 5)}, k=3)
@@ -126,8 +125,7 @@ def test_a_moment_already_stood_for_waits_its_turn():
 
 
 def test_the_same_night_twice_loses_to_something_new():
-    # Maximal marginal relevance: a near-copy of a pick is passed over for a slightly less wordy
-    # window that says something else.
+    # A near-copy of a pick loses to a window that says something else.
     groups = {"earliest": [1], "busiest": [2, 3]}
     index = StubIndex({1: [1, 0, 0], 2: [1, 0.01, 0], 3: [0, 0, 1]})
     rel = {1: 1.0, 2: 1.0, 3: 0.8}
@@ -158,8 +156,7 @@ def test_exact_repetitions_cannot_fill_another_anchor_or_fallback_slot():
 
 
 def test_when_the_moments_run_out_the_rest_of_the_relationship_fills_in():
-    # A steady relationship has no changes, and its busiest weeks may be its first: without this,
-    # its middle would never be read.
+    # A steady relationship has no changes, so its middle must be filled in.
     groups = {"earliest": [1], "latest": [5]}
     index = StubIndex({i: np.eye(6)[i] for i in range(1, 6)})
     rel = {1: 0.5, 2: 0.1, 3: 0.9, 4: 0.4, 5: 0.5}
@@ -282,8 +279,7 @@ def tables(conn):
 
 
 def test_rebuilding_shapes_drops_the_selections_instead_of_failing(story):
-    # Selections hold a foreign key into M4's relationships, the fifth table to do so: without a
-    # teardown, `shape` fails outright once they exist.
+    # Selections point at M4's relationships, so `shape` must tear them down first.
     build_selections(story, model_id=FAKE)
     build_series(story)
     assert "selections" not in tables(story) and "windows" in tables(story)
@@ -323,7 +319,7 @@ def test_a_false_label_is_caught(story):
 
 
 def test_a_change_labelled_on_the_wrong_side_is_caught(story):
-    """Ada faded: the window before it cannot also be the first one after."""
+    # Ada faded: the window before it cannot also be the first one after.
     build_selections(story, model_id=FAKE)
     story.execute("UPDATE selections SET anchors = replace(anchors, ':before', ':after')"
                   " WHERE anchors LIKE '%:before%'")
@@ -331,8 +327,7 @@ def test_a_change_labelled_on_the_wrong_side_is_caught(story):
 
 
 def test_a_window_spanning_a_silence_is_caught(story):
-    # Everything else about it consistent — one stream, counts that add up — but a day's silence
-    # inside: two conversations passed off as one.
+    # A day's silence inside: two conversations passed off as one.
     first, second = [r[0] for r in story.execute(
         "SELECT id FROM windows WHERE chat_kind = 'direct' ORDER BY first_ts LIMIT 2")]
     story.execute("UPDATE window_messages SET window_id = ?, position = 99 WHERE rowid ="

@@ -36,7 +36,7 @@ def test_two_rooms_on_one_transport_leave_the_room_unknown(db):
 
 
 def test_one_room_on_another_transport_is_not_the_room(db):
-    """An SMS cannot be in a room that is iMessage only: the room stays unknown."""
+    # An SMS cannot be in a room that is iMessage only: the room stays unknown.
     db.chat(1, STYLE_GROUP, [1, 2], "only-room", service="iMessage")
     db.message(chat=None, date=ns(T), text="sent by SMS", handle=1,
                roomname="only-room", service="SMS")
@@ -50,8 +50,7 @@ def test_one_room_on_another_transport_is_not_the_room(db):
 
 @pytest.mark.parametrize("room_services", [("iMessage",), (None, "iMessage"), (None,)])
 def test_a_message_with_no_transport_is_put_in_no_room(db, room_services):
-    # Without the message's transport nothing says which room it was in, even where one room also
-    # has none.
+    # Without a transport, nothing says which room it was in.
     for i, service in enumerate(room_services, 1):
         db.chat(i, STYLE_GROUP, [1, 2], "shared-identifier", service=service)
     db.message(chat=None, date=ns(T), text="no transport", handle=1,
@@ -125,8 +124,7 @@ def test_both_encodings_still_give_the_same_instant(db):
 
 
 def test_a_date_of_zero_is_a_date(db):
-    # 0 is Apple's epoch itself, a value like any other (as apple_time_to_unix reads it): only a
-    # missing date is no date.
+    # 0 is Apple's epoch, a real date; only a missing date is none.
     db.chat(1, STYLE_DIRECT, [1], identifier="+16135550123")
     db.message(chat=1, date=0, text="at the epoch", handle=1)
     data, by = read(db)

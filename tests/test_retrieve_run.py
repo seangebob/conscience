@@ -22,7 +22,7 @@ def picked(story):
 
 
 def _changed_messages(conn):
-    """A message's text changed: the next rebuild needs a text the cache lacks."""
+    # A message's text changed: the next rebuild needs a text the cache lacks.
     conn.execute("UPDATE messages SET text = text || ' (edited)' WHERE id ="
                  " (SELECT message_id FROM window_messages LIMIT 1)")
 
@@ -46,8 +46,7 @@ def test_a_failure_while_picking_keeps_the_last_picks(picked, monkeypatch):
 
 
 def test_vectors_made_before_a_failure_are_kept_for_the_retry(picked, monkeypatch):
-    # A failure part way through embedding keeps every batch already made; the next run embeds only
-    # the rest.
+    # Batches made before a failure are kept; only the rest are embedded next time.
     before = tables(picked)
     picked.execute("UPDATE messages SET text = text || ' (edited)'")    # every text is new
     monkeypatch.setattr(embed, "BATCH", 2)
@@ -164,8 +163,7 @@ def test_a_failed_inference_fails_the_command_and_keeps_the_last_picks(picked, m
 
 def test_vectors_pruned_by_another_run_are_a_retry_not_a_crash(picked, monkeypatch, tmp_path,
                                                                capsys):
-    # Another run (a newer pin) prunes this run's vectors between embedding and picking: the command
-    # says to run again, and the last picks stand.
+    # Another run prunes these vectors: say to run again, and keep the last picks.
     import conscience.db
     from conscience.__main__ import main
 
