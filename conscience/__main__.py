@@ -14,6 +14,7 @@ from conscience import doctor, failures, netguard
 from conscience.db import SyncedLocationError
 from conscience.narrate import llm
 from conscience.narrate.llm import ModelUnavailable
+from conscience.graph.choices import ChoicesError
 from conscience.graph.gazetteer import PlacesMissing
 from conscience.ground import ClaimsChanged
 from conscience.resolve.overrides import OverridesError
@@ -389,6 +390,21 @@ def cmd_locate() -> int:
     return 0
 
 
+def cmd_choose_places(name: str | None = None) -> int:
+    # Shows message text, so it is for your own terminal. With a name, asks about that one.
+    from conscience.db import MEMORY_DB, open_memory
+    from conscience.graph import ask, locate
+
+    mem = open_memory(MEMORY_DB)
+    if locate.waiting(mem):
+        locate.look_up_again(mem)        # ask from the current list, and what was chosen already
+    decided = ask.change(mem, name) if name else ask.session(mem)
+    if decided:
+        print()
+        print("\n".join(locate.format_counts(locate.look_up_again(mem))))
+    return 0
+
+
 def cmd_places(n: int, rejected: bool) -> int:
     # Prints text pulled out of your messages, so it is for your own terminal.
     from conscience.db import MEMORY_DB, open_memory
@@ -585,6 +601,9 @@ def main(argv=None) -> int:
     pl.add_argument("--rejected", action="store_true", help="also show what the filter dropped")
     pl.add_argument("--locate", action="store_true",
                     help="look every place up in the place list again (counts only)")
+    pl.add_argument("--ambiguous", action="store_true",
+                    help="decide which place each unclear name means (shows message text)")
+    pl.add_argument("--change", metavar="NAME", help="decide one place again (shows message text)")
     g = sub.add_parser("suggestions", help="merge candidates for handles Contacts cannot link")
     g.add_argument("--write", action="store_true", help="write an overrides template if none exists")
     ppl = sub.add_parser("people", help="who you talk to, most messages first")
@@ -641,6 +660,8 @@ def main(argv=None) -> int:
         if args.command == "visual":
             return cmd_visual(args.open, args.messages)
         if args.command == "places":
+            if args.ambiguous or args.change:
+                return cmd_choose_places(args.change)
             return cmd_locate() if args.locate else cmd_places(args.n, args.rejected)
         if args.command == "suggestions":
             return cmd_suggestions(args.write)
@@ -653,7 +674,7 @@ def main(argv=None) -> int:
         print(f"conscience: {failures.network_blocked(str(error))}", file=sys.stderr)
         return 1
     except (OSError, json.JSONDecodeError, sqlite3.Error, SyncedLocationError,
-            OverridesError, ModelMissing, PlacesMissing, ModelUnavailable, ClaimsChanged) as error:
+            OverridesError, ModelMissing, PlacesMissing, ChoicesError, ModelUnavailable, ClaimsChanged) as error:
         _trace()
         if (isinstance(error, sqlite3.OperationalError)
                 and any(text in str(error) for text in ("no such table", "no such column"))):

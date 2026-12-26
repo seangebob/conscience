@@ -61,7 +61,14 @@ Personal data lives in `~/Library/Application Support/conscience/` (override wit
    uv run python scripts/fetch_places.py           # 3.9 MB, checked against a pinned hash
    uv run python -m conscience places --locate     # if you had already run `graph`
    ```
-   The lookup happens on your Mac: the names in your messages are never sent anywhere. A name that could be more than one place, such as London, is marked as ambiguous and not guessed. Without the list everything else still works, and places have no position.
+   The lookup happens on your Mac: the names in your messages are never sent anywhere. Without the list everything else still works, and places have no position.
+
+   A name that could be more than one place, such as London, goes on the map only if where you live and what your messages say clearly favour one. Otherwise it is left off until you say which:
+   ```sh
+   uv run python -m conscience places --ambiguous       # asks about each one (shows message text)
+   uv run python -m conscience places --change london   # decide one again
+   ```
+   Your answers are kept in `places.toml` in the data folder and survive every rebuild. Answering changes only positions, never the summaries.
 
    Places come from a local spaCy model and are filtered hard: of 175 raw candidates here, 7 survive. Judging whether they are real means reading them, so run this yourself:
    ```sh

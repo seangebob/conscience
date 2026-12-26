@@ -12,6 +12,7 @@ Where everything lives. For how the pieces fit together, see [architecture.md](a
 │   └── manifest.json                      row counts, source times, chat.db's sha256
 ├── memory.db                              everything derived (M1–M7)
 ├── overrides.toml                         your corrections to M2 (merges, names, services)
+├── places.toml                            which place a name means, where you have said
 ├── review.md                              written by scripts/review_run.py; holds message text
 ├── report-STEP.log                        a step that failed in `conscience report`; may hold names
 └── visual/                                conscience visual's page: holds message text
@@ -60,6 +61,9 @@ conscience/
 │   ├── ner.py               places, found with spaCy and filtered hard
 │   ├── gazetteer.py         the pinned list of the world's places, and its reader
 │   ├── locate.py            where each place is, or why that isn't known
+│   ├── choose.py            which place a name means, when the evidence is clear
+│   ├── ask.py               asks you which place a name means (text)
+│   ├── choices.py           your answers, kept in places.toml
 │   └── verify.py
 │
 ├── signal/              M4, how each relationship's pace changed
