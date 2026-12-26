@@ -29,10 +29,11 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from conscience.db import DEFAULT_DATA_DIR, ensure_local  # noqa: E402
 from conscience.demo import history  # noqa: E402
+from conscience.start import PIPELINE, SUMMARIES  # noqa: E402  (the order, kept in one place)
 
 DEFAULT_DIR = DEFAULT_DATA_DIR.parent / "conscience-demo"
-STEPS = ["ingest", "resolve", "graph", "shape", "retrieve", "narrate", "ground", "visual", "verify"]
-NEEDS_MODEL = {"narrate", "ground"}
+STEPS = [*PIPELINE, "visual", "verify"]
+NEEDS_MODEL = set(SUMMARIES)
 
 
 NotADemoFolder, check_folder = history.NotADemoFolder, history.check_folder
