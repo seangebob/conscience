@@ -51,7 +51,7 @@ Your data stays in `~/Library/Application Support/conscience/`, outside the repo
 
 ## Does it make things up?
 
-On the owner's history, 0 of 129 narrated sentences were not shown by the messages they cite (95% interval 0–3%), judged by hand. The automatic checker catches 36 of 39 planted false sentences on made-up data, but disagrees too often with the owner's labels to be trusted on real sentences, and says so. Method, numbers and limits: [docs/results.md](docs/results.md).
+On the owner's history, 0 of 134 narrated sentences were not shown by the messages they cite (95% interval 0–3%), judged by hand. The automatic checker catches 36 of 39 planted false sentences on made-up data, but disagrees too often with the owner's labels to be trusted on real sentences, and says so. Method, numbers and limits: [docs/results.md](docs/results.md).
 
 ## Privacy
 
