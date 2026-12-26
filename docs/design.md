@@ -195,7 +195,7 @@ Gives each kept place a position, or the reason it has none. A wrong pick looks 
 - Matches close together are one place, and the city is used: Singapore is both a country and a city.
 - `KNOWN` settles short names by hand ("ny", "uk", and "usa", which is also in Japan and Tanzania). "New York" is there because only the state has exactly that name; the list calls the city "New York City".
 - Buildings, and areas too large for one point such as the EU, are never placed.
-- Without the list, the graph still builds, and `verify` says what is waiting.
+- Without the list, the graph still builds, and `verify` says what is waiting. `places --locate` does the lookup alone, and `start` runs it by itself once the list is there. Rebuilding the graph would mark the summaries unfinished, though only positions changed.
 
 | Threshold | Value | Why |
 |---|---|---|

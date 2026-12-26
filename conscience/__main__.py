@@ -12,6 +12,7 @@ from pathlib import Path
 
 from conscience import doctor, failures, netguard
 from conscience.db import SyncedLocationError
+from conscience.narrate import llm
 from conscience.narrate.llm import ModelUnavailable
 from conscience.graph.gazetteer import PlacesMissing
 from conscience.ground import ClaimsChanged
@@ -627,10 +628,16 @@ def main(argv=None) -> int:
         if args.command == "retrieve":
             return cmd_retrieve(args.person) if args.person else tracked("retrieve", cmd_retrieve)
         if args.command == "narrate":
-            return cmd_narrate(args.person)
+            if args.person:
+                return cmd_narrate(args.person)
+            llm.Ollama()        # no model, nothing touched: what is there is still finished
+            return tracked("narrate", cmd_narrate)
         if args.command == "ground":
-            return cmd_ground(args.label, args.examples, args.n, args.labelled, args.only,
-                              args.require_model)
+            if args.label or args.labelled or args.examples:
+                return cmd_ground(args.label, args.examples, args.n, args.labelled, args.only)
+            if args.require_model:
+                llm.Ollama()
+            return tracked("ground", lambda: cmd_ground(require_model=args.require_model))
         if args.command == "visual":
             return cmd_visual(args.open, args.messages)
         if args.command == "places":
