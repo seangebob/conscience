@@ -110,7 +110,7 @@ conscience/
 │   └── page/                index.html, style.css, view.js (globe or graph), app.js (graph and timeline),
 │                            explore.js (messages),
 │                            globe.js, globe.css, earth.js (the globe), places.js, places.css (the places
-│                            on it), flight.*, resize.*, dock.* (still empty): opened from disk, nothing fetched
+│                            on it), flight.* (from globe to graph), resize.*, dock.* (still empty): opened from disk, nothing fetched
 │
 └── demo/                made-up data: no one's messages
     ├── chatdb.py            writes chat.db files with the real schema

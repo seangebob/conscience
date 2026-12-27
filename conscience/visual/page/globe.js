@@ -343,7 +343,6 @@
     if (detail.view === "home") window.CONSCIENCE_GLOBE.pose();
     draw();
   });
-  document.getElementById("open-graph").addEventListener("click", () => window.CONSCIENCE_VIEW.go("graph"));
   draw();
   run();
   unpack().catch(() => {});       // no picture: the plain sea stays

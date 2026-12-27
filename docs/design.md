@@ -521,10 +521,20 @@ The stars behind both views, and the globe: the Earth turning, with a light on e
 The opening view's look. The bottom is darkened so the words there stay readable over land.
 
 ### `conscience/visual/page/flight.js`
-The flight from the globe to the graph. Empty for now.
+What the **Open memory graph** button does: the words fade, the globe spins up, sinks and fades at the bottom, the stars rush past, and the graph fades in over them. It only sets the globe's pose, frame by frame, and switches the view.
+
+- It goes by the clock, not by frames, so a slow Mac drops frames but takes no longer.
+- Pressing the button again does nothing, and nothing else on the globe's view can be pressed on the way out. A click or Escape skips to the end; so does any other change of view.
+- With reduced motion there is no flight: the graph is simply there.
+- However it ends, the globe is left at rest, so the next thing to show it starts from there. While it runs, `<html>` has the class `flying`.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `SWITCH`, `LAND` | `1900`, `2500` | Milliseconds until the graph appears, and until it is over. Long enough to follow, short enough not to wait for. Judgement. |
+| `SETTLE` | `400` | Milliseconds. A click sooner than this is the second half of a double click, not a skip. |
 
 ### `conscience/visual/page/flight.css`
-The flight's look. Empty for now.
+How the words fade out and the graph fades in. Its times go with `SWITCH` and `LAND`.
 
 ### `conscience/visual/page/resize.js`
 The side panel's width. Empty for now.

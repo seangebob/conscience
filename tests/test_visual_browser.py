@@ -213,7 +213,7 @@ def test_going_between_the_views_says_so_and_never_scrolls(ask):
         const page = document.documentElement;
         return { heard, focus, again, now: view.current(), back: document.activeElement.id,
           scrolls: page.scrollHeight > page.clientHeight || page.scrollWidth > page.clientWidth };
-    """)
+    """, still=True)
     assert seen == {"heard": [["home", "graph"], ["graph", "home"]], "focus": "app", "again": False,
                     "now": "home", "back": "home", "scrolls": False}
 
