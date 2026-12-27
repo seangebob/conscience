@@ -33,5 +33,7 @@
 .home-foot button:focus-visible { outline: 2px solid var(--place); outline-offset: 4px; border-radius: 4px; }
 @media (max-width: 1000px) {
   .home-title { margin-top: 18vh; }
-  #home .place-panel { right: 12px; left: 12px; top: auto; bottom: 12px; width: auto; max-height: 34%; background: #0a0f1a; }
+  /* In the headline's place, so the place, the list and the way down all stay in reach. */
+  #home .place-panel { right: 12px; left: 12px; top: 12px; width: auto; max-height: 45%; background: #0a0f1a; }
+  #home:has(.place-panel:not(:empty)) .home-title { visibility: hidden; }
 }

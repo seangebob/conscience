@@ -96,6 +96,23 @@ def test_a_long_panel_hides_neither_its_place_nor_the_way_out(ask, size):
     assert seen == {"place": True, "list": True, "timeline": True}
 
 
+@pytest.mark.parametrize("size", SIZES)
+def test_close_puts_the_panel_away_and_lets_the_globe_turn_again(ask, size):
+    seen = ask("""
+        button("toronto").click();
+        await until(() => !globe.state().moving);
+        const { lon } = globe.state();
+        document.querySelector(".place-panel .close").click();
+        const panel = document.querySelector(".place-panel");
+        const out = { empty: !panel.childNodes.length, focus: document.activeElement === button("toronto"),
+          pressed: button("toronto").getAttribute("aria-pressed"),
+          title: getComputedStyle(document.querySelector(".home-title")).visibility };
+        await until(() => !globe.state().moving && globe.state().lon !== lon);
+        return { ...out, turning: globe.state().lon !== lon };
+    """, size=size)
+    assert seen == {"empty": True, "focus": True, "pressed": "false", "title": "visible", "turning": True}
+
+
 def test_the_picture_and_the_places_agree(ask):
     # Deep inland and far out at sea, on every side: a flipped or shifted picture fails this.
     land = {"Sahara": (23, 12), "Australia": (-25, 132), "Brazil": (-10, -52), "Arabia": (22, 48)}

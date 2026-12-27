@@ -83,7 +83,7 @@
   const buttons = new Map();
   const shown = el("div", { class: "place-panel", "aria-live": "polite" });
   let chosen = null;
-  // On a narrow window the panel covers the list, so it needs its own way out.
+  // Puts the panel away without having to find the place in the list again.
   const close = el("button", { type: "button", class: "close" }, "Close");
   close.addEventListener("click", () => {
     const from = buttons.get(chosen);

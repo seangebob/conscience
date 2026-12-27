@@ -14,7 +14,7 @@
   const METEOR_EVERY = 10;     // seconds between shooting stars
   const STARS = 520;
   const OPEN = 0.7;            // how far down the page a chosen place comes to rest
-  const OPEN_NARROW = 0.6;     // higher, where its panel covers the bottom third
+  const OPEN_NARROW = 0.6;     // higher on a narrow window, where the list takes more lines
   const NEAR = 0.05;           // nearer the edge than this, a place counts as out of sight
   const narrow = window.matchMedia("(max-width: 1000px)");   // as in globe.css
   const less = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -197,11 +197,12 @@
   function drawLights() {
     const { c, width, height } = fit(lights);
     visible(width, height).forEach(({ pin, near, x, y }, i) => {
+      const facing = isChosen(pin) ? 1 : near;      // the chosen one never dims toward the edge
       const beat = less.matches ? 0.8 : 0.55 + 0.45 * Math.sin(clock * 1.6 + i * 2);
-      const size = (pin.wide ? 34 : 22) * (0.6 + 0.4 * near) * (isChosen(pin) ? 1.4 : 1);
-      c.globalAlpha = 0.6 * beat * near;
+      const size = (pin.wide ? 34 : 22) * (0.6 + 0.4 * facing) * (isChosen(pin) ? 1.4 : 1);
+      c.globalAlpha = 0.6 * beat * facing;
       glow(c, x, y, 0, size, [[0, "#E8A15A"], [1, "rgba(232,161,90,0)"]]);
-      c.globalAlpha = 0.9 * near;
+      c.globalAlpha = 0.9 * facing;
       c.fillStyle = "#FFF2E0";
       c.beginPath(); c.arc(x, y, isChosen(pin) ? 3.4 : 2.4, 0, 2 * Math.PI); c.fill();
       if (isChosen(pin)) {
@@ -275,11 +276,17 @@
     draw();
   }
 
-  new IntersectionObserver(([entry]) => { seen = entry.isIntersecting; run(); }).observe(home);
+  // Touching the window's edge counts as intersecting, so ask how much of it shows.
+  new IntersectionObserver(entries => { seen = entries.at(-1).intersectionRatio > 0; run(); }, { threshold: [0, 0.01] }).observe(home);
   document.addEventListener("visibilitychange", run);
-  less.addEventListener("change", () => { draw(); run(); });
+  less.addEventListener("change", () => {
+    if (less.matches && turn) { lon = wrap(turn.from.lon + turn.by); tilt = turn.tilt; turn = null; }
+    draw();
+    run();
+  });
   window.addEventListener("resize", () => {
-    if (chosen && !turn) tilt = tiltFor(chosen.lat);
+    if (chosen && turn) turn.tilt = tiltFor(chosen.lat);
+    else if (chosen) tilt = tiltFor(chosen.lat);
     draw();
   });
   const app = document.getElementById("app");
