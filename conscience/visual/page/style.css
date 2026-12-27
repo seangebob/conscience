@@ -20,6 +20,7 @@ header { display: flex; align-items: baseline; gap: 24px; padding: 12px 20px; bo
 .legend { margin: 0; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 10px; }
 .key.self { background: var(--self); } .key.person { background: var(--person); } .key.place { background: var(--place); }
+.legend .tip { margin-left: 10px; }
 .line { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--muted); margin-left: 10px; }
 .line.co_present { border-top-style: dashed; } .line.mentions { border-top-style: dotted; }
 /* Three columns: the globe (hidden until it is opened), the graph, and the panel. */
@@ -27,7 +28,8 @@ main { position: relative; display: grid; grid-template-columns: auto minmax(0, 
 #dock { grid-column: 1; width: var(--dock-width, 320px); min-height: 0; border-right: 1px solid var(--line); }
 #graph { grid-column: 2; min-width: 0; }
 #panel { grid-column: 3; width: var(--panel-width, 400px); }
-#graph { width: 100%; height: 100%; display: block; }
+/* Stretched, not 100% high: Safari keeps an old percentage when the panel opens below it. */
+#graph { place-self: stretch; width: auto; height: auto; min-height: 0; display: block; }
 #graph .node { cursor: pointer; transition: opacity .15s; }
 #graph .node circle { stroke: var(--bg); stroke-width: 2; }
 #graph .node.self circle { fill: var(--self); } #graph .node.person circle { fill: var(--person); }
@@ -43,7 +45,7 @@ main { position: relative; display: grid; grid-template-columns: auto minmax(0, 
 .panel-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 -20px; padding: 16px 20px 6px; background: #0a0f1a; }
 .panel-head .close { flex: none; font: inherit; font-size: 13px; border: 1px solid var(--line); background: none; color: var(--fg); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
 #panel h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; }
-.hint, .note { color: var(--muted); font-size: 13px; }
+.note { color: var(--muted); font-size: 13px; }
 .shape { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); margin-right: 6px; }
 .why { color: var(--muted); font-size: 13px; }
 .series { width: 100%; height: 48px; display: block; margin: 6px 0; }
@@ -66,7 +68,8 @@ footer { display: grid; grid-template-columns: auto 1fr 190px; gap: 14px; align-
 #when { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
 @media (max-width: 800px) {
   main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
-  #dock, #graph, #panel { grid-column: 1; width: 100%; }
+  #dock, #graph, #panel { grid-column: 1; }
+  #dock, #panel { width: 100%; }
   #dock { grid-row: 1; border-right: 0; border-bottom: 1px solid var(--line); }
   #graph { grid-row: 2; }
   #panel { grid-row: 3; height: 38vh; border-left: 0; border-top: 1px solid var(--line); }

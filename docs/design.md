@@ -551,16 +551,16 @@ The side panel's width: dragged by its left edge, moved with the arrow keys, and
 The handle on the side panel's edge. There is none in a narrow window, where the panel is under the graph.
 
 ### `conscience/visual/page/dock.js`
-The globe beside the graph. Empty for now.
+The globe beside the graph, opened with the **Globe** button. The page's one globe and its places move into a tall frame, and go back when it closes or you return to the opening view. While it is closed the globe isn't drawn. The button waits for the flight to end, and is hidden while Messages is open.
 
 ### `conscience/visual/page/dock.css`
-The look of the globe's column. Empty for now.
+The look of that frame: 9:16 like a phone, and at most 440 pixels across with its margins. In a window 1100 pixels wide or less it lies over the graph, which keeps its size. It is never narrower than 280 pixels where there is room, so in a small window it can be wider than 9:16.
 
 ### `conscience/visual/page/earth.js`
 The picture of the Earth, kept as text inside a script. A page opened from disk may not read the pixels of an image file, and the page's policy stays as strict as before. It is NASA Visible Earth's `land_shallow_topo_2048.jpg`, which NASA allows anyone to use, reduced to 1024×512 and saved as a JPEG at quality 75.
 
 ### `conscience/visual/page/style.css`
-The page's look. It is always dark, whatever the system's theme, because both views sit on the night sky. The graph view has three columns: the globe (hidden for now), the graph and the panel. No web fonts, since nothing is fetched.
+The page's look. It is always dark, whatever the system's theme, because both views sit on the night sky. The graph view has three columns: the globe (once opened), the graph and the panel (once someone is chosen). No web fonts, since nothing is fetched.
 
 ## Made-up data
 

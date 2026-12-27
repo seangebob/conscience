@@ -8,7 +8,7 @@ The quick set needs neither model. Running fewer tests changes nothing about how
 
 Every test runs with outbound networking blocked, and none reads your real data folder: `tests/conftest.py` points the suite at an empty temporary one before anything loads. `tests/test_demo.py` runs the whole pipeline on the demo history, where every relationship is written to have a known shape and both of the real chat.db's encoding quirks are present. Nothing runs the tests automatically; run them yourself before trusting a change.
 
-`tests/test_visual_browser.py` opens the page in headless Chrome and takes about 25 seconds. Chrome gets an empty profile and can't look up any address, so nothing gets out. It sees what the other page tests can't: whether the globe is drawn, whether each place is where it should be and can be reached in a wide and a narrow window, and whether the page asks for anything. It is skipped where Chrome isn't installed.
+`tests/test_visual_browser.py` opens the page in headless Chrome. Chrome gets an empty profile and can't look up any address, so nothing gets out. It sees what the other page tests can't: whether the globe is drawn, whether each place is where it should be and can be reached in a wide and a narrow window, and whether the page asks for anything. It is skipped where Chrome isn't installed. `test_visual_flight.py`, `test_visual_panel.py` and `test_visual_dock.py` check the flight, the side panel and the globe beside the graph the same way, and `test_visual_scene.py` goes through all of them in one visit.
 
 ## Other histories
 

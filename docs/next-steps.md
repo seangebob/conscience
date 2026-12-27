@@ -384,6 +384,7 @@ A wrong pick puts someone's story on the wrong continent, and it looks certain o
 - **The Earth image is inside a script.** A page opened from disk may not read the pixels of an image file beside it, so NASA's picture is in `earth.js` as text. The page's policy didn't have to change.
 - **The checks run in a real browser.** Instead of a screenshot to compare, `tests/test_visual_browser.py` turns the globe to each of the demo's places in headless Chrome and checks where its light is. It also checks that the Earth's picture agrees with the coordinates, and that nothing is asked for.
 - **Names conscience worked out are marked** "worked out from your messages, so it could be wrong", since section 8 places some by itself.
+- **The graph is no longer below the globe.** They are two views of one window. **Open memory graph** flies from one to the other, and the globe can also open beside the graph.
 
 Left to do: look at it on the owner's history. It has only been looked at on the demo.
 
