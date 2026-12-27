@@ -2,7 +2,6 @@
 # whole history is added only with `--messages`.
 
 import fcntl
-import hashlib
 import json
 import os
 import re
@@ -44,20 +43,23 @@ def has_explorer(folder: Path) -> bool:
         return False
 
 
-def _version(data: dict, index: dict | None, chunks: list) -> str:
-    # What a page shows, as one hash: its data, its messages if it has them, and its own files.
-    # Taken from the content, so rebuilding a step with the same result leaves the page current.
-    digest = hashlib.sha256()
-    for part in (data, index, chunks):
-        digest.update(json.dumps(part, sort_keys=True, separators=(",", ":")).encode() + b"\0")
+def _files(data: dict, index: dict | None, chunks: list, generation: str):
+    # (name, bytes) for each file of the page, in the order written, made one at a time. Every
+    # exported file carries the generation, so files from two exports can be told apart.
+    from conscience.visual.explore import chunk_name
+
     for name in FILES:
-        digest.update(hashlib.sha256((PAGE / name).read_bytes()).digest())
-    return digest.hexdigest()
+        yield name, (PAGE / name).read_bytes()
+    # Chunks before their index, so a page reloaded mid-export finds them all.
+    for n, rows in enumerate(chunks):
+        yield chunk_name(n), _script(f'window.CONSCIENCE_CHUNK({n}, "{generation}", ', rows, ");\n")
+    yield "messages.js", _script(INDEX_HEAD, index and {**index, "generation": generation}, ";\n")
+    yield "data.js", _script(DATA_HEAD, {**data, "generation": generation}, ";\n")
 
 
 def is_current(conn, folder: Path) -> bool:
-    # Whether the page in `folder` shows what one written from `conn` now would. A page that doesn't
-    # say its version, or can't be read, isn't.
+    # Whether every file in `folder` is what a page written from `conn` now would hold, under the
+    # generation this page was saved with. One missing, damaged, left over or from another export: no.
     from conscience.visual import explore, export
 
     folder = Path(folder)
@@ -65,11 +67,15 @@ def is_current(conn, folder: Path) -> bool:
         text = (folder / "data.js").read_bytes().decode("ascii").strip()
         if not (text.startswith(DATA_HEAD) and text.endswith(";")):
             return False
-        saved = json.loads(text[len(DATA_HEAD):-1])["version"]
-        if any((folder / name).read_bytes() != (PAGE / name).read_bytes() for name in FILES):
+        generation = json.loads(text[len(DATA_HEAD):-1])["generation"]
+        if not (isinstance(generation, str) and generation):
             return False
         index, chunks = explore.build(conn) if has_explorer(folder) else (None, [])
-        return saved == _version(export.build(conn), index, chunks)
+        saved = {p.name for p in folder.iterdir() if CHUNK_FILE.fullmatch(p.name)}
+        if saved != {explore.chunk_name(n) for n in range(len(chunks))}:
+            return False
+        return all((folder / name).read_bytes() == body
+                   for name, body in _files(export.build(conn), index, chunks, generation))
     except (OSError, ValueError, KeyError, TypeError, RecursionError, sqlite3.Error):
         return False
 
@@ -84,15 +90,7 @@ def write(conn, folder: Path, messages: bool = False) -> dict:
     generation = secrets.token_hex(8)
     data = export.build(conn)
     index, chunks = explore.build(conn) if messages else (None, [])
-    data |= {"version": _version(data, index, chunks), "generation": generation}
-    if index is not None:
-        index["generation"] = generation
-    contents = {name: (PAGE / name).read_bytes() for name in FILES}
-    # Chunks before their index, so a page reloaded mid-export finds them all.
-    for n, rows in enumerate(chunks):
-        contents[explore.chunk_name(n)] = _script(f'window.CONSCIENCE_CHUNK({n}, "{generation}", ', rows, ");\n")
-    contents["messages.js"] = _script(INDEX_HEAD, index, ";\n")
-    contents["data.js"] = _script(DATA_HEAD, data, ";\n")
+    contents = dict(_files(data, index, chunks, generation))
 
     folder = Path(folder)
     if folder.is_symlink():
