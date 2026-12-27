@@ -507,7 +507,7 @@ The opening view: the Earth turning under the stars, with a light on each place 
 | `METEOR_EVERY` | `10` | Seconds between shooting stars. The owner's choice. |
 | `STARS` | `520` | A full sky that still leaves the words easy to read. |
 | `OPEN` | `0.7` | How far down the page a chosen place stops, clear of the headline. |
-| `OPEN_NARROW` | `0.6` | Higher on a narrow window, where the panel covers the bottom third. |
+| `OPEN_NARROW` | `0.6` | Higher on a narrow window, where the list below takes more lines. |
 | `NEAR` | `0.05` | A place this close to the globe's edge counts as out of sight. |
 
 ### `conscience/visual/page/globe.css`
