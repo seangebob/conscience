@@ -487,7 +487,7 @@ The page's markup, with a policy that forbids fetching anything.
 The page's two views, the globe ("home") and the graph, in one window over the same stars. `CONSCIENCE_VIEW.go()` is the only way between them, and each switch fires `viewchange`. The hidden view keeps its size, so the graph is laid out before it is seen. A link to someone opens straight on the graph.
 
 ### `conscience/visual/page/app.js`
-The graph, timeline and side panel, with no libraries. Text is only ever inserted as text, so a message can't become code. The layout is worked out once and comes out the same every time; it is redone 200 ms after the graph's own space stops changing, whether the window or a side column changed it. A name that has no room on the right of its circle goes on the left.
+The graph, timeline and side panel, with no libraries. Text is only ever inserted as text, so a message can't become code. The layout is worked out once and comes out the same every time; it is redone 200 ms after the graph's own space stops changing, whether the window or a side column changed it. A name that has no room on the right of its circle goes on the left. The panel is hidden until someone is chosen; closing it puts the keyboard back on them.
 
 ### `conscience/visual/page/explore.js`
 The message search. It loads files as needed and draws 100 messages at a time, so a very long history stays usable. It follows the rules in `messages.py`, and tests compare the two.
@@ -526,10 +526,18 @@ The flight from the globe to the graph. Empty for now.
 The flight's look. Empty for now.
 
 ### `conscience/visual/page/resize.js`
-The side panel's width. Empty for now.
+The side panel's width: dragged by its left edge, moved with the arrow keys, and reset by a double-click. It is remembered in the browser where a page opened from disk may do that; only the number is kept. The panel gives way when the globe opens beside the graph or the window shrinks, and goes back to the width that was chosen when there is room. The graph refits by itself, in `app.js`.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MIN` | `280` | Pixels. Narrower, and a week's bar is too thin to see. |
+| `MAX` | `720` | Pixels. Wider, and its lines are too long to read easily. |
+| `USUAL` | `400` | Pixels. The width it had before it could be changed. |
+| `GRAPH` | `320` | Pixels always left for the graph. With the globe open, all three fit from about 1100. |
+| `STEP` | `24` | Pixels for each press of an arrow key. |
 
 ### `conscience/visual/page/resize.css`
-The side panel's width and its handle. Empty for now.
+The handle on the side panel's edge. There is none in a narrow window, where the panel is under the graph.
 
 ### `conscience/visual/page/dock.js`
 The globe beside the graph. Empty for now.
