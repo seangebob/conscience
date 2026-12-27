@@ -51,6 +51,7 @@
     const item = el("li");
     const open = el("button", { type: "button", class: "who", title: "Show on the timeline" }, person.label);
     open.addEventListener("click", () => {
+      window.EXPLORER.showGraph();      // Messages may be open, which hides the graph
       select(person);
       document.getElementById("graph-view").scrollIntoView();
       panel.setAttribute("tabindex", "-1");       // so the keyboard follows
