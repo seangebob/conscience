@@ -2,11 +2,13 @@
 
 ```sh
 uv run pytest -m quick    # 126 tests, about 7 seconds: every stage and every privacy guarantee
-uv run pytest             # the full suite, about 2 minutes
+uv run pytest             # the full suite, about 2 and a half minutes
 ```
 The quick set needs neither model. Running fewer tests changes nothing about how conscience runs; the full set is what catches a regression.
 
 Every test runs with outbound networking blocked, and none reads your real data folder: `tests/conftest.py` points the suite at an empty temporary one before anything loads. `tests/test_demo.py` runs the whole pipeline on the demo history, where every relationship is written to have a known shape and both of the real chat.db's encoding quirks are present. Nothing runs the tests automatically; run them yourself before trusting a change.
+
+`tests/test_visual_browser.py` opens the page in headless Chrome and takes about 25 seconds. Chrome gets an empty profile and can't look up any address, so nothing gets out. It sees what the other page tests can't: whether the globe is drawn, whether each place is where it should be and can be reached in a wide and a narrow window, and whether the page asks for anything. It is skipped where Chrome isn't installed.
 
 ## Other histories
 

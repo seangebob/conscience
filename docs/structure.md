@@ -107,7 +107,9 @@ conscience/
 ├── visual/              M8, the page
 │   ├── export.py            memory.db to one JSON object: activity per week, narrations with citations
 │   ├── explore.py           every message, by conversation, in chunks: the explorer (--messages only)
-│   └── page/                index.html, app.js, explore.js, style.css: opened from disk, nothing fetched
+│   └── page/                index.html, style.css, app.js (graph and timeline), explore.js (messages),
+│                            globe.js, globe.css, earth.js (the globe), places.js, places.css (the places
+│                            on it): opened from disk, nothing fetched
 │
 └── demo/                made-up data: no one's messages
     ├── chatdb.py            writes chat.db files with the real schema
