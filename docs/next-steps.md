@@ -12,7 +12,7 @@ Written 2026-12-23. This lists what is wrong or missing today, and how to fix ea
 | 6 | [Testers](#6-testers) | medium | 4, 5 | the report and guide are **built** (#37); no testers yet |
 | 7 | [Offline place lookup](#7-offline-place-lookup) | medium | nothing | **built** (#38) |
 | 8 | [Ambiguous place names](#8-ambiguous-place-names) | medium | 7 | **built** (#42) |
-| 9 | [The globe in `conscience visual`](#9-the-globe-in-conscience-visual) | large | 7, 8 |  |
+| 9 | [The globe in `conscience visual`](#9-the-globe-in-conscience-visual) | large | 7, 8 | **built** (#43); not yet looked at on the owner's data |
 
 Sections 1 and 2 can be done in a day. Sections 4–6 make it usable by others; sections 7–9 make the new design work on real data. The two tracks touch different code and can run side by side. Section 3 is the open research problem; it needs neither track, and neither needs it.
 
@@ -378,6 +378,16 @@ A wrong pick puts someone's story on the wrong continent, and it looks certain o
 ---
 
 ## 9. The globe in `conscience visual`
+
+**Built**, with these changes from the plan below:
+
+- **The Earth image is inside a script.** A page opened from disk may not read the pixels of an image file beside it, so NASA's picture is in `earth.js` as text. The page's policy didn't have to change.
+- **The checks run in a real browser.** Instead of a screenshot to compare, `tests/test_visual_browser.py` turns the globe to each of the demo's places in headless Chrome and checks where its light is. It also checks that the Earth's picture agrees with the coordinates, and that nothing is asked for.
+- **Names conscience worked out are marked** "worked out from your messages, so it could be wrong", since section 8 places some by itself.
+
+Left to do: look at it on the owner's history. It has only been looked at on the demo.
+
+The plan as it was written:
 
 ### Problems
 
