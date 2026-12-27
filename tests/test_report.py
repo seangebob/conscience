@@ -18,6 +18,7 @@ from conscience import doctor, report, start, unfinished, visual
 from conscience.demo import history
 from conscience.narrate import llm
 from conscience.retrieve import model
+from conscience.visual import explore
 from tests.test_start import no_model, point_at, private_words
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -292,19 +293,58 @@ def test_rebuilding_a_step_with_the_same_result_leaves_the_page_current(built, r
     assert page(run()[1]) == "current" and ran == [("retrieve", ())]
 
 
-def test_a_page_from_before_versions_were_saved_is_out_of_date(built, ran):
-    data = built / "visual" / "data.js"
-    saved = json.loads(data.read_text()[len(visual.DATA_HEAD):].rstrip().rstrip(";"))
-    del saved["version"]
-    data.write_text(visual.DATA_HEAD + json.dumps(saved) + ";\n")
-    assert page(run()[1]) == "out of date"
-    assert ran == []                        # marked, not rewritten
-
-
 @pytest.mark.parametrize("name, body", [("app.js", "// an older one"), ("data.js", ""), ("data.js", "theirs"),
-                                        ("data.js", b"\xff"), ("data.js", "window.CONSCIENCE = [];")])
+                                        ("data.js", b"\xff"), ("data.js", "window.CONSCIENCE = [];"),
+                                        ("data.js", "window.CONSCIENCE = {};"), ("messages.js", "")])
 def test_an_older_or_damaged_page_is_out_of_date(built, ran, name, body):
     (built / "visual" / name).write_bytes(body if isinstance(body, bytes) else body.encode())
+    assert page(run()[1]) == "out of date"
+
+
+@pytest.fixture
+def explorer(built, monkeypatch):
+    # A page with every message, in several chunks.
+    monkeypatch.setattr(explore, "CHUNK", 50)
+    write_page(messages=True)
+    folder = built / "visual"
+    assert len(list(folder.glob("messages-*.js"))) > 2 and visual.has_explorer(folder)
+    return folder
+
+
+def old_generation(folder, names):
+    # Puts back files from an export before this one, as an interrupted write leaves them.
+    earlier = {name: (folder / name).read_bytes() for name in names}
+    write_page(messages=True)
+    for name, body in earlier.items():
+        assert body != (folder / name).read_bytes()
+        (folder / name).write_bytes(body)
+
+
+FIRST, SECOND = "messages-0000.js", "messages-0001.js"
+BROKEN = {
+    "an empty chunk": lambda d: (d / SECOND).write_bytes(b""),
+    "a cut-off chunk": lambda d: (d / SECOND).write_bytes((d / SECOND).read_bytes()[:-40]),
+    "a missing chunk": lambda d: (d / SECOND).unlink(),
+    "chunks swapped": lambda d: (d / SECOND).write_bytes((d / FIRST).read_bytes()),
+    "a chunk from another export": lambda d: old_generation(d, [SECOND]),
+    "an index from another export": lambda d: old_generation(d, ["messages.js"]),
+    "data from another export": lambda d: old_generation(d, ["data.js"]),
+    "a chunk left over": lambda d: (d / "messages-9999.js").write_bytes((d / FIRST).read_bytes()),
+}
+
+
+@pytest.mark.parametrize("broken", BROKEN.values(), ids=BROKEN)
+def test_a_broken_export_is_out_of_date_until_it_is_written_again(explorer, ran, broken):
+    assert page(run()[1]) == "current"
+    broken(explorer)
+    assert page(run()[1]) == "out of date" and ran == []
+    write_page(messages=True)
+    assert page(run()[1]) == "current"
+
+
+def test_messages_left_beside_a_page_without_them_are_out_of_date(built, ran):
+    # The write was stopped before it took the earlier export's messages away.
+    (built / "visual" / FIRST).write_text("theirs")
     assert page(run()[1]) == "out of date"
 
 
