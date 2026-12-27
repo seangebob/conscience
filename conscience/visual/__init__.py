@@ -11,7 +11,8 @@ import stat
 from pathlib import Path
 
 PAGE = Path(__file__).parent / "page"
-FILES = ("index.html", "app.js", "explore.js", "style.css")
+FILES = ("index.html", "app.js", "explore.js", "places.js", "globe.js", "earth.js", "style.css",
+         "places.css", "globe.css")
 INDEX_HEAD = "window.CONSCIENCE_MESSAGES = "
 DATA_HEAD = "window.CONSCIENCE = "
 CHUNK_FILE = re.compile(r"messages-\d{4,}\.js")

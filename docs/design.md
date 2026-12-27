@@ -489,6 +489,33 @@ The graph, timeline and side panel, with no libraries. Text is only ever inserte
 ### `conscience/visual/page/explore.js`
 The message search. It loads files as needed and draws 100 messages at a time, so a very long history stays usable. It follows the rules in `messages.py`, and tests compare the two.
 
+### `conscience/visual/page/places.js`
+Lists every place named in the messages and who named it. A place without a position is listed with the reason and, where there is one, the command that settles it, because leaving it off would look like it was never named. It says "named in", never "lives in", and says so when only one person named a place.
+
+### `conscience/visual/page/places.css`
+The look of the places list and its panel, in the page's own colours.
+
+### `conscience/visual/page/globe.js`
+The opening view: the Earth turning under the stars, with a light on each place that has a position. It is drawn on canvases without a library. The sphere is drawn small, then enlarged and slightly blurred, which is quicker and looks like haze. A place nobody could position gets no light; the list below the headline still names it. Choosing a place turns the globe to it and holds it there. Nothing is drawn while the view is hidden or scrolled away, and if the Mac asks for less motion the globe holds still, with no shooting stars.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `ACROSS` | `440` | Pixels across the drawn sphere. Every one is worked out again each frame. |
+| `REST_TILT` | `10` | Degrees the north leans toward you, so more of the land shows. |
+| `SPIN` | `1.08` | Degrees a second: a full turn takes about five and a half minutes. |
+| `TURN` | `1.4` | Seconds to reach a chosen place: long enough to follow, short enough not to wait. |
+| `METEOR_EVERY` | `10` | Seconds between shooting stars. The owner's choice. |
+| `STARS` | `520` | A full sky that still leaves the words easy to read. |
+| `OPEN` | `0.7` | How far down the page a chosen place stops, clear of the headline. |
+| `OPEN_NARROW` | `0.6` | Higher on a narrow window, where the panel covers the bottom third. |
+| `NEAR` | `0.05` | A place this close to the globe's edge counts as out of sight. |
+
+### `conscience/visual/page/globe.css`
+The opening view's look. It is dark in either theme, because it is the night sky. The bottom is darkened so the words there stay readable over land.
+
+### `conscience/visual/page/earth.js`
+The picture of the Earth, kept as text inside a script. A page opened from disk may not read the pixels of an image file, and the page's policy stays as strict as before. It is NASA Visible Earth's `land_shallow_topo_2048.jpg`, which NASA allows anyone to use, reduced to 1024×512 and saved as a JPEG at quality 75.
+
 ### `conscience/visual/page/style.css`
 The page's look. No web fonts, since nothing is fetched.
 

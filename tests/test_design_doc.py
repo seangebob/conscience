@@ -23,6 +23,15 @@ def source_files() -> set[str]:
     return {f for f in listed if not f.endswith("__init__.py") or "visual" in f}
 
 
+JS_CONST = re.compile(r"^\s*const ([A-Z_]+) = ([\d.]+);", re.M)
+
+
+def values(path: str) -> dict:
+    if path.endswith(".js"):
+        return {name: eval(value) for name, value in JS_CONST.findall((ROOT / path).read_text())}
+    return vars(load(path))
+
+
 def load(path: str):
     name = path.removesuffix(".py").replace("/", ".")
     if path.startswith("conscience/"):
@@ -41,7 +50,7 @@ def test_every_threshold_has_the_value_in_the_code():
     checked = 0
     for path, text in sections().items():
         rows = ROW.findall(text)
-        module = vars(load(path)) if rows else {}
+        module = values(path) if rows else {}
         for name, value in rows:
             assert eval(name, module) == eval(value), f"{path}: {name}"
             checked += 1

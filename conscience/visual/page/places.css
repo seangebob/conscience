@@ -1,0 +1,19 @@
+#places { padding: 16px 20px; }
+#places h2 { font-size: 13px; font-weight: 600; margin: 0 0 8px; color: var(--muted); }
+#places h3 { font-size: 18px; margin: 12px 0 4px; }
+#places p { margin: 4px 0; }
+.place-list { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; }
+.place-list button {
+  font: inherit; font-size: 14px; color: var(--fg); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 16px; padding: 4px 12px; cursor: pointer;
+}
+.place-list button.off-globe { border-style: dashed; }
+.place-list button[aria-pressed="true"] { border-color: var(--place); box-shadow: 0 0 0 1px var(--place); }
+.place-list .why { margin-left: 6px; font-size: 12px; }
+#places button:focus-visible { outline: 2px solid var(--place); outline-offset: 2px; }
+#places .close { float: right; font: inherit; font-size: 13px; color: var(--muted); background: none; border: 0; padding: 8px 0 8px 12px; cursor: pointer; }
+#places .close:hover { color: var(--fg); }
+.place-people { list-style: none; margin: 8px 0; padding: 0; }
+.place-people li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; padding: 3px 0; }
+.place-people button.who { font: inherit; border: 0; background: none; color: var(--person); padding: 0; cursor: pointer; text-decoration: underline; }
+#places code { font: 12px/1.4 ui-monospace, Menlo, monospace; background: var(--chip); border-radius: 4px; padding: 2px 5px; overflow-wrap: anywhere; }

@@ -9,13 +9,14 @@
   }
 }
 * { box-sizing: border-box; }
-html, body { height: 100%; margin: 0; }
+html, body { margin: 0; }
+#app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
 body {
-  display: grid; grid-template-rows: auto 1fr auto; background: var(--bg); color: var(--fg);
+  background: var(--bg); color: var(--fg);
   font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
 }
 header { display: flex; align-items: baseline; gap: 24px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
-h1 { font-size: 17px; margin: 0; letter-spacing: .02em; }
+.brand { font-size: 17px; margin: 0; letter-spacing: .02em; }
 .legend { margin: 0; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 10px; }
 .key.self { background: var(--self); } .key.person { background: var(--person); } .key.place { background: var(--place); }
