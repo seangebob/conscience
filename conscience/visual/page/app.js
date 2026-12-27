@@ -26,7 +26,7 @@ function weekDate(week) {
 
 // -- layout: a small force simulation, run once, the same every time ---------
 
-// Where nodes may go. The margins shrink in a narrow window, so there is always room.
+// Where nodes may go. The margins shrink in a narrow space, so there is always room.
 function bounds(width, height) {
   const left = Math.min(50, width * 0.1), top = Math.min(40, height * 0.1);
   return { left, right: width - Math.min(150, width * 0.3), top, bottom: height - top };
@@ -116,7 +116,8 @@ let shown = null;                       // the size the drawing fits now
 
 function frame() {
   const { width, height } = graph.getBoundingClientRect();
-  return { width: width || 900, height: height || 600 };
+  // Behind Messages it has no size: keep the last one.
+  return { width: width || (shown ? shown.width : 900), height: height || (shown ? shown.height : 600) };
 }
 
 function build() {
@@ -143,7 +144,7 @@ function build() {
     g.addEventListener("click", () => select(node));
     g.addEventListener("keydown", ev => { if (ev.key === "Enter" || ev.key === " ") select(node); });
     nodeLayer.append(g);
-    drawn.nodes.push({ data: node, g, i });
+    drawn.nodes.push({ data: node, g, i, r, label, long: 0 });
   });
   fade();
 }
@@ -153,7 +154,19 @@ function place(pos) {
     line.setAttribute("x1", pos[a].x); line.setAttribute("y1", pos[a].y);
     line.setAttribute("x2", pos[b].x); line.setAttribute("y2", pos[b].y);
   }
-  for (const { g, i } of drawn.nodes) g.setAttribute("transform", `translate(${pos[i].x},${pos[i].y})`);
+  for (const node of drawn.nodes) {
+    const { x, y } = pos[node.i];
+    node.g.setAttribute("transform", `translate(${x},${y})`);
+    beside(node, x);
+  }
+}
+
+// A name goes on the right, or on the left where the right has no room for it and the left has more.
+function beside(node, x) {
+  if (!node.long && node.label.getComputedTextLength) node.long = node.label.getComputedTextLength();
+  const flip = x + node.r + 4 + node.long > shown.width && x > shown.width - x;
+  node.label.setAttribute("x", flip ? -node.r - 4 : node.r + 4);
+  node.label.setAttribute("text-anchor", flip ? "end" : "start");
 }
 
 // The full layout: on load, and once a resize has stopped.
@@ -326,10 +339,10 @@ if (DATA.weeks > 0) {
   slider.max = DATA.weeks - 1;
   slider.value = DATA.weeks - 1;
   slider.addEventListener("input", fade);
-  window.addEventListener("resize", resized);
   sparkline();
   build();
   draw();
+  new ResizeObserver(resized).observe(graph);      // a side column opening counts, not only the window
 
   // A link can open a view: #week=40&node=5 (&cites=open), #messages, #person=3 or #message=812.
   const asked = new URLSearchParams(location.hash.slice(1));

@@ -1,10 +1,11 @@
-// M8: the opening view. The Earth turns under the stars, with a light on each place that has a
-// position. Drawn on canvases with no library; it holds still if the system asks for less motion.
+// M8: the stars behind both views, and the globe: the Earth turning, with a light on each place that
+// has a position. It draws to fit the box it is in (#globe), wherever that is on the page. Drawn on
+// canvases with no library; it holds still if the system asks for less motion.
 "use strict";
 
 (() => {
-  const home = document.getElementById("home");
-  if (!home) return;
+  const box = document.getElementById("globe");
+  if (!box) return;
   const [sky, earth, lights] = ["sky", "earth", "lights"].map(id => document.getElementById(id));
   const RAD = Math.PI / 180;
   const ACROSS = 440;          // pixels in the drawn sphere; it is shown larger and blurred
@@ -13,10 +14,12 @@
   const TURN = 1.4;            // seconds to reach a chosen place
   const METEOR_EVERY = 10;     // seconds between shooting stars
   const STARS = 520;
-  const OPEN = 0.7;            // how far down the page a chosen place comes to rest
-  const OPEN_NARROW = 0.6;     // higher on a narrow window, where the list takes more lines
+  const OPEN = 0.7;            // how far down its box a chosen place comes to rest
+  const OPEN_NARROW = 0.6;     // higher in a narrow box, where the list takes more lines
+  const NARROW = 1000;         // pixels, as in globe.css
+  const THIN = 0.7;            // a box narrower than this, for its height, shows the whole width
+  const LOOP = 8;              // zooming this far into the stars looks the same as not zooming
   const NEAR = 0.05;           // nearer the edge than this, a place counts as out of sight
-  const narrow = window.matchMedia("(max-width: 1000px)");   // as in globe.css
   const less = window.matchMedia("(prefers-reduced-motion: reduce)");
 
   const pins = window.CONSCIENCE.nodes.filter(n => n.kind === "place" && n.where && n.where.status === "placed")
@@ -25,17 +28,26 @@
   let lon = -100, tilt = REST_TILT;      // what faces you
   let turn = null;                       // the move under way: {from, to, began}
   let chosen = null;                     // {lat, lon} while a place is chosen; the globe waits there
-  let clock = 0, last = null, asked = null, seen = true, texture = null;
+  let clock = 0, last = null, asked = null, texture = null;
   let meteor = null, nextMeteor = 2;
+  const REST = { spin: 1, zoom: 1, drop: 0, fade: 0 };
+  let pose = { ...REST };
 
   const wrap = degrees => degrees - 360 * Math.floor((degrees + 180) / 360);   // to -180..180
 
   // -- where things are ------------------------------------------------------
 
-  // The sphere's circle: only its top shows, rising from the bottom edge.
+  // The sphere's circle: only its top shows, rising from the bottom edge. In a tall, thin box (a
+  // phone's shape) the width limits it, so its sides aren't cut off.
   function circle(width, height) {
-    const r = Math.max(width * 0.36, height * 0.56);
+    const r = width < height * THIN ? width * 0.46 : Math.max(width * 0.36, height * 0.56);
     return { r, x: width / 2, y: height * 0.53 + r };
+  }
+
+  // The same, sunk as far as the pose says.
+  function sunk(width, height) {
+    const { r, x, y } = circle(width, height);
+    return { r, x, y: y + pose.drop * height };
   }
 
   // A place on the sphere: right, up and toward you, each -1 to 1.
@@ -50,8 +62,8 @@
 
   // The tilt that brings a latitude into the open space between the headline and the places.
   function tiltFor(lat) {
-    const { r, y } = circle(home.clientWidth, home.clientHeight);
-    const up = Math.min(0.9, Math.max(0.2, (y - home.clientHeight * (narrow.matches ? OPEN_NARROW : OPEN)) / r));
+    const width = box.clientWidth, height = box.clientHeight, { r, y } = circle(width, height);
+    const up = Math.min(0.9, Math.max(0.2, (y - height * (width <= NARROW ? OPEN_NARROW : OPEN)) / r));
     return lat - Math.asin(up) / RAD;
   }
 
@@ -136,12 +148,23 @@
       bright: big ? 0.75 + random() * 0.25 : 0.2 + random() * 0.55, pace: 0.4 + random() * 1.6,
       phase: random() * 6.28, big, warm: random() < 0.18 };
   });
+  for (const s of stars) s.depth = random();       // after the rest, so the sky at rest is unchanged
+
+  // Zooming in, a star moves out from the middle until it has gone LOOP times as far, then starts
+  // again near the middle, faded out as it jumps. At each whole loop the sky is as it was at rest.
+  function flown(star) {
+    const loops = Math.log(pose.zoom) / Math.log(LOOP), part = star.depth + loops - Math.floor(star.depth + loops);
+    const off = Math.min(1, Math.abs(loops - Math.round(loops)) * 10);
+    return { out: LOOP ** (part - star.depth), dim: 1 - off * (1 - Math.min(1, part * 8, (1 - part) * 8)) };
+  }
 
   function drawSky() {
     const { c, width, height } = fit(sky);
     for (const s of stars) {
-      const a = s.bright * (less.matches ? 0.85 : 0.6 + 0.4 * Math.sin(clock * s.pace + s.phase));
-      const x = s.x * width, y = s.y * height;
+      const { out, dim } = flown(s);
+      const x = (0.5 + (s.x - 0.5) * out) * width, y = (0.5 + (s.y - 0.5) * out) * height;
+      if (x < -9 || x > width + 9 || y < -9 || y > height + 9) continue;
+      const a = dim * s.bright * (less.matches ? 0.85 : 0.6 + 0.4 * Math.sin(clock * s.pace + s.phase));
       if (s.big) glow(c, x, y, 0, s.r * 5, [[0, `rgba(220,230,255,${(a * 0.45).toFixed(3)})`], [1, "rgba(220,230,255,0)"]]);
       c.fillStyle = `rgba(${s.warm ? "255,226,196" : "225,233,255"},${a.toFixed(3)})`;
       c.beginPath(); c.arc(x, y, s.r, 0, 2 * Math.PI); c.fill();
@@ -172,7 +195,7 @@
   }
 
   function drawEarth() {
-    const { c, width, height } = fit(earth), { r, x, y } = circle(width, height);
+    const { c, width, height } = fit(earth), { r, x, y } = sunk(width, height);
     glow(c, x, y, r * 0.97, r * 1.4, [[0, "rgba(90,140,235,0.38)"], [0.18, "rgba(70,110,210,0.16)"], [1, "rgba(40,60,140,0)"]]);
     paint();
     c.imageSmoothingQuality = "high";
@@ -181,13 +204,13 @@
       [0.55, "rgba(255,205,160,0.26)"], [0.72, "rgba(255,150,185,0.12)"], [1, "rgba(255,150,185,0)"]]);
   }
 
-  // A place on the page, as the globe is turned now.
+  // A place in the box, as the globe is turned now.
   function where(place, width, height) {
-    const { r, x, y } = circle(width, height), p = onSphere(place);
+    const { r, x, y } = sunk(width, height), p = onSphere(place);
     return { x: x + r * p.right, y: y - r * p.up, near: p.near };
   }
 
-  // Every light on the near side: where it is on the page, and how squarely it faces you.
+  // Every light on the near side: where it is in the box, and how squarely it faces you.
   function visible(width, height) {
     return pins.map(pin => ({ pin, ...where(pin, width, height) })).filter(p => p.near > NEAR);
   }
@@ -214,9 +237,14 @@
     c.globalAlpha = 1;
   }
 
+  // Whether the globe can be seen: not in a hidden view or a closed column, nor faded right out.
+  function showing() {
+    return box.clientWidth > 0 && box.clientHeight > 0 && pose.fade < 1 && getComputedStyle(box).visibility !== "hidden";
+  }
+
   function draw() {
-    if (!home.clientWidth || !home.clientHeight) return;
-    drawSky(); drawEarth(); drawLights();
+    if (sky.clientWidth && sky.clientHeight) drawSky();
+    if (showing()) { drawEarth(); drawLights(); }
   }
 
   // -- movement --------------------------------------------------------------
@@ -228,7 +256,7 @@
       lon = wrap(turn.from.lon + turn.by * eased);
       tilt = turn.from.tilt + (turn.tilt - turn.from.tilt) * eased;
       if (done === 1) turn = null;
-    } else if (!chosen) lon = wrap(lon - SPIN * seconds);
+    } else if ((!chosen || pose.spin !== 1) && showing()) lon = wrap(lon - SPIN * pose.spin * seconds);
   }
 
   function frame(now) {
@@ -240,9 +268,9 @@
     run();
   }
 
-  // Asks for the next frame while there is something moving and someone could see it.
+  // Asks for the next frame while someone could see the stars move.
   function run() {
-    if (asked === null && seen && !document.hidden && !less.matches) asked = window.requestAnimationFrame(frame);
+    if (asked === null && !document.hidden && !less.matches) asked = window.requestAnimationFrame(frame);
     if (asked === null) last = null;
   }
 
@@ -255,13 +283,23 @@
   window.CONSCIENCE_GLOBE = {
     turnTo(lat, lon_) { chosen = { lat, lon: lon_ }; move(lon_, tiltFor(lat)); },
     clear() { if (chosen) { chosen = null; move(lon, REST_TILT); } },
+    // How the globe and stars look, until told otherwise: call it every frame to animate. Anything
+    // left out keeps its value; pose() puts it all at rest, and so does going back to the globe. `spin` is times the usual speed, `zoom` how far
+    // into the stars, `drop` how far the globe sinks (in heights of its box), `fade` 0 to 1 (gone).
+    pose(next = REST) {
+      const spun = pose.spin !== 1;
+      pose = { ...pose, ...next };
+      box.style.opacity = 1 - pose.fade;
+      if (spun && pose.spin === 1 && chosen) move(chosen.lon, tiltFor(chosen.lat));   // back to its place
+      if (less.matches) draw();
+    },
     // For the tests: where a position is drawn, and what the globe is doing.
     where(lat, lon_) {
-      const p = where({ lat, lon: lon_ }, home.clientWidth, home.clientHeight);
+      const p = where({ lat, lon: lon_ }, box.clientWidth, box.clientHeight);
       return { x: p.x, y: p.y, visible: p.near > NEAR };
     },
     state: () => ({ lon, tilt, clock, ready: texture !== null, moving: turn !== null, running: asked !== null,
-      lights: visible(home.clientWidth, home.clientHeight).map(v => v.pin.label) }),
+      showing: showing(), pose: { ...pose }, lights: visible(box.clientWidth, box.clientHeight).map(v => v.pin.label) }),
   };
 
   // From bytes, not an address: the page's policy lets it load no picture.
@@ -276,25 +314,26 @@
     draw();
   }
 
-  // Touching the window's edge counts as intersecting, so ask how much of it shows.
-  new IntersectionObserver(entries => { seen = entries.at(-1).intersectionRatio > 0; run(); }, { threshold: [0, 0.01] }).observe(home);
   document.addEventListener("visibilitychange", run);
   less.addEventListener("change", () => {
     if (less.matches && turn) { lon = wrap(turn.from.lon + turn.by); tilt = turn.tilt; turn = null; }
     draw();
     run();
   });
-  window.addEventListener("resize", () => {
-    if (chosen && turn) turn.tilt = tiltFor(chosen.lat);
-    else if (chosen) tilt = tiltFor(chosen.lat);
+  // A new size for the window, or for the box: it may have moved to another part of the page.
+  const sized = new ResizeObserver(() => {
+    if (chosen && box.clientWidth && box.clientHeight) {
+      if (turn) turn.tilt = tiltFor(chosen.lat); else tilt = tiltFor(chosen.lat);
+    }
     draw();
   });
-  const app = document.getElementById("app");
-  document.getElementById("to-timeline").addEventListener("click", () => {
-    window.EXPLORER.showGraph();        // Messages may be open, and the button says timeline
-    app.scrollIntoView({ behavior: less.matches ? "auto" : "smooth" });
+  sized.observe(sky);
+  sized.observe(box);
+  window.addEventListener("viewchange", ({ detail }) => {
+    if (detail.view === "home") window.CONSCIENCE_GLOBE.pose();
+    draw();
   });
-  if (location.hash.length > 1) app.scrollIntoView();      // a link to someone opens on them
+  document.getElementById("open-graph").addEventListener("click", () => window.CONSCIENCE_VIEW.go("graph"));
   draw();
   run();
   unpack().catch(() => {});       // no picture: the plain sea stays

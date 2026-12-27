@@ -339,7 +339,6 @@ window.EXPLORER = (() => {
   function showGraph() {
     ui.section.hidden = true; ui.graph.hidden = false; ui.timeline.hidden = false; ui.legend.hidden = false;
     ui.toMessages.setAttribute("aria-pressed", "false"); ui.toGraph.setAttribute("aria-pressed", "true");
-    if (window.dispatchEvent && typeof Event === "function") window.dispatchEvent(new Event("resize"));
   }
 
   function openPerson(id) {
