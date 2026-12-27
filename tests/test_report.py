@@ -658,6 +658,17 @@ def test_an_old_log_in_a_synced_folder_is_pointed_out_and_left(synced, ran):
     assert old.read_text() == NAME and NAME not in text and "Dropbox" not in text
 
 
+def test_an_old_log_is_not_called_uploaded_when_only_the_database_is_linked(synced, tmp_path, monkeypatch, ran):
+    folder = tmp_path / "local"
+    shutil.copytree(synced, folder)
+    (folder / "memory.db").unlink()
+    (folder / "memory.db").symlink_to(synced / "memory.db")
+    (folder / "report-resolve.log").write_text(NAME)
+    point_at(folder, monkeypatch)
+    code, text = run()
+    assert code == 1 and ran == [] and "log from an earlier report" not in text
+
+
 def test_a_log_is_never_saved_in_a_synced_folder(synced, tmp_path):
     log = tmp_path / "ingest.txt"
     log.write_text(NAME)
@@ -683,6 +694,42 @@ def test_a_folder_synced_while_a_step_runs_gets_no_log(built, tmp_path, monkeypa
     code, text = run(rebuild=True)
     assert code == 1 and "error: KeyError (message left out)" in text and "It was not kept" in text
     assert not list(moved.glob("report-*.log")) and NAME not in text and "Dropbox" not in text
+
+
+@pytest.mark.parametrize("why, kind", [("read-only", "PermissionError"), ("moved away", "FileNotFoundError")])
+def test_a_log_that_cannot_be_saved_does_not_lose_the_report(built, tmp_path, monkeypatch, why, kind):
+    fails = _failing_with(f"{NAME}\nTraceback (most recent call last):\n  File \"a.py\", line 1, in f\nKeyError\n")
+
+    def step(*args):
+        built.chmod(0o500) if why == "read-only" else shutil.move(built, tmp_path / "elsewhere")
+        return fails(*args)
+
+    monkeypatch.setattr(report, "run_step", step)
+    try:
+        code, text = run(rebuild=True)
+    finally:
+        if built.exists():
+            built.chmod(0o700)
+    assert code == 1 and "error: KeyError (message left out)" in text and "\n## doctor\n" in text
+    assert f"It was not kept: it could not be saved in your data folder ({kind})." in text
+    assert NAME not in text and str(tmp_path) not in text
+
+
+def test_a_log_cut_short_is_not_left_behind(built, tmp_path, monkeypatch):
+    log = tmp_path / "ingest.txt"
+    log.write_text(NAME)
+    real = report.os.fdopen
+
+    def full(fd, mode):
+        f = real(fd, mode)
+        f.write(NAME[:3])
+        f.close()
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(report.os, "fdopen", full)
+    with pytest.raises(OSError):
+        report.keep_for_owner(log, "ingest")
+    assert not (built / "report-ingest.log").exists()
 
 
 def _failing_with(log_text):

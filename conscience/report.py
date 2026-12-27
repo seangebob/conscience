@@ -103,8 +103,12 @@ def keep_for_owner(log: Path, step: str) -> Path:
     kept = folder / f"report-{step}.log"
     kept.unlink(missing_ok=True)
     fd = os.open(kept, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "w") as f:
-        f.write(log.read_text(errors="replace"))
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(log.read_text(errors="replace"))
+    except OSError:                               # a full disk: no part of it is left behind
+        kept.unlink(missing_ok=True)
+        raise
     return kept
 
 
@@ -299,7 +303,8 @@ def report(*, rebuild: bool = False, with_model: bool = False, out=None) -> int:
         # Said without the path, which can hold your name.
         line("The data folder is in a cloud-synced folder, so no step was run and nothing was saved."
              " Next: set `CONSCIENCE_DATA_DIR` to a folder that isn't synced.")
-        if any(db.DATA_DIR.glob("report-*.log")):         # said, not deleted: it is the owner's
+        # Said, not deleted: it is the owner's. Not said if only memory.db is linked to one.
+        if db.synced_location(db.DATA_DIR) and any(db.DATA_DIR.glob("report-*.log")):
             line("\nA log from an earlier report is in that folder, and may already have been uploaded."
                  " It may show names or message text: delete `report-*.log` there, and from the cloud"
                  " service's own trash.")
@@ -317,17 +322,20 @@ def report(*, rebuild: bool = False, with_model: bool = False, out=None) -> int:
             if held_back:
                 line(f"\n{STALE_INPUTS}")
             if failed:
+                kept, why = None, ""
                 try:
                     kept = keep_for_owner(failed["log"], failed["step"])
                 except db.SyncedLocationError:
-                    kept = None
+                    why = "your data folder is now in a cloud-synced folder"
+                except OSError as error:          # only its kind: its message holds the path
+                    why = f"it could not be saved in your data folder ({type(error).__name__})"
                 line(f"\n`{failed['step']}` failed:\n")
                 private = _pattern(private_words())
                 for text in failure_summary(failed["log"].read_text(errors="replace")):
                     line("    " + screened(text, private))
                 line("\nThe full log may show names or handles, so it is not in this report"
                      + (f": it is kept for you only, as {kept.name} in your data folder." if kept else
-                        ". It was not kept: your data folder is now in a cloud-synced folder."))
+                        f". It was not kept: {why}."))
         finally:
             shutil.rmtree(logs, ignore_errors=True)
     if db.MEMORY_DB.exists():
