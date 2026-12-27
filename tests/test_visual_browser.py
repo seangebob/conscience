@@ -225,6 +225,7 @@ def test_the_graph_refits_when_a_side_column_opens_or_closes(ask, size):
         const graph = document.getElementById("graph"), dock = document.getElementById("dock");
         const panel = document.getElementById("panel"), first = graph.querySelector("g.node");
         window.CONSCIENCE_VIEW.go("graph");
+        panel.hidden = false;
         const look = async () => {
           await wait(500);
           const box = graph.getBoundingClientRect(), out = [];

@@ -262,9 +262,31 @@ function sentence(s) {
   return li;
 }
 
+panel.hidden = true;                    // until someone is chosen, the graph has its room
+panel.setAttribute("aria-label", "Details");
+
+// Puts the panel away, and the keyboard back on whoever it was about.
+function closePanel() {
+  const was = drawn.nodes.find(n => n.data === selected);
+  selected = null;
+  panel.hidden = true;
+  fade();
+  if (was) was.g.focus();
+}
+
+panel.addEventListener("keydown", ev => {
+  if (ev.key === "Escape" && selected) { ev.stopPropagation(); closePanel(); }
+});
+
 function select(node) {
   selected = node;
-  panel.replaceChildren(el("h2", {}, node.label));
+  const head = el("div", { class: "panel-head" });
+  const close = el("button", { type: "button", class: "close" }, "Close");
+  close.addEventListener("click", closePanel);
+  head.append(el("h2", {}, node.label), close);
+  panel.replaceChildren(head);
+  panel.hidden = false;
+  panel.scrollTop = 0;
   if (node.kind === "self") {
     panel.append(el("p", { class: "note" }, "Everyone else on the graph is placed by how much you two talked."));
   } else if (node.kind === "place") {
@@ -314,6 +336,7 @@ function sparkline() {
 
 // No messages yet: say what to run.
 function empty() {
+  panel.hidden = false;
   panel.replaceChildren(el("h2", {}, "Nothing to show yet"),
     el("p", { class: "note" }, "There are no messages in memory.db yet. Run `conscience ingest`, "
       + "then `conscience resolve` and `conscience graph`, and write this page again with `conscience visual`."));
