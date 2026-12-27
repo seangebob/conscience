@@ -78,6 +78,25 @@ def test_choosing_a_place_turns_the_globe_and_shows_who_named_it(tmp_path):
     assert "Only" not in seen["text"]
 
 
+def test_a_choice_changes_only_the_buttons_it_concerns(tmp_path):
+    seen = run(tmp_path, history(TORONTO, VANCOUVER, place(6, "eu", "too_large", {1: 1})), """
+        const names = ["toronto", "vancouver", "eu"], steps = [];
+        let touched = [];
+        for (const name of names) {
+          const b = button(name), set = b.setAttribute.bind(b);
+          b.setAttribute = (key, value) => { touched.push(name); set(key, value); };
+        }
+        for (const name of ["toronto", "vancouver", "vancouver"]) {
+          touched = [];
+          button(name).dispatch("click");
+          steps.push([names.filter(n => button(n).getAttribute("aria-pressed") === "true"), touched.sort()]);
+        }
+        return { steps, errors: page.errors };
+    """)
+    assert seen["steps"] == [[["toronto"], ["toronto"]], [["vancouver"], ["toronto", "vancouver"]],
+                             [[], ["vancouver"]]]
+
+
 @pytest.mark.parametrize("by, words, absent", [
     ("lookup", "city, Canada", "worked out"), ("owner", "you chose this one", "worked out"),
     ("evidence", "worked out from your messages", "you chose")])

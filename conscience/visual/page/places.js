@@ -93,8 +93,10 @@
   });
 
   function choose(node) {
-    chosen = chosen === node ? null : node;       // choosing it again puts it away
-    for (const [n, button] of buttons) button.setAttribute("aria-pressed", String(n === chosen));
+    const before = chosen;
+    chosen = before === node ? null : node;       // choosing it again puts it away
+    if (before) buttons.get(before).setAttribute("aria-pressed", "false");
+    if (chosen) buttons.get(chosen).setAttribute("aria-pressed", "true");
     shown.replaceChildren(...(chosen ? [close, ...details(chosen)] : []));
     const globe = window.CONSCIENCE_GLOBE;
     if (!globe) return;
