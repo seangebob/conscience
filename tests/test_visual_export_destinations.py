@@ -7,6 +7,8 @@ from conscience.__main__ import main
 from conscience import visual
 from conscience.visual import export
 
+PAGE_NAMES = sorted([*visual.FILES, "data.js", "messages.js"])
+
 
 @pytest.mark.parametrize("linked_destination", ["visual", "data.js"])
 def test_visual_refuses_a_link_into_synced_storage(tmp_path, monkeypatch, linked_destination):
@@ -96,7 +98,7 @@ def test_a_repeat_export_replaces_the_files_and_stays_owner_only(cli_data):
     visual = cli_data / "visual"
     (visual / "data.js").chmod(0o644)
     assert main(["visual"]) == 0
-    assert sorted(p.name for p in visual.iterdir()) == ["app.js", "data.js", "explore.js", "index.html", "messages.js", "style.css"]
+    assert sorted(p.name for p in visual.iterdir()) == PAGE_NAMES
     assert stat.S_IMODE(visual.stat().st_mode) == 0o700
     assert all(stat.S_IMODE(p.stat().st_mode) == 0o600 for p in visual.iterdir())
     assert "synthetic private payload" in (visual / "data.js").read_text()
@@ -160,7 +162,7 @@ def test_overlapping_exports_each_publish_their_own_page(tmp_path, monkeypatch):
     monkeypatch.setattr(os, "replace", replace)
     visual.write(None, folder)                    # the first: must not raise
     assert '"who":"first"' in (folder / "data.js").read_text()
-    assert sorted(p.name for p in folder.iterdir()) == ["app.js", "data.js", "explore.js", "index.html", "messages.js", "style.css"]
+    assert sorted(p.name for p in folder.iterdir()) == PAGE_NAMES
 
 
 def test_a_failed_write_leaves_no_temporary_file(tmp_path, monkeypatch):

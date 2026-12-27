@@ -7,6 +7,7 @@ import sys
 import pytest
 
 from conscience import db as memdb
+from conscience import visual
 from conscience.demo import history
 from conscience.retrieve import model
 
@@ -222,8 +223,8 @@ def test_every_step_runs_on_the_demo_offline(tmp_path, monkeypatch, capsys, offl
     assert q("SELECT count(*) FROM claim_checks") == q("SELECT count(*) FROM claims")
     # M8: the page, with every narrated sentence in it
     page = tmp_path / "visual"
-    assert sorted(p.name for p in page.iterdir()) == ["app.js", "data.js", "explore.js", "index.html",
-                                                      "messages-0000.js", "messages.js", "style.css"]
+    assert sorted(p.name for p in page.iterdir()) == sorted(
+        [*visual.FILES, "data.js", "messages.js", "messages-0000.js"])
     json = __import__("json")
     data = json.loads((page / "data.js").read_text()[len("window.CONSCIENCE = "):].rstrip()[:-1])
     told = sum(len(s) for n in data["nodes"] for s in n["narration"].values())

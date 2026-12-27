@@ -40,6 +40,7 @@ class Node_ {
   dispatch(type, extra = {}) {
     for (const fn of this.listeners[type] || []) fn({ type, target: this, ...extra });
   }
+  scrollIntoView() { page.scrolledTo = this.id; }
   focus() { page.document.activeElement = this; }
   *walk() { for (const kid of this.children) { yield kid; yield* kid.walk(); } }
   querySelectorAll(selector) {
@@ -57,7 +58,7 @@ for (const [id, tag] of [["graph", "svg"], ["week", "input"], ["when", "output"]
                          ["play", "button"], ["spark", "svg"],
                          // the message explorer (explore.js)
                          ["explorer", "section"], ["graph-view", "main"], ["timeline", "footer"],
-                         ["legend", "p"], ["to-graph", "button"], ["to-messages", "button"],
+                         ["legend", "p"], ["places", "section"], ["to-graph", "button"], ["to-messages", "button"],
                          ["ex-person", "input"], ["ex-people", "ul"], ["ex-kind", "select"],
                          ["ex-convos", "ul"], ["ex-text", "input"], ["ex-from", "input"],
                          ["ex-to", "input"], ["ex-who", "select"], ["ex-clear", "button"],
