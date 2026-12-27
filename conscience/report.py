@@ -216,6 +216,10 @@ def _pattern(words: set[str]) -> re.Pattern | None:
     return re.compile("|".join(map(one, sorted(words))))
 
 
+STALE_INPUTS = ("The summaries were not written: what they are made from is out of date. Run `uv run"
+                " python -m conscience start` first, then this again.")
+
+
 # --- the report ----------------------------------------------------------------------------
 
 def _state(step: str) -> str:
@@ -228,11 +232,12 @@ def _state(step: str) -> str:
     return "current" if start.current(step, set()) else "out of date"
 
 
-def _steps(rebuild: bool, with_model: bool, logs: Path, line) -> dict | None:
-    # Prints a row for each step, running those it should. Returns the failed one, if any.
+def _steps(rebuild: bool, with_model: bool, logs: Path, line) -> tuple[dict | None, bool]:
+    # Prints a row for each step, running those it should. Returns the failed one, if any, and
+    # whether the summaries asked for were held back, since they would be of out-of-date data.
     from conscience.__main__ import REQUIRES
 
-    ran, failed = set(), None
+    ran, failed, held_back = set(), None, False
     old = set()                               # not to be built on: out of date, or just failed
     for step in (*start.PIPELINE, "visual"):
         model_step = step in start.SUMMARIES
@@ -246,7 +251,9 @@ def _steps(rebuild: bool, with_model: bool, logs: Path, line) -> dict | None:
             if state == "current" and old & set(REQUIRES[step]):
                 state = "out of date"
             blocked = failed
-            wanted = (with_model if model_step else
+            stale = model_step and not failed and bool(old & set(REQUIRES[step]))
+            held_back = held_back or (with_model and stale)
+            wanted = (with_model and not stale if model_step else
                       rebuild or state in ("not built", "unfinished") or bool(ran & set(REQUIRES[step])))
         if blocked or not wanted:
             if state == "out of date":
@@ -263,7 +270,7 @@ def _steps(rebuild: bool, with_model: bool, logs: Path, line) -> dict | None:
         else:
             ran.add(step)
             (db.DATA_DIR / f"report-{step}.log").unlink(missing_ok=True)     # it can hold names
-    return failed
+    return failed, held_back
 
 
 def report(*, rebuild: bool = False, with_model: bool = False, out=None) -> int:
@@ -287,7 +294,9 @@ def report(*, rebuild: bool = False, with_model: bool = False, out=None) -> int:
         try:
             line("| step | result | seconds | peak MB |")
             line("|---|---|---|---|")
-            failed = _steps(rebuild, with_model, logs, line)
+            failed, held_back = _steps(rebuild, with_model, logs, line)
+            if held_back:
+                line(f"\n{STALE_INPUTS}")
             if failed:
                 kept = keep_for_owner(failed["log"], failed["step"])
                 line(f"\n`{failed['step']}` failed:\n")

@@ -46,7 +46,7 @@ uv run python -m conscience report --with-model   # writes and checks the summar
 |---|---|
 | `current` | Built, and nothing it was built from has changed. Not run. |
 | `out of date` | Built, but something under it changed, or a step under it is out of date or just failed. Not run: rebuilding would clear the summaries. `conscience start` rebuilds it. |
-| `not built` | Never run. By default this is only `narrate` and `ground`, which need `--with-model`, or a step after one that failed. |
+| `not built` | Never run. By default this is only `narrate` and `ground`, which need `--with-model` and nothing under them out of date, or a step after one that failed. |
 | `not finished` | Started before and failed or was stopped, and not run this time, for the same two reasons. |
 | `passed`, `failed` | Run just now, with its time and peak memory. |
 
@@ -54,4 +54,4 @@ If a step fails, the report gives only the kind of error and where in the code i
 
 The command exits 1 if a step, a `doctor` check or a `verify` check failed, or if there is no copy of the messages yet. Warnings, reviews and steps out of date don't change that.
 
-Labels survive `--rebuild`; summaries don't. Add `--with-model` to write them again in the same run.
+Labels survive `--rebuild`; summaries don't. Add `--with-model` to write them again in the same run. On its own, `--with-model` never summarizes out-of-date data: it leaves both steps out and says to run `conscience start` first.
