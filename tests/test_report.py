@@ -151,14 +151,19 @@ def test_an_out_of_date_step_is_marked_and_not_run(built, ran):
     assert code == 0                              # worth knowing, not a failure
 
 
-def test_a_new_copy_puts_everything_built_from_the_last_one_out_of_date(built, ran):
-    manifest = built / "snapshots" / "manifest.json"
-    (built / "snapshots" / "chat.db").chmod(0o600)
-    with closing(sqlite3.connect(built / "snapshots" / "chat.db")) as conn, conn:
+def _new_copy(folder):
+    # A newer copy of Messages than the one everything was built from.
+    manifest = folder / "snapshots" / "manifest.json"
+    (folder / "snapshots" / "chat.db").chmod(0o600)
+    with closing(sqlite3.connect(folder / "snapshots" / "chat.db")) as conn, conn:
         conn.execute("CREATE TABLE written_since (x)")
     taken = json.loads(manifest.read_text())
-    taken["chat_db"]["sha256"] = memdb.file_sha256(built / "snapshots" / "chat.db")
+    taken["chat_db"]["sha256"] = memdb.file_sha256(folder / "snapshots" / "chat.db")
     manifest.write_text(json.dumps(taken))
+
+
+def test_a_new_copy_puts_everything_built_from_the_last_one_out_of_date(built, ran):
+    _new_copy(built)
     text = run()[1]
     assert ran == []
     assert {results(text)[s] for s in (*start.BUILD, "visual")} == {"out of date"}
@@ -188,6 +193,52 @@ def test_rebuild_runs_every_step_but_the_model_s(built, ran):
 def test_the_model_runs_only_when_asked(built, ran):
     run(with_model=True)
     assert [step for step, _ in ran] == list(start.SUMMARIES)
+
+
+def _new_corrections(folder):
+    (folder / "overrides.toml").write_text(f'[names]\n"tel:{HANDLE}" = "{NAME}"\n')
+
+
+STALE_INPUTS = pytest.mark.parametrize("change", [_new_copy, _new_corrections])
+
+
+@STALE_INPUTS
+@pytest.mark.parametrize("summarized", [False, True])
+def test_the_model_never_summarizes_what_is_out_of_date(built, ran, change, summarized):
+    if summarized:
+        with closing(sqlite3.connect(built / "memory.db")) as conn, conn:
+            conn.execute("CREATE TABLE narrations (id INTEGER)")
+            conn.execute("CREATE TABLE claim_checks (id INTEGER)")
+        for step in start.SUMMARIES:
+            assert unfinished.track(step, lambda: 0) == 0
+    change(built)
+    _, text = run(with_model=True)
+    assert ran == []
+    assert results(text)["retrieve"] == "out of date"
+    assert {results(text)[s] for s in start.SUMMARIES} == {"out of date" if summarized else "not built"}
+    assert report.STALE_INPUTS in text and "conscience start`" in report.STALE_INPUTS
+
+
+@STALE_INPUTS
+def test_a_step_run_on_old_inputs_does_not_make_them_current(built, ran, change):
+    # Shape and retrieve are run to finish them, but on people that are out of date.
+    assert unfinished.track("shape", lambda: 1) == 1
+    change(built)
+    _, text = run(with_model=True)
+    assert [step for step, _ in ran] == ["shape", "retrieve"] and report.STALE_INPUTS in text
+
+
+@STALE_INPUTS
+def test_the_model_runs_once_a_rebuild_has_brought_its_inputs_up_to_date(built, ran, change):
+    change(built)
+    _, text = run(rebuild=True, with_model=True)
+    assert [step for step, _ in ran] == [*start.PIPELINE, "visual"]
+    assert report.STALE_INPUTS not in text
+
+
+def test_nothing_is_said_about_the_model_when_it_was_not_asked_for(built, ran):
+    _new_corrections(built)
+    assert report.STALE_INPUTS not in run()[1]
 
 
 def test_the_page_is_never_given_every_message(first, built, ran):
