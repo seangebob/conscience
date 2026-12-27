@@ -50,7 +50,7 @@ uv run python -m conscience report --with-model   # writes and checks the summar
 | `not finished` | Started before and failed or was stopped, and not run this time, for the same two reasons. |
 | `passed`, `failed` | Run just now, with its time and peak memory. |
 
-If a step fails, the report gives only the kind of error and where in the code it happened, never the error's message, which can quote a handle. The full log is saved in your data folder as `report-STEP.log`, readable only by you, and deleted when a later report finds the step passing. If a detail holds a word that is also a name, handle or place in your data, it is replaced by a note saying so. Read the report before sending it anyway.
+If a step fails, the report gives only the kind of error and where in the code it happened, never the error's message, which can quote a handle. The full log is saved in your data folder as `report-STEP.log`, readable only by you, and deleted when a later report finds the step passing. If the data folder is in a cloud-synced folder, no step runs and no log is saved. If a detail holds a word that is also a name, handle or place in your data, it is replaced by a note saying so. Read the report before sending it anyway.
 
 The command exits 1 if a step, a `doctor` check or a `verify` check failed, or if there is no copy of the messages yet. Warnings, reviews and steps out of date don't change that.
 

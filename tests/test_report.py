@@ -541,6 +541,77 @@ def test_a_real_failure_names_the_error_and_place_but_never_its_message(built):
     assert "as report-resolve.log in your data folder" in text
 
 
+@pytest.fixture
+def synced(first, tmp_path, monkeypatch):
+    # The built history in a folder synced by its path alone, as Dropbox's is.
+    folder = tmp_path / "Library" / "CloudStorage" / "Dropbox" / "demo"
+    shutil.copytree(first.folder, folder)
+    point_at(folder, monkeypatch)
+    monkeypatch.setattr(llm, "Ollama", no_model)
+    return folder
+
+
+def _files(folder) -> dict:
+    return {p: p.stat().st_mtime_ns for p in folder.rglob("*")}
+
+
+@pytest.mark.parametrize("how", ["itself", "through a link", "memory.db is a link"])
+def test_in_a_synced_folder_no_step_runs_and_nothing_is_written(synced, tmp_path, monkeypatch, ran, how):
+    folder = synced
+    if how == "through a link":
+        folder = tmp_path / "looks-local"
+        folder.symlink_to(synced)
+    elif how == "memory.db is a link":
+        folder = tmp_path / "local"
+        shutil.copytree(synced, folder)
+        (folder / "memory.db").unlink()
+        (folder / "memory.db").symlink_to(synced / "memory.db")
+    point_at(folder, monkeypatch)
+    before = _files(synced), _files(folder)
+    code, text = run(rebuild=True)
+    assert code == 1 and ran == [] and "| ingest |" not in text
+    assert "cloud-synced folder, so no step was run" in text and "CONSCIENCE_DATA_DIR" in text
+    assert "- FAIL: Data dir is not cloud-synced" in section(text, "doctor")
+    assert "Dropbox" not in text and str(tmp_path) not in text       # a path can hold a name
+    assert (_files(synced), _files(folder)) == before
+
+
+def test_an_old_log_in_a_synced_folder_is_pointed_out_and_left(synced, ran):
+    assert "log from an earlier report" not in run()[1]
+    old = synced / "report-resolve.log"
+    old.write_text(NAME)
+    code, text = run()
+    assert code == 1 and "A log from an earlier report is in that folder" in text
+    assert old.read_text() == NAME and NAME not in text and "Dropbox" not in text
+
+
+def test_a_log_is_never_saved_in_a_synced_folder(synced, tmp_path):
+    log = tmp_path / "ingest.txt"
+    log.write_text(NAME)
+    old = synced / "report-ingest.log"
+    old.write_text("an earlier one")
+    with pytest.raises(memdb.SyncedLocationError):
+        report.keep_for_owner(log, "ingest")
+    assert old.read_text() == "an earlier one"
+
+
+def test_a_folder_synced_while_a_step_runs_gets_no_log(built, tmp_path, monkeypatch):
+    # Moved into Dropbox, with a link left behind, after the first check passed.
+    moved = tmp_path / "Library" / "CloudStorage" / "Dropbox" / "demo"
+    fails = _failing_with(f"{NAME}\nTraceback (most recent call last):\n  File \"a.py\", line 1, in f\nKeyError\n")
+
+    def step(*args):
+        moved.parent.mkdir(parents=True)
+        shutil.move(built, moved)
+        built.symlink_to(moved)
+        return fails(*args)
+
+    monkeypatch.setattr(report, "run_step", step)
+    code, text = run(rebuild=True)
+    assert code == 1 and "error: KeyError (message left out)" in text and "It was not kept" in text
+    assert not list(moved.glob("report-*.log")) and NAME not in text and "Dropbox" not in text
+
+
 def _failing_with(log_text):
     def failing(step, folder, logs, extra=()):
         log = logs / f"{step}.txt"

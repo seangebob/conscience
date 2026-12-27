@@ -35,7 +35,7 @@ Your copy of Messages, your Contacts or your corrections changed since the last 
 Fewer than 300 messages leaves little for shapes and summaries. Nothing is wrong; the page shows what there is. If you expected more, Messages may keep the rest in iCloud (Messages › Settings › iMessage).
 
 ### The data folder is in a synced folder (`synced-folder`)
-conscience refuses to write into iCloud Drive, Dropbox, Google Drive or OneDrive: a copy there would upload your message history. Use the default, `~/Library/Application Support/conscience`, or set `CONSCIENCE_DATA_DIR` to a local folder.
+conscience refuses to write into iCloud Drive, Dropbox, Google Drive or OneDrive: a copy there would upload your message history. Use the default, `~/Library/Application Support/conscience`, or set `CONSCIENCE_DATA_DIR` to a local folder. An earlier version of `conscience report` could save a failed step's log there: if the synced folder holds any `report-….log`, delete it, as it may show names or message text.
 
 ## The local model
 
