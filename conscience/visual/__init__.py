@@ -2,16 +2,19 @@
 # whole history is added only with `--messages`.
 
 import fcntl
+import hashlib
 import json
 import os
 import re
 import secrets
+import sqlite3
 import stat
 from pathlib import Path
 
 PAGE = Path(__file__).parent / "page"
 FILES = ("index.html", "app.js", "explore.js", "style.css")
 INDEX_HEAD = "window.CONSCIENCE_MESSAGES = "
+DATA_HEAD = "window.CONSCIENCE = "
 CHUNK_FILE = re.compile(r"messages-\d{4,}\.js")
 
 
@@ -41,6 +44,36 @@ def has_explorer(folder: Path) -> bool:
         return False
 
 
+def _version(data: dict, index: dict | None, chunks: list) -> str:
+    # What a page shows, as one hash: its data, its messages if it has them, and its own files.
+    # Taken from the content, so rebuilding a step with the same result leaves the page current.
+    digest = hashlib.sha256()
+    for part in (data, index, chunks):
+        digest.update(json.dumps(part, sort_keys=True, separators=(",", ":")).encode() + b"\0")
+    for name in FILES:
+        digest.update(hashlib.sha256((PAGE / name).read_bytes()).digest())
+    return digest.hexdigest()
+
+
+def is_current(conn, folder: Path) -> bool:
+    # Whether the page in `folder` shows what one written from `conn` now would. A page that doesn't
+    # say its version, or can't be read, isn't.
+    from conscience.visual import explore, export
+
+    folder = Path(folder)
+    try:
+        text = (folder / "data.js").read_bytes().decode("ascii").strip()
+        if not (text.startswith(DATA_HEAD) and text.endswith(";")):
+            return False
+        saved = json.loads(text[len(DATA_HEAD):-1])["version"]
+        if any((folder / name).read_bytes() != (PAGE / name).read_bytes() for name in FILES):
+            return False
+        index, chunks = explore.build(conn) if has_explorer(folder) else (None, [])
+        return saved == _version(export.build(conn), index, chunks)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError, sqlite3.Error):
+        return False
+
+
 def write(conn, folder: Path, messages: bool = False) -> dict:
     # Write the page into `folder`; returns counts only. It holds message text, so links are refused
     # and every write goes through the opened folder.
@@ -49,8 +82,9 @@ def write(conn, folder: Path, messages: bool = False) -> dict:
 
     # Each export has its own id, so a page left open can tell that newer chunks are not its own.
     generation = secrets.token_hex(8)
-    data = {**export.build(conn), "generation": generation}
+    data = export.build(conn)
     index, chunks = explore.build(conn) if messages else (None, [])
+    data |= {"version": _version(data, index, chunks), "generation": generation}
     if index is not None:
         index["generation"] = generation
     contents = {name: (PAGE / name).read_bytes() for name in FILES}
@@ -58,7 +92,7 @@ def write(conn, folder: Path, messages: bool = False) -> dict:
     for n, rows in enumerate(chunks):
         contents[explore.chunk_name(n)] = _script(f'window.CONSCIENCE_CHUNK({n}, "{generation}", ', rows, ");\n")
     contents["messages.js"] = _script(INDEX_HEAD, index, ";\n")
-    contents["data.js"] = _script("window.CONSCIENCE = ", data, ";\n")
+    contents["data.js"] = _script(DATA_HEAD, data, ";\n")
 
     folder = Path(folder)
     if folder.is_symlink():

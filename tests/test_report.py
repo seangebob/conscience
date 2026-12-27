@@ -174,7 +174,7 @@ def test_an_unfinished_step_runs_again_with_those_built_on_it(built, ran):
     code, text = run()
     assert [step for step, _ in ran] == ["shape", "retrieve"]
     assert results(text)["graph"] == "current" and results(text)["shape"] == "passed"
-    assert results(text)["visual"] == "out of date"       # written before the steps just run
+    assert results(text)["visual"] == "current"      # these runs changed nothing it shows
 
 
 def test_an_unfinished_model_step_is_said_and_left_alone(built, ran):
@@ -254,6 +254,67 @@ def test_a_page_with_every_message_is_left_as_its_owner_made_it(built, ran):
     chunk.write_text("theirs")
     run()
     assert chunk.read_text() == "theirs"
+
+
+def change(folder, sql, *values):
+    with closing(sqlite3.connect(folder / "memory.db")) as conn, conn:
+        assert conn.execute(sql, values).rowcount > 0
+
+
+def page(text) -> str:
+    return results(text)["visual"]
+
+
+def write_page(messages=False):
+    with contextlib.redirect_stdout(StringIO()):
+        assert cli.cmd_visual(False, messages=messages) == 0
+
+
+def test_a_page_stays_out_of_date_until_it_is_written_again(built, monkeypatch):
+    # The summaries run in one report. The next runs nothing, and must not call the old page current.
+    def step(name, folder, logs, extra=()):
+        if name == "narrate":
+            change(folder, "UPDATE persons SET name = 'Someone Else' WHERE name = ?", somebody(folder))
+        return _passing()(name, folder, logs, extra)
+
+    monkeypatch.setattr(report, "run_step", step)
+    assert page(run()[1]) == "current"
+    assert page(run(with_model=True)[1]) == "out of date"
+    assert page(run()[1]) == "out of date"
+    assert page(run()[1]) == "out of date"
+    write_page()
+    assert page(run()[1]) == "current"
+
+
+def test_rebuilding_a_step_with_the_same_result_leaves_the_page_current(built, ran):
+    with contextlib.redirect_stdout(StringIO()):
+        assert cli.main(["shape"]) == 0          # which clears `retrieve`, so the report runs that
+    assert page(run()[1]) == "current" and ran == [("retrieve", ())]
+
+
+def test_a_page_from_before_versions_were_saved_is_out_of_date(built, ran):
+    data = built / "visual" / "data.js"
+    saved = json.loads(data.read_text()[len(visual.DATA_HEAD):].rstrip().rstrip(";"))
+    del saved["version"]
+    data.write_text(visual.DATA_HEAD + json.dumps(saved) + ";\n")
+    assert page(run()[1]) == "out of date"
+    assert ran == []                        # marked, not rewritten
+
+
+@pytest.mark.parametrize("name, body", [("app.js", "// an older one"), ("data.js", ""), ("data.js", "theirs"),
+                                        ("data.js", b"\xff"), ("data.js", "window.CONSCIENCE = [];")])
+def test_an_older_or_damaged_page_is_out_of_date(built, ran, name, body):
+    (built / "visual" / name).write_bytes(body if isinstance(body, bytes) else body.encode())
+    assert page(run()[1]) == "out of date"
+
+
+@pytest.mark.parametrize("messages, state", [(True, "out of date"), (False, "current")])
+def test_a_changed_message_matters_only_to_a_page_that_holds_it(built, ran, messages, state):
+    write_page(messages)
+    assert page(run()[1]) == "current"
+    change(built, "UPDATE messages SET text = 'reworded' WHERE id = (SELECT min(id) FROM messages"
+                  " WHERE text IS NOT NULL)")
+    assert page(run()[1]) == state
 
 
 def page_with_messages(folder) -> list[str]:

@@ -235,6 +235,12 @@ def _state(step: str) -> str:
     return "current" if start.current(step, set()) else "out of date"
 
 
+def _page_current() -> bool:
+    # Against the database, not this run: an earlier run may have changed what the page should show.
+    with closing(_read()) as conn:
+        return visual.is_current(conn, db.DATA_DIR / "visual")
+
+
 def _steps(rebuild: bool, with_model: bool, logs: Path, line) -> tuple[dict | None, bool]:
     # Prints a row for each step, running those it should. Returns the failed one, if any, and
     # whether the summaries asked for were held back, since they would be of out-of-date data.
@@ -246,7 +252,8 @@ def _steps(rebuild: bool, with_model: bool, logs: Path, line) -> tuple[dict | No
         model_step = step in start.SUMMARIES
         if step == "visual":
             written = (db.DATA_DIR / "visual" / "index.html").exists()
-            state = "not built" if not written else "out of date" if ran or old else "current"
+            state = ("not built" if not written else
+                     "out of date" if old or not _page_current() else "current")
             wanted = rebuild or not written
             blocked = failed and failed["step"] in start.BUILD       # it doesn't need the summaries
         else:
