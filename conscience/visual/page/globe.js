@@ -291,6 +291,7 @@
   });
   const app = document.getElementById("app");
   document.getElementById("to-timeline").addEventListener("click", () => {
+    window.EXPLORER.showGraph();        // Messages may be open, and the button says timeline
     app.scrollIntoView({ behavior: less.matches ? "auto" : "smooth" });
   });
   if (location.hash.length > 1) app.scrollIntoView();      // a link to someone opens on them

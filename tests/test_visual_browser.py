@@ -113,6 +113,33 @@ def test_close_puts_the_panel_away_and_lets_the_globe_turn_again(ask, size):
     assert seen == {"empty": True, "focus": True, "pressed": "false", "title": "visible", "turning": True}
 
 
+@pytest.mark.parametrize("messages", [False, True])
+@pytest.mark.parametrize("way", ["a person", "the button"])
+def test_the_globe_leads_to_the_graph_even_from_messages(chrome, located, tmp_path, way, messages):  # noqa: F811
+    # With Messages open, the graph is hidden: going to the timeline has to bring it back.
+    visual.write(located, tmp_path / "visual", messages=messages)
+    tab = chrome.open((tmp_path / "visual" / "index.html").as_uri(), still=True)
+    seen = tab.run(START + """
+        const graph = document.getElementById("graph-view"), explorer = document.getElementById("explorer");
+        document.getElementById("to-messages").click();
+        const before = graph.hidden && !explorer.hidden;
+        home.scrollIntoView();
+        button("toronto").click();
+        const who = document.querySelector(".place-people .who"), name = who.textContent;
+        (%s).click();
+        await wait(200);
+        const box = graph.getBoundingClientRect(), panel = document.getElementById("panel");
+        return { before, graph: !graph.hidden && box.height > 100, explorer: explorer.hidden,
+          timeline: !document.getElementById("timeline").hidden, arrived: box.top >= 0 && box.top < 100,
+          pressed: document.getElementById("to-graph").getAttribute("aria-pressed"),
+          person: panel.querySelector("h2")?.textContent === name };
+    """ % ("who" if way == "a person" else 'document.getElementById("to-timeline")'))
+    assert tab.errors() == [] and tab.asked_for() == []
+    tab.close()
+    assert seen == {"before": True, "graph": True, "explorer": True, "timeline": True, "arrived": True,
+                    "pressed": "true", "person": way == "a person"}
+
+
 def test_the_picture_and_the_places_agree(ask):
     # Deep inland and far out at sea, on every side: a flipped or shifted picture fails this.
     land = {"Sahara": (23, 12), "Australia": (-25, 132), "Brazil": (-10, -52), "Arabia": (22, 48)}

@@ -42,7 +42,7 @@ START = """
 
 def run(tmp_path, data, check):
     # The page's own scripts, in the order a browser runs them.
-    names = ("app.js", "places.js")
+    names = ("explore.js", "app.js", "places.js")
     for name in names:
         shutil.copy(visual.PAGE / name, tmp_path / name)
     (tmp_path / "data.js").write_text(f"window.CONSCIENCE = {json.dumps(data)};")
