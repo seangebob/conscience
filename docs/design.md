@@ -483,8 +483,11 @@ Writes the page. It refuses to write through any kind of link, which could lead 
 ### `conscience/visual/page/index.html`
 The page's markup, with a policy that forbids fetching anything.
 
+### `conscience/visual/page/view.js`
+The page's two views, the globe ("home") and the graph, in one window over the same stars. `CONSCIENCE_VIEW.go()` is the only way between them, and each switch fires `viewchange`. The hidden view keeps its size, so the graph is laid out before it is seen. A link to someone opens straight on the graph.
+
 ### `conscience/visual/page/app.js`
-The graph, timeline and side panel, with no libraries. Text is only ever inserted as text, so a message can't become code. The layout is worked out once and comes out the same every time; it is redone 200 ms after a resize stops.
+The graph, timeline and side panel, with no libraries. Text is only ever inserted as text, so a message can't become code. The layout is worked out once and comes out the same every time; it is redone 200 ms after the graph's own space stops changing, whether the window or a side column changed it. A name that has no room on the right of its circle goes on the left. The panel is hidden until someone is chosen; closing it puts the keyboard back on them.
 
 ### `conscience/visual/page/explore.js`
 The message search. It loads files as needed and draws 100 messages at a time, so a very long history stays usable. It follows the rules in `messages.py`, and tests compare the two.
@@ -496,7 +499,7 @@ Lists every place named in the messages and who named it. A place without a posi
 The look of the places list and its panel, in the page's own colours.
 
 ### `conscience/visual/page/globe.js`
-The opening view: the Earth turning under the stars, with a light on each place that has a position. It is drawn on canvases without a library. The sphere is drawn small, then enlarged and slightly blurred, which is quicker and looks like haze. A place nobody could position gets no light; the list below the headline still names it. Choosing a place turns the globe to it and holds it there. Nothing is drawn while the view is hidden or scrolled away, and if the Mac asks for less motion the globe holds still, with no shooting stars.
+The stars behind both views, and the globe: the Earth turning, with a light on each place that has a position. The globe draws to fit whatever box holds it, so there is only ever one, moved and never copied. It is drawn on canvases without a library. The sphere is drawn small, then enlarged and slightly blurred, which is quicker and looks like haze. A place nobody could position gets no light; the list below the headline still names it. Choosing a place turns the globe to it and holds it there. The globe isn't drawn while its view is hidden, but the stars carry on behind the graph. Nothing is drawn while the tab is hidden. `pose()` sets its spin, sinking and fading, and the zoom into the stars, for the flight to the graph. If the Mac asks for less motion the globe holds still, with no shooting stars.
 
 | Threshold | Value | Why |
 |---|---|---|
@@ -506,18 +509,58 @@ The opening view: the Earth turning under the stars, with a light on each place 
 | `TURN` | `1.4` | Seconds to reach a chosen place: long enough to follow, short enough not to wait. |
 | `METEOR_EVERY` | `10` | Seconds between shooting stars. The owner's choice. |
 | `STARS` | `520` | A full sky that still leaves the words easy to read. |
-| `OPEN` | `0.7` | How far down the page a chosen place stops, clear of the headline. |
-| `OPEN_NARROW` | `0.6` | Higher on a narrow window, where the list below takes more lines. |
+| `PASSING` | `900` | Stars seen only while zooming. About a third are in view at once, so the sky stays as full as at rest. |
+| `OPEN` | `0.7` | How far down its box a chosen place stops, clear of the headline. |
+| `OPEN_NARROW` | `0.6` | Higher in a narrow box, where the list below takes more lines. |
+| `NARROW` | `1000` | Pixels: a box this wide or less is narrow, as in `globe.css`. |
+| `THIN` | `0.7` | A box narrower than this, for its height, shows the globe's whole width. |
+| `LOOP` | `8` | Zooming this far into the stars looks the same as not zooming, so a flight can end there without a jump. |
 | `NEAR` | `0.05` | A place this close to the globe's edge counts as out of sight. |
 
 ### `conscience/visual/page/globe.css`
-The opening view's look. It is dark in either theme, because it is the night sky. The bottom is darkened so the words there stay readable over land.
+The opening view's look. The bottom is darkened so the words there stay readable over land.
+
+### `conscience/visual/page/flight.js`
+What the **Open memory graph** button does: the words fade, the globe spins up, sinks and fades at the bottom, the stars rush past, and the graph fades in over them. It only sets the globe's pose, frame by frame, and switches the view.
+
+- It goes by the clock, not by frames, so a slow Mac drops frames but takes no longer.
+- Pressing the button again does nothing, and nothing else on the globe's view can be pressed on the way out. A click or Escape skips to the end; so does any other change of view.
+- With reduced motion there is no flight: the graph is simply there.
+- However it ends, the globe is left at rest, so the next thing to show it starts from there. While it runs, `<html>` has the class `flying`.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `SWITCH`, `LAND` | `1900`, `2500` | Milliseconds until the graph appears, and until it is over. Long enough to follow, short enough not to wait for. Judgement. |
+| `SETTLE` | `400` | Milliseconds. A click sooner than this is the second half of a double click, not a skip. |
+
+### `conscience/visual/page/flight.css`
+How the words fade out and the graph fades in. Its times go with `SWITCH` and `LAND`.
+
+### `conscience/visual/page/resize.js`
+The side panel's width: dragged by its left edge, moved with the arrow keys, and reset by a double-click. It is remembered in the browser where a page opened from disk may do that; only the number is kept. The panel gives way when the globe opens beside the graph or the window shrinks, and goes back to the width that was chosen when there is room. The graph refits by itself, in `app.js`.
+
+| Threshold | Value | Why |
+|---|---|---|
+| `MIN` | `280` | Pixels. Narrower, and a week's bar is too thin to see. |
+| `MAX` | `720` | Pixels. Wider, and its lines are too long to read easily. |
+| `USUAL` | `400` | Pixels. The width it had before it could be changed. |
+| `GRAPH` | `320` | Pixels always left for the graph. With the globe open, all three fit from about 1100. |
+| `STEP` | `24` | Pixels for each press of an arrow key. |
+
+### `conscience/visual/page/resize.css`
+The handle on the side panel's edge. There is none in a narrow window, where the panel is under the graph.
+
+### `conscience/visual/page/dock.js`
+The globe beside the graph, opened with the **Globe** button. The page's one globe and its places move into a tall frame, and go back when it closes or you return to the opening view. While it is closed the globe isn't drawn. The button waits for the flight to end, and is hidden while Messages is open.
+
+### `conscience/visual/page/dock.css`
+The look of that frame: 9:16 like a phone, and at most 440 pixels across with its margins. In a window 1100 pixels wide or less it lies over the graph, which keeps its size. It is never narrower than 280 pixels where there is room, so in a small window it can be wider than 9:16.
 
 ### `conscience/visual/page/earth.js`
 The picture of the Earth, kept as text inside a script. A page opened from disk may not read the pixels of an image file, and the page's policy stays as strict as before. It is NASA Visible Earth's `land_shallow_topo_2048.jpg`, which NASA allows anyone to use, reduced to 1024×512 and saved as a JPEG at quality 75.
 
 ### `conscience/visual/page/style.css`
-The page's look. No web fonts, since nothing is fetched.
+The page's look. It is always dark, whatever the system's theme, because both views sit on the night sky. The graph view has three columns: the globe (once opened), the graph and the panel (once someone is chosen). No web fonts, since nothing is fetched.
 
 ## Made-up data
 

@@ -42,7 +42,7 @@ START = """
 
 def run(tmp_path, data, check):
     # The page's own scripts, in the order a browser runs them.
-    names = ("explore.js", "app.js", "places.js")
+    names = ("explore.js", "view.js", "app.js", "places.js")
     for name in names:
         shutil.copy(visual.PAGE / name, tmp_path / name)
     (tmp_path / "data.js").write_text(f"window.CONSCIENCE = {json.dumps(data)};")
@@ -147,10 +147,10 @@ def test_a_person_opens_on_the_timeline(tmp_path):
     seen = run(tmp_path, history(TORONTO), """
         button("toronto").dispatch("click");
         places.querySelectorAll("button.who")[0].dispatch("click");
-        return { panel: page.ids.panel.querySelectorAll("h2")[0].textContent, to: page.scrolledTo,
+        return { panel: page.ids.panel.querySelectorAll("h2")[0].textContent, to: page.document.body.dataset.view,
                  focused: page.document.activeElement === page.ids.panel, errors: page.errors };
     """)
-    assert seen == {"panel": "Ada", "to": "graph-view", "focused": True}
+    assert seen == {"panel": "Ada", "to": "graph", "focused": True}
 
 
 def test_messages_from_people_off_the_graph_are_counted(tmp_path):

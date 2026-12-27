@@ -91,9 +91,9 @@ def test_a_long_panel_hides_neither_its_place_nor_the_way_out(ask, size):
         const at = globe.where(node.where.lat, node.where.lon), box = home.getBoundingClientRect();
         return { place: reach(at.x + box.left, at.y + box.top),
           list: places.every(n => reach(...middle(button(n.label)))),
-          timeline: reach(...middle(document.getElementById("to-timeline"))) };
+          graph: reach(...middle(document.getElementById("open-graph"))) };
     """, size=size, still=True)
-    assert seen == {"place": True, "list": True, "timeline": True}
+    assert seen == {"place": True, "list": True, "graph": True}
 
 
 @pytest.mark.parametrize("size", SIZES)
@@ -123,7 +123,7 @@ def test_the_globe_leads_to_the_graph_even_from_messages(chrome, located, tmp_pa
         const graph = document.getElementById("graph-view"), explorer = document.getElementById("explorer");
         document.getElementById("to-messages").click();
         const before = graph.hidden && !explorer.hidden;
-        home.scrollIntoView();
+        document.getElementById("to-home").click();
         button("toronto").click();
         const who = document.querySelector(".place-people .who"), name = who.textContent;
         (%s).click();
@@ -133,7 +133,7 @@ def test_the_globe_leads_to_the_graph_even_from_messages(chrome, located, tmp_pa
           timeline: !document.getElementById("timeline").hidden, arrived: box.top >= 0 && box.top < 100,
           pressed: document.getElementById("to-graph").getAttribute("aria-pressed"),
           person: panel.querySelector("h2")?.textContent === name };
-    """ % ("who" if way == "a person" else 'document.getElementById("to-timeline")'))
+    """ % ("who" if way == "a person" else 'document.getElementById("open-graph")'))
     assert tab.errors() == [] and tab.asked_for() == []
     tab.close()
     assert seen == {"before": True, "graph": True, "explorer": True, "timeline": True, "arrived": True,
@@ -158,19 +158,21 @@ def test_the_picture_and_the_places_agree(ask):
     assert min(seen[n] for n in land) > max(seen[n] for n in sea) + 20, seen
 
 
-def test_it_turns_west_to_east_and_stops_when_out_of_sight(ask):
+def test_it_turns_west_to_east_and_stops_behind_the_graph_while_the_stars_go_on(ask):
     seen = ask("""
         const { lon } = globe.state(), before = globe.where(0, lon).x;
         await wait(1000);
         const after = globe.where(0, lon).x, moving = globe.state().running;
-        document.getElementById("app").scrollIntoView({ behavior: "instant" });
-        await until(() => !globe.state().running);
-        const { clock, running } = globe.state();
+        const stars = () => document.getElementById("sky").toDataURL();
+        window.CONSCIENCE_VIEW.go("graph");
+        const held = globe.state(), sky = stars();
         await wait(500);
-        return { before, after, moving, running, held: globe.state().clock === clock };
+        const now = globe.state();
+        return { before, after, moving, showing: now.showing, held: now.lon === held.lon,
+          stars: now.clock > held.clock && stars() !== sky };
     """)
     assert seen["after"] > seen["before"] + 1 and seen["moving"]
-    assert seen["running"] is False and seen["held"]
+    assert seen["showing"] is False and seen["held"] and seen["stars"]
 
 
 def test_with_less_motion_it_holds_still_and_turns_at_once(ask):
@@ -194,10 +196,129 @@ def test_asking_for_less_motion_partway_finishes_the_turn(chrome, page):
 
 
 def test_a_link_to_someone_opens_on_them(chrome, page):
-    top = "return Math.abs(document.getElementById('app').getBoundingClientRect().top);"
+    shown = """return ["home", "app"].filter(id =>
+        getComputedStyle(document.getElementById(id)).visibility === "visible");"""
     address = (page / "index.html").as_uri()
-    assert chrome.open(address).run(top) > 100
-    assert chrome.open(address + "#node=1").run(top) < 2
+    assert chrome.open(address).run(shown) == ["home"]
+    assert chrome.open(address + "#node=1").run(shown) == ["app"]
+
+
+def test_going_between_the_views_says_so_and_never_scrolls(ask):
+    seen = ask("""
+        const heard = [], view = window.CONSCIENCE_VIEW;
+        window.addEventListener("viewchange", e => heard.push([e.detail.from, e.detail.view]));
+        document.getElementById("open-graph").click();
+        const focus = document.activeElement.id, again = view.go("graph");
+        document.getElementById("to-home").click();
+        const page = document.documentElement;
+        return { heard, focus, again, now: view.current(), back: document.activeElement.id,
+          scrolls: page.scrollHeight > page.clientHeight || page.scrollWidth > page.clientWidth };
+    """, still=True)
+    assert seen == {"heard": [["home", "graph"], ["graph", "home"]], "focus": "app", "again": False,
+                    "now": "home", "back": "home", "scrolls": False}
+
+
+@pytest.mark.parametrize("size", [(1440, 900), (1100, 700), (800, 900)])
+def test_the_graph_refits_when_a_side_column_opens_or_closes(ask, size):
+    # Everyone, names included, stays inside the graph's own space, and nothing is drawn again. On a
+    # narrow window the dock goes over the graph instead (dock.css), and takes no space from it.
+    seen = ask("""
+        const graph = document.getElementById("graph"), dock = document.getElementById("dock");
+        const panel = document.getElementById("panel"), first = graph.querySelector("g.node");
+        window.CONSCIENCE_VIEW.go("graph");
+        panel.hidden = false;
+        const look = async () => {
+          await wait(500);
+          const box = graph.getBoundingClientRect(), out = [];
+          for (const g of graph.querySelectorAll("g.node")) for (const part of g.querySelectorAll("circle, text")) {
+            const b = part.getBoundingClientRect();
+            if (b.left < box.left - 1 || b.right > box.right + 1 || b.top < box.top - 1 || b.bottom > box.bottom + 1)
+              out.push(g.textContent);
+          }
+          return { space: Math.round(box.width * box.height), out };
+        };
+        const steps = [await look()];
+        dock.style.height = "120px";
+        dock.hidden = false; steps.push(await look());
+        panel.hidden = true; steps.push(await look());
+        dock.hidden = true; steps.push(await look());
+        panel.hidden = false; steps.push(await look());
+        return { steps, same: graph.querySelector("g.node") === first };
+    """, size=size)
+    start, docked, wide, alone, back = seen["steps"]
+    assert seen["same"] and [s["out"] for s in seen["steps"]] == [[]] * 5
+    assert start["space"] == back["space"] < alone["space"] and docked["space"] < wide["space"]
+    assert docked["space"] < start["space"] if size[0] > 1100 else docked["space"] == start["space"]
+
+
+def test_the_globe_fits_a_tall_box_beside_the_graph(ask):
+    # What the dock does: the one globe moves, and still puts a chosen place where it says.
+    seen = ask("""
+        const box = document.getElementById("globe"), dock = document.getElementById("dock");
+        window.CONSCIENCE_VIEW.go("graph");
+        dock.hidden = false; dock.append(box);
+        box.style.height = "569px";
+        button("toronto").click();
+        await wait(200);
+        const node = places.find(n => n.label === "toronto"), at = globe.where(node.where.lat, node.where.lon);
+        return { ...at, width: box.clientWidth, height: box.clientHeight, showing: globe.state().showing,
+          light: colour("lights", at.x, at.y) };
+    """, still=True)
+    assert seen["showing"] and seen["visible"] and seen["height"] == 569
+    assert abs(seen["x"] - seen["width"] / 2) < 2 and 0 < seen["y"] < 569
+    assert min(seen["light"][:3]) > 180
+
+
+def test_a_pose_moves_the_globe_and_stars_and_home_puts_it_back(ask):
+    seen = ask("""
+        const box = document.getElementById("globe"), sky = () => document.getElementById("sky").toDataURL();
+        const before = globe.where(0, 0).y, rest = sky();
+        globe.pose({ zoom: 3 });
+        const zoomed = sky();
+        globe.pose({ zoom: 8, drop: 0.5, fade: 0.25 });
+        const out = { sunk: (globe.where(0, 0).y - before) / box.clientHeight, opacity: box.style.opacity,
+          moved: zoomed !== rest, looped: sky() === rest, spin: globe.state().pose.spin };
+        window.CONSCIENCE_VIEW.go("graph"); window.CONSCIENCE_VIEW.go("home");
+        return { ...out, pose: globe.state().pose };
+    """, still=True)
+    assert seen == {"sunk": pytest.approx(0.5), "opacity": "0.75", "moved": True, "looped": True, "spin": 1,
+                    "pose": {"spin": 1, "zoom": 1, "drop": 0, "fade": 0}}
+
+
+def test_the_sky_stays_evenly_full_all_the_way_through_a_zoom(ask):
+    # Light in the middle and in the outer half of the window, each per pixel, against the sky at rest.
+    seen = ask("""
+        const canvas = document.getElementById("sky"), out = {};
+        for (const zoom of [1, 1.1, 1.3, 1.7, 2.2, 2.8, 3.2, 4, 5, 6, 7, 7.7]) {
+          globe.pose({ zoom });
+          const { width, height } = canvas, { data } = canvas.getContext("2d").getImageData(0, 0, width, height);
+          const light = [0, 0], area = [0, 0];
+          for (let y = 0, i = 3; y < height; y++) for (let x = 0; x < width; x++, i += 4) {
+            const outer = Math.max(Math.abs(x / width - 0.5), Math.abs(y / height - 0.5)) > Math.SQRT1_2 / 2 ? 1 : 0;
+            light[outer] += data[i]; area[outer] += 1;
+          }
+          out[zoom] = light.map((sum, i) => sum / area[i]);
+        }
+        return out;
+    """, still=True)
+    rest = sum(seen.pop("1")) / 2
+    for zoom, (middle, outer) in seen.items():
+        assert 0.4 * rest < outer < 2.5 * rest and 0.4 < outer / middle < 2.5, (zoom, middle, outer, rest)
+
+
+def test_a_faster_spin_turns_even_a_chosen_place_and_then_returns_to_it(ask):
+    seen = ask("""
+        button("toronto").click();
+        await until(() => !globe.state().moving);
+        const { lon } = globe.state();
+        globe.pose({ spin: 40 });
+        await wait(500);
+        const away = Math.abs(globe.state().lon - lon);
+        globe.pose({ spin: 1 });
+        await until(() => !globe.state().moving);
+        return { away, back: Math.abs(globe.state().lon - lon) };
+    """)
+    assert seen["away"] > 5 and seen["back"] < 0.01
 
 
 def test_the_checks_notice_a_request_and_a_refusal(chrome, page):

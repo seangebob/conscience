@@ -1,0 +1,50 @@
+/* The globe beside the graph: a tall 9:16 frame, as large as the space left of the graph allows. */
+#graph-view { container-type: size; }
+#dock { --dock-width: min(440px, (100cqh - 24px) * 9 / 16 + 24px); padding: 12px; display: grid; place-content: center; }
+.dock-frame {
+  position: relative; width: calc(var(--dock-width) - 24px); aspect-ratio: 9 / 16; overflow: hidden;
+  border: 1px solid var(--line); border-radius: 26px;
+}
+.dock-frame #globe { position: absolute; inset: 0; }
+.dock-frame #lights { background: none; }        /* no words over the land here */
+/* The places take the sky above the globe, so a chosen place is never covered. */
+.dock-frame #places { position: absolute; inset: 0 0 48%; padding: 14px 16px 0; display: flex; flex-direction: column; min-height: 0; }
+.dock-frame #places > h2 { flex: none; margin-right: 32px; }
+.dock-frame .place-list { flex: 0 1 auto; min-height: 38px; max-height: 45%; overflow-y: auto; gap: 6px; padding: 3px; }
+.dock-frame .place-list button { font-size: 13px; padding: 3px 10px; }
+.dock-frame .place-panel { flex: 1 1 0; min-height: 0; overflow-y: auto; margin-top: 8px; font-size: 13px; }
+.dock-frame .place-panel:not(:empty) { padding: 0 12px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.dock-frame .place-panel:empty { display: none; }
+#places .place-panel h3 { overflow-wrap: anywhere; }
+.dock-close {
+  position: absolute; top: 8px; right: 10px; width: 32px; height: 32px; font: inherit; font-size: 20px; line-height: 1;
+  color: var(--muted); background: none; border: 0; border-radius: 50%; cursor: pointer;
+}
+.dock-close:hover { color: var(--fg); }
+.dock-close:focus-visible, #to-dock:focus-visible { outline: 2px solid var(--place); outline-offset: 2px; }
+#to-dock {
+  font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--panel); color: var(--fg);
+  border-radius: 6px; padding: 3px 10px; cursor: pointer;
+}
+#to-dock[aria-expanded="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+#to-dock:disabled { opacity: .35; cursor: default; }
+#app:has(#graph-view[hidden]) #to-dock { display: none; }      /* Messages is open */
+/* No room for three columns: the frame goes over the graph, which keeps its size. */
+@media (max-width: 1100px) {
+  #dock {
+    position: absolute; grid-column: 2 / 3; inset: 0; width: auto; border: 0; container-type: size;
+    justify-content: start; pointer-events: none;
+  }
+  .dock-frame {
+    height: 100cqh; width: auto; max-width: 100cqw; min-width: min(280px, 100cqw);
+    background: var(--bg); pointer-events: auto;
+  }
+}
+@media (max-width: 800px) { #dock { grid-column: 1 / 2; grid-row: 2 / 3; } }
+/* A short frame, as on a phone: the places and who named them scroll together. */
+@container (max-height: 460px) {
+  .dock-frame #places { display: block; overflow-y: auto; bottom: 48%; }
+  .dock-frame .place-list { max-height: 76px; }
+  .dock-frame .place-panel { overflow: visible; }
+  .dock-close { background: var(--bg); }
+}

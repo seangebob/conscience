@@ -1,29 +1,35 @@
+/* Always dark, whatever the system's theme: both views sit on the same night sky. */
 :root {
-  --bg: #fbfaf7; --fg: #1d1c1a; --muted: #6b6862; --line: #d9d5cc; --panel: #ffffff;
-  --self: #1d1c1a; --person: #2f6fb3; --place: #c98a1b; --flag: #b3402f; --chip: #eef3f9;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #161615; --fg: #ecebe7; --muted: #9a978f; --line: #3a3936; --panel: #1e1e1c;
-    --self: #ecebe7; --person: #6aa5e6; --place: #e0a93f; --flag: #e07560; --chip: #23303d;
-  }
+  color-scheme: dark;
+  --bg: #070b16; --fg: #ece7dd; --muted: #a9b2c1; --line: #3a4560; --panel: #0a0f1ae0; --chip: #1a2338;
+  --self: #ece7dd; --person: #9cc5e8; --place: #e8a15a; --flag: #e07560;
 }
 * { box-sizing: border-box; }
-html, body { margin: 0; }
-#app { display: grid; grid-template-rows: auto 1fr auto; height: 100vh; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+#sky { position: fixed; inset: 0; width: 100%; height: 100%; display: block; pointer-events: none; }
+/* The view that isn't showing keeps its size, so the graph is laid out before it is seen. */
+.view { position: fixed; inset: 0; opacity: 0; visibility: hidden; pointer-events: none; outline: none; }
+body[data-view="home"] #home, body[data-view="graph"] #app { opacity: 1; visibility: visible; pointer-events: auto; }
+#app { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
 body {
-  background: var(--bg); color: var(--fg);
+  background: radial-gradient(ellipse at 50% 115%, #0f1a33 0%, #070b16 55%, #04060c 100%); color: var(--fg);
   font: 15px/1.45 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
 }
-header { display: flex; align-items: baseline; gap: 24px; padding: 12px 20px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+header { display: flex; align-items: baseline; gap: 24px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
 .brand { font-size: 17px; margin: 0; letter-spacing: .02em; }
 .legend { margin: 0; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 10px; }
 .key.self { background: var(--self); } .key.person { background: var(--person); } .key.place { background: var(--place); }
+.legend .tip { margin-left: 10px; }
 .line { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--muted); margin-left: 10px; }
 .line.co_present { border-top-style: dashed; } .line.mentions { border-top-style: dotted; }
-main { display: grid; grid-template-columns: 1fr 400px; min-height: 0; }
-#graph { width: 100%; height: 100%; display: block; }
+/* Three columns: the globe (hidden until it is opened), the graph, and the panel. */
+main { position: relative; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: minmax(0, 1fr); min-height: 0; }
+#dock { grid-column: 1; width: var(--dock-width, 320px); min-height: 0; border-right: 1px solid var(--line); }
+#graph { grid-column: 2; min-width: 0; }
+#panel { grid-column: 3; width: var(--panel-width, 400px); }
+/* Stretched, not 100% high: Safari keeps an old percentage when the panel opens below it. */
+#graph { place-self: stretch; width: auto; height: auto; min-height: 0; display: block; }
 #graph .node { cursor: pointer; transition: opacity .15s; }
 #graph .node circle { stroke: var(--bg); stroke-width: 2; }
 #graph .node.self circle { fill: var(--self); } #graph .node.person circle { fill: var(--person); }
@@ -32,10 +38,14 @@ main { display: grid; grid-template-columns: 1fr 400px; min-height: 0; }
 #graph .node text { fill: var(--fg); font-size: 12px; pointer-events: none; }
 #graph .edge { stroke: var(--muted); transition: opacity .15s; }
 #graph .edge.co_present { stroke-dasharray: 5 4; } #graph .edge.mentions { stroke-dasharray: 1 4; }
-#panel { border-left: 1px solid var(--line); background: var(--panel); padding: 16px 20px; overflow-y: auto; }
-#panel h2 { font-size: 18px; margin: 0 0 4px; }
+#panel { grid-row: 1; border-left: 1px solid var(--line); background: var(--panel); padding: 0 20px 16px; overflow-y: auto; overflow-wrap: anywhere; }
+#panel h2 { font-size: 18px; margin: 0; }
+#panel > h2 { margin-top: 16px; }
+/* Stays in reach as the panel scrolls, so it can't be see-through. */
+.panel-head { position: sticky; top: 0; z-index: 1; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: 0 -20px; padding: 16px 20px 6px; background: #0a0f1a; }
+.panel-head .close { flex: none; font: inherit; font-size: 13px; border: 1px solid var(--line); background: none; color: var(--fg); border-radius: 6px; padding: 3px 10px; cursor: pointer; }
 #panel h3 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; }
-.hint, .note { color: var(--muted); font-size: 13px; }
+.note { color: var(--muted); font-size: 13px; }
 .shape { display: inline-block; font-size: 12px; padding: 1px 8px; border-radius: 10px; border: 1px solid var(--line); margin-right: 6px; }
 .why { color: var(--muted); font-size: 13px; }
 .series { width: 100%; height: 48px; display: block; margin: 6px 0; }
@@ -48,7 +58,7 @@ button.cite[aria-expanded="true"] { outline: 1px solid var(--person); }
 .flag { color: var(--flag); font-size: 12px; margin-left: 6px; }
 blockquote.message { margin: 6px 0 4px; padding: 6px 10px; border-left: 3px solid var(--person); background: var(--chip); font-size: 14px; }
 blockquote.message .meta { display: block; color: var(--muted); font-size: 12px; }
-footer { display: grid; grid-template-columns: auto 1fr 190px; gap: 14px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); }
+footer { display: grid; grid-template-columns: auto 1fr 190px; gap: 14px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--panel); }
 #play { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
 .timeline { position: relative; }
 #spark { width: 100%; height: 26px; display: block; }
@@ -57,19 +67,23 @@ footer { display: grid; grid-template-columns: auto 1fr 190px; gap: 14px; align-
 #play:disabled, #week:disabled { opacity: .35; cursor: default; }
 #when { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; }
 @media (max-width: 800px) {
-  main { grid-template-columns: 1fr; grid-template-rows: 1fr 45%; }
-  #panel { border-left: 0; border-top: 1px solid var(--line); }
+  main { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr) auto; }
+  #dock, #graph, #panel { grid-column: 1; }
+  #dock, #panel { width: 100%; }
+  #dock { grid-row: 1; border-right: 0; border-bottom: 1px solid var(--line); }
+  #graph { grid-row: 2; }
+  #panel { grid-row: 3; height: 38vh; border-left: 0; border-top: 1px solid var(--line); }
 }
 [hidden] { display: none !important; }
 .views { display: flex; gap: 4px; }
-.views button, .ex-filters button, #ex-pages button, button.more, button.open-in {
+#to-home, .views button, .ex-filters button, #ex-pages button, button.more, button.open-in {
   font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--panel); color: var(--fg);
   border-radius: 6px; padding: 3px 10px; cursor: pointer;
 }
 .views button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
 button:disabled { opacity: .35; cursor: default; }
 button.open-in { margin-top: 4px; font-size: 12px; }
-#explorer { display: grid; grid-template-columns: 320px 1fr; min-height: 0; }
+#explorer { display: grid; grid-template-columns: 320px 1fr; min-height: 0; background: var(--panel); }
 .ex-side { border-right: 1px solid var(--line); padding: 12px; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; min-height: 0; }
 .ex-main { display: grid; grid-template-rows: auto auto 1fr auto; min-height: 0; }
 #explorer input, #explorer select {

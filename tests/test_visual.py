@@ -232,8 +232,9 @@ def test_the_page_names_nothing_outside_its_folder():
             assert "/" not in ref and ":" not in ref, (path.name, ref)
     html = (visual.PAGE / "index.html").read_text()
     assert re.findall(r'(?:src|href)="([^"]+)"', html) == [
-        "style.css", "places.css", "globe.css", "data.js", "messages.js", "explore.js", "app.js",
-        "earth.js", "globe.js", "places.js"]
+        "style.css", "places.css", "globe.css", "flight.css", "resize.css", "dock.css", "data.js",
+        "messages.js", "explore.js", "view.js", "app.js", "earth.js", "globe.js", "places.js", "flight.js",
+        "resize.js", "dock.js"]
 
 
 def test_the_page_forbids_fetching_anything():
@@ -243,7 +244,8 @@ def test_the_page_forbids_fetching_anything():
     assert rules["default-src"] == "'none'" and rules["connect-src"] == "'none'"
 
 
-@pytest.mark.parametrize("script", ["app.js", "explore.js", "globe.js", "places.js"])
+@pytest.mark.parametrize("script", ["app.js", "explore.js", "globe.js", "places.js", "view.js", "flight.js",
+                                    "resize.js", "dock.js"])
 def test_message_text_never_becomes_markup(script):
     js = (visual.PAGE / script).read_text()
     assert not re.search(r"innerHTML|outerHTML|insertAdjacentHTML|document\.write|eval\(|new Function", js)

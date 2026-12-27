@@ -1,0 +1,4 @@
+/* The flight from the globe to the graph. The times go with SWITCH and LAND in flight.js. */
+.flying #home > :not(#globe) { opacity: 0; transition: opacity .3s; }
+.flying body[data-view="graph"] #app { animation: arrive .6s ease-out; }
+@keyframes arrive { from { opacity: 0; } }

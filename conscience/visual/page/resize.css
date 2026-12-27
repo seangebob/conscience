@@ -1,0 +1,8 @@
+/* The handle on the right panel's left edge, half over the graph. */
+#panel-edge { grid-column: 3; grid-row: 1; justify-self: start; display: grid; place-items: center; width: 11px; margin-left: -5px; z-index: 2; cursor: col-resize; touch-action: none; }
+#panel-edge::after { content: ""; width: 3px; height: 44px; border-radius: 2px; background: var(--muted); }
+#panel-edge:hover::after, #panel-edge.dragging::after, #panel-edge:focus-visible::after { height: 100%; background: var(--person); }
+#panel-edge:focus-visible { outline: none; }
+@media (max-width: 800px) {
+  #panel-edge { display: none; }          /* the panel is under the graph, at full width */
+}

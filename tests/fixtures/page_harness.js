@@ -40,7 +40,6 @@ class Node_ {
   dispatch(type, extra = {}) {
     for (const fn of this.listeners[type] || []) fn({ type, target: this, ...extra });
   }
-  scrollIntoView() { page.scrolledTo = this.id; }
   focus() { page.document.activeElement = this; }
   *walk() { for (const kid of this.children) { yield kid; yield* kid.walk(); } }
   querySelectorAll(selector) {
@@ -59,6 +58,7 @@ for (const [id, tag] of [["graph", "svg"], ["week", "input"], ["when", "output"]
                          // the message explorer (explore.js)
                          ["explorer", "section"], ["graph-view", "main"], ["timeline", "footer"],
                          ["legend", "p"], ["places", "section"], ["to-graph", "button"], ["to-messages", "button"],
+                         ["app", "div"], ["home", "section"], ["to-home", "button"],
                          ["ex-person", "input"], ["ex-people", "ul"], ["ex-kind", "select"],
                          ["ex-convos", "ul"], ["ex-text", "input"], ["ex-from", "input"],
                          ["ex-to", "input"], ["ex-who", "select"], ["ex-clear", "button"],
@@ -78,7 +78,7 @@ let clock = 0, nextTimer = 1;
 const timers = new Map();
 const later = (fn, ms, every) => { const id = nextTimer++; timers.set(id, { fn, at: clock + ms, every }); return id; };
 const cancel = id => timers.delete(id);
-const windowListeners = {};
+const windowListeners = {}, sized = [];      // sized: the ResizeObservers' callbacks
 
 const document = {
   body, head, activeElement: body,
@@ -96,6 +96,7 @@ const page = {
   document, ids, errors: [],
   window: {
     addEventListener: (type, fn) => { (windowListeners[type] ||= []).push(fn); },
+    dispatchEvent: ev => { for (const fn of windowListeners[ev.type] || []) fn(ev); },
   },
   // Move the clock on, running every timer that comes due.
   advance(ms) {
@@ -112,7 +113,7 @@ const page = {
   },
   resize(width, height) {
     ids.graph.width = width; ids.graph.height = height;
-    for (const fn of windowListeners.resize || []) fn({ type: "resize" });
+    for (const fn of sized) fn();
   },
   // Count the layouts run from here on, without changing what they compute.
   countLayouts() {
@@ -157,6 +158,8 @@ const context = vm.createContext({
   document, location: { hash: process.env.PAGE_HASH || "" },
   setTimeout: (fn, ms) => later(fn, ms || 0), clearTimeout: cancel,
   setInterval: (fn, ms) => later(fn, ms, ms), clearInterval: cancel,
+  CustomEvent: class { constructor(type, { detail } = {}) { this.type = type; this.detail = detail; } },
+  ResizeObserver: class { constructor(fn) { this.fn = fn; } observe() { sized.push(this.fn); } },
   requestAnimationFrame: fn => later(() => fn(clock), 16), cancelAnimationFrame: cancel,
   URLSearchParams, Map, Set, Math, Date, Number, String, Object, Array, JSON, console,
 });
