@@ -45,7 +45,7 @@ uv run python -m conscience report --with-model   # writes and checks the summar
 | Result | Meaning |
 |---|---|
 | `current` | Built, and nothing it was built from has changed. Not run. |
-| `out of date` | Built, but something under it changed, or a step under it is out of date or just failed. Not run: rebuilding would clear the summaries. `conscience start` rebuilds it. |
+| `out of date` | Built, but something under it changed, or a step under it is out of date or just failed. Not run: rebuilding would clear the summaries. `conscience start` rebuilds it. For `visual`, the page no longer matches the database, or was written before pages saved a version. |
 | `not built` | Never run. By default this is only `narrate` and `ground`, which need `--with-model` and nothing under them out of date, or a step after one that failed. |
 | `not finished` | Started before and failed or was stopped, and not run this time, for the same two reasons. |
 | `passed`, `failed` | Run just now, with its time and peak memory. |

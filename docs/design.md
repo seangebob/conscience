@@ -82,7 +82,7 @@ macOS has no way to ask for Full Disk Access, so `start` opens the settings pane
 What a tester sends back: counts, step results and check names. [testers.md](testers.md) is the tester's side of it.
 
 - It runs only steps that are missing or didn't finish, and those built on them. A step that is out of date is marked, along with everything built on it, and left alone, because rebuilding clears the summaries. `--rebuild` runs every step, for timings.
-- The page is written only if there is none, or with `--rebuild`. One made with `visual --messages` keeps its messages when it is rewritten; any other page is never given them.
+- The page is written only if there is none, or with `--rebuild`. One made with `visual --messages` keeps its messages when it is rewritten; any other page is never given them. Each page saves a version, a hash of what it shows, and every report compares it with `memory.db`. So a page left behind by an earlier run is marked out of date until it is written again, and rebuilding a step with the same result doesn't mark it.
 - `doctor`'s checks are given by name only: their details hold folder paths and error text. `verify`'s details are written as counts, so they are shown.
 - A failed step gives the kind of error and where in the code, never the message, which can quote a phone number. The full log stays in the data folder, private to the owner, until a report runs that step and it passes.
 - Text that varies is also searched for every name, handle and place in `memory.db`, and left out if it holds one. This is a safety net for a mistake in a later check, not the main protection. The report's fixed words aren't searched: Macs come with an "Apple Inc." contact, which would hide the chip's name.
