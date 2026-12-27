@@ -287,7 +287,7 @@ def report(*, rebuild: bool = False, with_model: bool = False, out=None) -> int:
     line()
     line(machine())
     line()
-    failed, ok = None, True
+    failed, ok, private = None, True, None
     if not doctor.check_data_dir_local().ok:
         # Said without the path, which can hold your name.
         line("The data folder is in a cloud-synced folder, so no step was run and nothing was saved."
@@ -332,7 +332,8 @@ def report(*, rebuild: bool = False, with_model: bool = False, out=None) -> int:
     for text in found:
         line(text)
     if db.MEMORY_DB.exists():
-        found, verify_ok = verify_lines(_pattern(private_words()))
+        # Nothing is built after a failure is shown, so its pattern still holds.
+        found, verify_ok = verify_lines(private or _pattern(private_words()))
         ok = ok and verify_ok
         line("\n## verify\n")
         for text in found:

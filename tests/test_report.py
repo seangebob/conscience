@@ -470,6 +470,18 @@ def test_a_failure_s_place_is_screened_too(built, monkeypatch):
     assert "error: ValueError (message left out)" in text
 
 
+def test_a_failed_report_reads_the_names_once_and_screens_both_parts(built, monkeypatch):
+    first_name, reads, real = somebody(built).split()[0], [], report.private_words
+    monkeypatch.setattr(report, "private_words", lambda: reads.append(1) or real())
+    monkeypatch.setattr(report, "run_step", _failing_with(
+        "Traceback (most recent call last):\n"
+        f'  File "/somewhere/{first_name}.py", line 3, in helper\nValueError: x\n'))
+    layer(monkeypatch, lambda conn: [finding(False, detail=f"{first_name} is in two groups")])
+    _, text = run(rebuild=True)
+    assert len(reads) == 1 and first_name not in text
+    assert f"    {report.LEFT_OUT}" in text and f"  - FAIL: handles mapped: {report.LEFT_OUT}" in text
+
+
 def test_the_net_knows_every_name_handle_and_place(built):
     net = report._pattern(report.private_words())
     with closing(sqlite3.connect(built / "memory.db")) as conn:
