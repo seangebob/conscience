@@ -509,6 +509,7 @@ The stars behind both views, and the globe: the Earth turning, with a light on e
 | `TURN` | `1.4` | Seconds to reach a chosen place: long enough to follow, short enough not to wait. |
 | `METEOR_EVERY` | `10` | Seconds between shooting stars. The owner's choice. |
 | `STARS` | `520` | A full sky that still leaves the words easy to read. |
+| `PASSING` | `900` | Stars seen only while zooming. About a third are in view at once, so the sky stays as full as at rest. |
 | `OPEN` | `0.7` | How far down its box a chosen place stops, clear of the headline. |
 | `OPEN_NARROW` | `0.6` | Higher in a narrow box, where the list below takes more lines. |
 | `NARROW` | `1000` | Pixels: a box this wide or less is narrow, as in `globe.css`. |

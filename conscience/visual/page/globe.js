@@ -14,6 +14,7 @@
   const TURN = 1.4;            // seconds to reach a chosen place
   const METEOR_EVERY = 10;     // seconds between shooting stars
   const STARS = 520;
+  const PASSING = 900;         // stars seen only while zooming; about a third are in view at once
   const OPEN = 0.7;            // how far down its box a chosen place comes to rest
   const OPEN_NARROW = 0.6;     // higher in a narrow box, where the list takes more lines
   const NARROW = 1000;         // pixels, as in globe.css
@@ -148,26 +149,35 @@
       bright: big ? 0.75 + random() * 0.25 : 0.2 + random() * 0.55, pace: 0.4 + random() * 1.6,
       phase: random() * 6.28, big, warm: random() < 0.18 };
   });
-  for (const s of stars) s.depth = random();       // after the rest, so the sky at rest is unchanged
+  // Seen only while zooming: each has a fixed line of sight, and a distance that runs down and starts
+  // again far off. At any distance they are spread over the whole window, so the sky never empties.
+  const passing = Array.from({ length: PASSING }, () => ({ x: random(), y: random(), far: random(),
+    r: 0.4 + random() * 0.9, bright: 0.35 + random() * 0.55, warm: random() < 0.18 }));
 
-  // Zooming in, a star moves out from the middle until it has gone LOOP times as far, then starts
-  // again near the middle, faded out as it jumps. At each whole loop the sky is as it was at rest.
-  function flown(star) {
-    const loops = Math.log(pose.zoom) / Math.log(LOOP), part = star.depth + loops - Math.floor(star.depth + loops);
-    const off = Math.min(1, Math.abs(loops - Math.round(loops)) * 10);
-    return { out: LOOP ** (part - star.depth), dim: 1 - off * (1 - Math.min(1, part * 8, (1 - part) * 8)) };
+  function drawStar(c, s, x, y, r, a) {
+    if (a <= 0 || x < -9 || x > c.canvas.clientWidth + 9 || y < -9 || y > c.canvas.clientHeight + 9) return;
+    if (s.big) glow(c, x, y, 0, r * 5, [[0, `rgba(220,230,255,${(a * 0.45).toFixed(3)})`], [1, "rgba(220,230,255,0)"]]);
+    c.fillStyle = `rgba(${s.warm ? "255,226,196" : "225,233,255"},${a.toFixed(3)})`;
+    c.beginPath(); c.arc(x, y, r, 0, 2 * Math.PI); c.fill();
   }
 
+  // Zooming in, the sky at rest flies outward and the passing stars fill in behind it. Over the last
+  // fifth of a loop the sky at rest comes back, repeated on every side so that it shows no edge. At
+  // each whole loop it is as it was.
   function drawSky() {
     const { c, width, height } = fit(sky);
+    const loops = Math.log(pose.zoom) / Math.log(LOOP), part = loops - Math.floor(loops);
+    const back = Math.max(0, part * 5 - 4), between = Math.min(1, part * 10, (1 - part) * 10);
+    const put = (s, x, y, out, r, a) => drawStar(c, s, (0.5 + (x - 0.5) * out) * width, (0.5 + (y - 0.5) * out) * height, r, a);
     for (const s of stars) {
-      const { out, dim } = flown(s);
-      const x = (0.5 + (s.x - 0.5) * out) * width, y = (0.5 + (s.y - 0.5) * out) * height;
-      if (x < -9 || x > width + 9 || y < -9 || y > height + 9) continue;
-      const a = dim * s.bright * (less.matches ? 0.85 : 0.6 + 0.4 * Math.sin(clock * s.pace + s.phase));
-      if (s.big) glow(c, x, y, 0, s.r * 5, [[0, `rgba(220,230,255,${(a * 0.45).toFixed(3)})`], [1, "rgba(220,230,255,0)"]]);
-      c.fillStyle = `rgba(${s.warm ? "255,226,196" : "225,233,255"},${a.toFixed(3)})`;
-      c.beginPath(); c.arc(x, y, s.r, 0, 2 * Math.PI); c.fill();
+      const a = s.bright * (less.matches ? 0.85 : 0.6 + 0.4 * Math.sin(clock * s.pace + s.phase));
+      put(s, s.x, s.y, LOOP ** part, s.r, a * (1 - back));
+      if (!back) continue;
+      for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) put(s, s.x + dx, s.y + dy, LOOP ** (part - 1), s.r, a * back);
+    }
+    if (between) for (const s of passing) {
+      const away = 1 - (s.far + loops - Math.floor(s.far + loops));       // 1 far off, to 0 beside you
+      put(s, s.x, s.y, 1 / away, s.r * (1.5 - away / 2), s.bright * between * Math.min(1, (1 - away) * 5));
     }
     if (!less.matches) drawMeteor(c, width, height);
   }

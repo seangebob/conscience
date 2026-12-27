@@ -282,6 +282,27 @@ def test_a_pose_moves_the_globe_and_stars_and_home_puts_it_back(ask):
                     "pose": {"spin": 1, "zoom": 1, "drop": 0, "fade": 0}}
 
 
+def test_the_sky_stays_evenly_full_all_the_way_through_a_zoom(ask):
+    # Light in the middle and in the outer half of the window, each per pixel, against the sky at rest.
+    seen = ask("""
+        const canvas = document.getElementById("sky"), out = {};
+        for (const zoom of [1, 1.1, 1.3, 1.7, 2.2, 2.8, 3.2, 4, 5, 6, 7, 7.7]) {
+          globe.pose({ zoom });
+          const { width, height } = canvas, { data } = canvas.getContext("2d").getImageData(0, 0, width, height);
+          const light = [0, 0], area = [0, 0];
+          for (let y = 0, i = 3; y < height; y++) for (let x = 0; x < width; x++, i += 4) {
+            const outer = Math.max(Math.abs(x / width - 0.5), Math.abs(y / height - 0.5)) > Math.SQRT1_2 / 2 ? 1 : 0;
+            light[outer] += data[i]; area[outer] += 1;
+          }
+          out[zoom] = light.map((sum, i) => sum / area[i]);
+        }
+        return out;
+    """, still=True)
+    rest = sum(seen.pop("1")) / 2
+    for zoom, (middle, outer) in seen.items():
+        assert 0.4 * rest < outer < 2.5 * rest and 0.4 < outer / middle < 2.5, (zoom, middle, outer, rest)
+
+
 def test_a_faster_spin_turns_even_a_chosen_place_and_then_returns_to_it(ask):
     seen = ask("""
         button("toronto").click();
