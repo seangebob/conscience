@@ -464,7 +464,7 @@ Checks that each verdict follows from its stored inputs and is about the sentenc
 ### `conscience/visual/export.py`
 Gathers what the page shows. Fading is worked out here, not in the browser, so tests can check it.
 
-Each place carries its position, or the reason it has none, and who named it. A name that could be more than one place is marked unsure and has no position.
+Each place carries its position and full name, or the reason it has no position, and who named it. A name still waiting for the owner to decide is marked unsure.
 
 | Threshold | Value | Why |
 |---|---|---|

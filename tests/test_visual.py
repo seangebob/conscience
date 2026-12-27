@@ -13,7 +13,7 @@ import pytest
 from conscience import db as memdb
 from conscience import visual
 from conscience.demo import history
-from conscience.graph import gazetteer, locate
+from conscience.graph import drop_positions, gazetteer, locate
 from conscience.narrate.prompt import _clean
 from conscience.visual import export
 from tests.fixtures.story import story  # noqa: F401  (a fixture)
@@ -105,7 +105,7 @@ def located(demo_db, tmp_path):
     copy = tmp_path / "located.db"
     copy.write_bytes((demo_db / "memory.db").read_bytes())
     with closing(sqlite3.connect(copy)) as conn:
-        conn.execute("DROP TABLE place_coords")
+        drop_positions(conn)
         locate.locate_places(conn, gazetteer.load(PLACE_LIST))
         conn.commit()
         yield conn
@@ -117,6 +117,7 @@ def test_a_placed_place_carries_its_position(located, place, lat, lon):
     where = found["where"]
     assert (where["status"], where["kind"], where["country"], where["by"]) == (
         "placed", "city", "CA", "lookup")
+    assert where["described"].endswith(", Canada") and len(where["described"].split(", ")) == 3
     assert abs(where["lat"] - lat) < 0.1 and abs(where["lon"] - lon) < 0.1
     assert found["unsure"] is False
 
@@ -128,7 +129,7 @@ def test_an_ambiguous_place_is_unsure_and_never_given_a_position(located):
     found = node(export.build(located), "vancouver")
     assert found["unsure"] is True
     assert found["where"] == {"status": "ambiguous", "lat": None, "lon": None, "kind": None,
-                              "country": None, "by": None}
+                              "country": None, "by": None, "described": None}
 
 
 def test_a_place_with_no_position_is_still_there_with_the_reason(demo_db):
@@ -144,6 +145,12 @@ def test_a_database_from_before_the_lookup_still_builds(located):
     located.execute("DROP TABLE place_coords")
     found = [n for n in export.build(located)["nodes"] if n["kind"] == "place"]
     assert len(found) == 3 and all(n["where"] is None and n["unsure"] is False for n in found)
+
+
+def test_a_database_from_before_the_options_has_positions_without_full_names(located):
+    located.execute("DROP TABLE place_options")
+    where = node(export.build(located), "toronto")["where"]
+    assert where["status"] == "placed" and where["described"] is None
 
 
 def test_a_place_says_who_named_it_and_how_often(located):

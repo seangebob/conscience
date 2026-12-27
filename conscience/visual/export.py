@@ -91,9 +91,13 @@ def _positions(conn, tables: set[str]) -> dict[str, dict]:
     # {place: where it is, or the status that says why not}. A database from before the lookup has none.
     if "place_coords" not in tables:
         return {}
-    fields = ("status", "lat", "lon", "kind", "country", "by")
+    fields = ("status", "lat", "lon", "kind", "country", "by", "described")
+    # "London, Ontario, Canada": which London it is has to be readable, not only drawn.
+    described = ("(SELECT o.described FROM place_options o WHERE o.place = c.place"
+                 " AND o.geonameid = c.geonameid)" if "place_options" in tables else "NULL")
     return {place: dict(zip(fields, row)) for place, *row in conn.execute(
-        "SELECT place, status, lat, lon, kind, country, chosen_by FROM place_coords")}
+        f"SELECT place, status, lat, lon, kind, country, chosen_by, {described}"
+        " FROM place_coords c")}
 
 
 def _add_places(nodes: list[dict], edges: list[dict], positions: dict[str, dict]) -> None:
