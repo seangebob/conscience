@@ -82,6 +82,7 @@ def test_the_whole_visit(visit, size, still):
 
     press("by('to-home')")
     home = tab.run(SCENE + """
+        await until(() => !flying());
         await wait(200);
         return { view: view.current(), globe: by("home").contains(by("globe")), places: by("home").contains(by("places")),
           showing: globe.state().showing, pose: globe.state().pose, kept: button("toronto").getAttribute("aria-pressed"),

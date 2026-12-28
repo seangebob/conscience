@@ -85,6 +85,7 @@ def test_closing_puts_the_globe_back_and_stops_drawing_it(ask, way):  # noqa: F8
         await wait(300);
         const turning = globe.state().lon !== lon, away = frame.contains(one) && frame.contains(by("places"));
         document.querySelector("%s").click();
+        await until(() => !document.documentElement.classList.contains("flying"));     // going home flies
         const back = onHome() && by("globe") === one, closed = by("dock").hidden, held = globe.state().lon;
         const focus = document.activeElement.id;
         await wait(300);
