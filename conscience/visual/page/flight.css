@@ -1,4 +1,7 @@
-/* The flight from the globe to the graph. The times go with SWITCH and LAND in flight.js. */
-.flying #home > :not(#globe) { opacity: 0; transition: opacity .3s; }
-.flying body[data-view="graph"] #app { animation: arrive .6s ease-out; }
-@keyframes arrive { from { opacity: 0; } }
+/* The flight between the globe and the graph. The times go with SWITCH and LAND in flight.js. */
+.flying[data-flight="out"] #home > :not(#globe) { opacity: 0; transition: opacity .3s; }
+.flying[data-flight="out"] body[data-view="graph"] #app { animation: appear .6s ease-out; }
+/* Back: the graph has gone just before the view changes, and the words are there just before the end. */
+.flying[data-flight="back"] body[data-view="graph"] #app { opacity: 0; transition: opacity .55s ease-in; }
+.flying[data-flight="back"] body[data-view="home"] #home > :not(#globe) { animation: appear .4s 1.4s ease-out backwards; }
+@keyframes appear { from { opacity: 0; } }
