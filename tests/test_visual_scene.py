@@ -77,7 +77,8 @@ def test_the_whole_visit(visit, size, still):
             return g.height > 100 && (g.right <= p.left + 1 || g.bottom <= p.top + 1); })() };
     """)
     assert chosen["apart"], "the graph runs under the panel"
-    assert (chosen["panel"], chosen["graph"], chosen["open"]) == (name, name, True)
+    assert (chosen["panel"], chosen["graph"]) == (name, name)
+    assert chosen["open"] == (size[0] > 903)      # narrower, the details take the globe's turn
     assert chosen["room"] >= min(320, size[0])
 
     press("by('to-home')")

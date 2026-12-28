@@ -136,7 +136,7 @@ def test_without_storage_the_panel_still_resizes(tab):
     assert seen == 424
 
 
-@pytest.mark.parametrize("size, dock", [((1440, 900), 440), ((1100, 700), 440), ((900, 700), 0)])
+@pytest.mark.parametrize("size, dock", [((1440, 900), 440), ((1100, 700), 440), ((904, 700), 304)])
 def test_the_graph_keeps_enough_room_and_the_chosen_width_comes_back(tab, size, dock):
     seen = tab(size).ask(f"""
         select(node("Sam Okafor").data); await frame(); await press("End");

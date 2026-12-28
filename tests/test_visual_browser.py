@@ -221,7 +221,7 @@ def test_going_between_the_views_says_so_and_never_scrolls(ask):
 @pytest.mark.parametrize("size", [(1440, 900), (1100, 700), (800, 900)])
 def test_the_graph_refits_when_a_side_column_opens_or_closes(ask, size):
     # Everyone, names included, stays inside the graph's own space, and nothing is drawn again. On a
-    # narrow window the dock goes over the graph instead (dock.css), and takes no space from it.
+    # narrow window the panel is out of sight while the dock is open (dock.css), so closing it changes nothing.
     seen = ask("""
         const graph = document.getElementById("graph"), dock = document.getElementById("dock");
         const panel = document.getElementById("panel"), first = graph.querySelector("g.node");
@@ -247,8 +247,11 @@ def test_the_graph_refits_when_a_side_column_opens_or_closes(ask, size):
     """, size=size)
     start, docked, wide, alone, back = seen["steps"]
     assert seen["same"] and [s["out"] for s in seen["steps"]] == [[]] * 5
-    assert start["space"] == back["space"] < alone["space"] and docked["space"] < wide["space"]
-    assert docked["space"] < start["space"] if size[0] > 1100 else docked["space"] == start["space"]
+    assert start["space"] == back["space"] < alone["space"] and wide["space"] < alone["space"]
+    if size[0] > 903:
+        assert docked["space"] < start["space"] and docked["space"] < wide["space"]
+    else:
+        assert docked["space"] == wide["space"]
 
 
 def test_the_globe_fits_a_tall_box_beside_the_graph(ask):
