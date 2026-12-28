@@ -1,5 +1,5 @@
-# The name in the top bar, which is the way back to the globe, in a real browser: that it flies back,
-# and what it says when pointed at or reached by keyboard.
+# The way back to the globe and the button for the globe beside the graph, in a real browser: where
+# they are, what they say when pointed at or reached by keyboard, and that they still do the same.
 
 import pytest
 
@@ -13,7 +13,7 @@ pytestmark = pytest.mark.skipif(browser.CHROME is None, reason="Chrome is not in
 
 SIZES = [(1440, 900), (1024, 650), (700, 900), (390, 844), (320, 568)]
 BAR = FLIGHT + """
-const by = id => document.getElementById(id), name = by("to-home");
+const by = id => document.getElementById(id), name = by("to-home"), icon = by("to-dock");
 const box = e => { const b = e.getBoundingClientRect(); return { left: b.left, right: b.right, top: b.top, bottom: b.bottom, width: b.width, height: b.height }; };
 const apart = (a, b) => a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
 const reach = e => { const b = box(e), top = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return Boolean(top) && (e === top || e.contains(top)); };
@@ -96,3 +96,55 @@ def test_the_name_says_what_it_does_on_keyboard_focus(bar):
     tab = bar(still=True)
     tab_to(tab, "to-home")
     assert tab.run(BAR + "const l = label(name); return [l.says, fits(l)];") == ["Back to the globe", True]
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_icon_says_what_it_does_when_pointed_at(bar, size):
+    tab = bar(size=size, still=True)
+    look = "await wait(400); const l = label(icon); return [l.says, fits(l), apart(l, box(by('week')))];"
+    point_away(tab)
+    assert tab.run(BAR + "return label(icon);") is None
+    at = point_at(tab, "to-dock")
+    assert tab.run(BAR + look) == ["Show the globe", True, True]
+    click(tab, *at)
+    assert tab.run(BAR + look) == ["Hide the globe", True, True]
+
+
+def test_the_icon_says_what_it_does_on_keyboard_focus(bar):
+    tab = bar(still=True)
+    tab_to(tab, "to-dock")
+    assert tab.run(BAR + "const l = label(icon); return [l.says, fits(l)];") == ["Show the globe", True]
+
+
+@pytest.mark.parametrize("size", SIZES)
+def test_the_icon_is_above_play_and_covers_nothing(bar, size):
+    look = """await wait(400);
+        const at = box(icon), play = box(by("play")), dock = by("dock");
+        return { above: at.bottom <= play.top, line: Math.abs((at.left + at.right) - (play.left + play.right)) < 2,
+          reach: [icon, by("play"), by("week")].every(reach), nodes: [...document.querySelectorAll("#graph .node circle")].every(reach),
+          graph: apart(at, box(by("graph"))), week: apart(at, box(by("week"))), frame: dock.hidden || apart(at, box(dock)),
+          open: !dock.hidden, says: [icon.getAttribute("aria-expanded"), icon.getAttribute("aria-label")] };"""
+    good = {"above": True, "line": True, "reach": True, "nodes": True, "graph": True, "week": True, "frame": True}
+    tab = bar(size=size, still=True)
+    shut = {**good, "open": False, "says": ["false", "Show the globe"]}
+    assert tab.run(BAR + look) == shut
+    click(tab, *point_at(tab, "to-dock"))
+    assert tab.run(BAR + look) == {**good, "open": True, "says": ["true", "Hide the globe"]}
+    assert tab.run(BAR + "return by('dock').contains(by('globe')) && globe.state().showing;") is True
+    click(tab, *point_at(tab, "to-dock"))
+    assert tab.run(BAR + look) == shut
+    assert tab.run(BAR + "return home.contains(by('globe'));") is True
+
+
+@pytest.mark.parametrize("messages", [False, True])
+def test_the_bar_does_not_say_globe_until_pointed_at(bar, messages):
+    tab = bar(still=True)
+    if messages:
+        tab.run(BAR + "by('to-messages').click(); await wait(100);")
+    point_away(tab)
+    words = """const top = document.querySelector("#app header"), all = [top, ...top.querySelectorAll("*")];
+        const drawn = all.flatMap(e => ["::before", "::after"].map(p => getComputedStyle(e, p).content)).join(" ");
+        return [/globe/i.test(top.innerText), /globe/i.test(drawn), top.querySelector("[title]") === null, !top.contains(icon)];"""
+    assert tab.run(BAR + words) == [False, False, True, True]
+    point_at(tab, "to-home")
+    assert tab.run(BAR + words) == [False, True, True, True]
