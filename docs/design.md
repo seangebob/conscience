@@ -536,7 +536,7 @@ What **Open memory graph** and **Back to the globe** do. Going out, the words fa
 | `WIND`, `ROUND` | `1500`, `190` | Coming back to a chosen place, the globe is wound this many degrees at this many times its usual speed, while it is too faint to see. Past half way, it comes round to the place in one direction. |
 
 ### `conscience/visual/page/flight.css`
-How the words and the graph fade, each way. Its times go with `SWITCH` and `LAND`.
+How the words and the graph fade, each way. Coming back, the hidden graph has no size until the landing: closing the globe's frame gives it more room, and refitting 250 people then would stop the globe for a fifth of a second as it rises. Its times go with `SWITCH` and `LAND`.
 
 ### `conscience/visual/page/resize.js`
 The side panel's width: dragged by its left edge, moved with the arrow keys, and reset by a double-click. It is remembered in the browser where a page opened from disk may do that; only the number is kept. The panel gives way when the globe opens beside the graph or the window shrinks, and goes back to the width that was chosen when there is room. The graph refits by itself, in `app.js`.
