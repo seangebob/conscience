@@ -562,7 +562,7 @@ The look of that frame: 9:16 like a phone, and at most 440 pixels across with it
 |---|---|
 | 904 pixels wide or more | The globe, the graph and the details, side by side. The globe leaves 320 pixels for the graph and 280 for the details. |
 | 624 to 903 | The globe beside the graph, or the details. Choosing someone closes the globe; opening the globe again hides the details until it closes. |
-| 623 or less | The same turns, but the globe covers the graph while it is open. |
+| 623 or less | The same turns, with the globe above the graph instead: half the height each, and the places to the left of the globe. |
 
 ### `conscience/visual/page/earth.js`
 The picture of the Earth, kept as text inside a script. A page opened from disk may not read the pixels of an image file, and the page's policy stays as strict as before. It is NASA Visible Earth's `land_shallow_topo_2048.jpg`, which NASA allows anyone to use, reduced to 1024×512 and saved as a JPEG at quality 75.

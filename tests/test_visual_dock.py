@@ -50,8 +50,9 @@ def test_globe_graph_and_panel_are_all_open_and_usable(ask, size):  # noqa: F811
 # Opens the globe and a place, then chooses someone from its list, and notes what is in reach at each step.
 TURNS = DOCK + """
 const circles = () => [...document.querySelectorAll("#graph .node circle")];
+const inside = (a, b) => a.left >= b.left - 1 && a.right <= b.right + 1 && a.top >= b.top - 1 && a.bottom <= b.bottom + 1;
 const look = () => ({ globe: !by("dock").hidden, panel: by("panel").offsetWidth > 0, all: circles().every(reach),
-  none: !circles().some(reach), graph: box(by("graph")), dock: box(by("dock")), side: box(by("panel")) });
+  names: [...document.querySelectorAll("#graph .node text")].every(t => inside(box(t), box(by("graph")))), graph: box(by("graph")), dock: box(by("dock")), side: box(by("panel")) });
 view.go("graph");
 by("to-dock").click();
 button("toronto").click();
@@ -60,7 +61,8 @@ const node = places.find(n => n.label === "toronto"), at = globe.where(node.wher
 const who = document.querySelector(".place-people .who"), name = who.textContent;
 who.scrollIntoView({ block: "nearest" });
 const opened = { ...look(), usable: reach(who), way: reach(document.querySelector(".dock-close")), frame: box(frame),
-  clear: box(by("globe")).top + at.y - 9 >= box(by("places")).bottom };      // the place's ring too
+  clear: box(by("globe")).top + at.y - 9 >= box(by("places")).bottom         // the place's ring too
+    || box(by("globe")).left + at.x - 9 >= box(by("places")).right };
 who.focus();
 who.click();
 await wait(400);
@@ -79,7 +81,7 @@ def test_the_globe_never_covers_the_graph_when_all_three_fit(ask, size):  # noqa
     assert chosen["graph"]["width"] >= 320 and chosen["side"]["width"] >= 280 and chosen["side"]["right"] <= size[0]
 
 
-@pytest.mark.parametrize("size", [(903, 700), (800, 900), (624, 800), (623, 800), (390, 844), (390, 650)])
+@pytest.mark.parametrize("size", [(903, 700), (800, 900), (624, 800), (623, 800), (390, 844), (390, 650), (320, 568)])
 def test_on_a_narrow_window_the_globe_and_the_details_take_turns(ask, size):  # noqa: F811
     seen = ask(TURNS + """
         by("to-dock").click(); await wait(400);
@@ -88,15 +90,18 @@ def test_on_a_narrow_window_the_globe_and_the_details_take_turns(ask, size):  # 
         return { opened, chosen, again, closed: { ...look(), person: person() } };
     """, size=size, still=True)
     opened, chosen, again, closed = (seen[step] for step in ("opened", "chosen", "again", "closed"))
-    beside = size[0] >= 624           # a phone has no room for even two
+    beside = size[0] >= 624           # on a phone, above
     assert opened["usable"] and opened["way"] and opened["clear"] and opened["frame"]["width"] >= 280
+    assert opened["all"] and opened["names"]          # the globe is open, and everyone is still in reach
     # Choosing someone closes the globe, so the graph and the details are both in reach.
     assert (chosen["globe"], chosen["panel"], chosen["person"], chosen["all"], chosen["focus"]) == (False, True, True, True, True)
     # The globe can be opened again, and closing it brings the same details back.
-    assert (again["globe"], again["panel"], again["all"], again["none"]) == (True, False, beside, not beside)
+    assert (again["globe"], again["panel"], again["all"], again["names"]) == (True, False, True, True)
     assert (closed["globe"], closed["panel"], closed["person"], closed["all"]) == (False, True, True, True)
     if beside:
         assert again["dock"]["right"] <= again["graph"]["left"] and again["graph"]["width"] >= 320
+    else:
+        assert again["dock"]["bottom"] <= again["graph"]["top"] and again["graph"]["width"] == size[0]
 
 
 def test_making_the_window_narrow_keeps_the_details_and_closes_the_globe(chrome, page):  # noqa: F811
