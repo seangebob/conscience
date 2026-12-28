@@ -4,4 +4,7 @@
 /* Back: the graph has gone just before the view changes, and the words are there just before the end. */
 .flying[data-flight="back"] body[data-view="graph"] #app { opacity: 0; transition: opacity .55s ease-in; }
 .flying[data-flight="back"] body[data-view="home"] #home > :not(#globe) { animation: appear .4s 1.4s ease-out backwards; }
+/* Closing the globe's frame gives the graph more room, and refitting it would stop the globe as it rises.
+   With no size it isn't refitted (app.js); it has one again on landing. */
+.flying[data-flight="back"] body[data-view="home"] #graph { display: none; }
 @keyframes appear { from { opacity: 0; } }
