@@ -521,7 +521,7 @@ The stars behind both views, and the globe: the Earth turning, with a light on e
 The opening view's look. The bottom is darkened so the words there stay readable over land.
 
 ### `conscience/visual/page/flight.js`
-What **Open memory graph** and **Back to the globe** do. Going out, the words fade, the globe spins up, sinks and fades at the bottom, the stars rush past, and the graph fades in over them. Coming back is the same course flown backwards: the whole graph view fades, then the globe rises and the words return. It only sets the globe's pose, frame by frame, and switches the view.
+What **Open memory graph** and the name **conscience** in the top bar do. Going out, the words fade, the globe spins up, sinks and fades at the bottom, the stars rush past, and the graph fades in over them. Coming back is the same course flown backwards: the whole graph view fades, then the globe rises and the words return. It only sets the globe's pose, frame by frame, and switches the view.
 
 - It goes by the clock, not by frames, so a slow Mac drops frames but takes no longer.
 - Pressing the button again does nothing, and nothing else in the view being left can be pressed on the way. Coming back, neither can the globe's view until the end, because its buttons can't be seen yet. A click or Escape skips to the end; so does any other change of view.
@@ -568,7 +568,7 @@ The look of that frame: 9:16 like a phone, and at most 440 pixels across with it
 The picture of the Earth, kept as text inside a script. A page opened from disk may not read the pixels of an image file, and the page's policy stays as strict as before. It is NASA Visible Earth's `land_shallow_topo_2048.jpg`, which NASA allows anyone to use, reduced to 1024×512 and saved as a JPEG at quality 75.
 
 ### `conscience/visual/page/style.css`
-The page's look. It is always dark, whatever the system's theme, because both views sit on the night sky. The graph view has three columns: the globe (once opened), the graph and the panel (once someone is chosen). No web fonts, since nothing is fetched.
+The page's look. It is always dark, whatever the system's theme, because both views sit on the night sky. The graph view has three columns: the globe (once opened), the graph and the panel (once someone is chosen). The name in the top bar is a button that looks like a heading. It shows what it does in a small label, on hover and on keyboard focus. No web fonts, since nothing is fetched.
 
 ## Made-up data
 
