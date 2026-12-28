@@ -182,7 +182,7 @@ def test_messages_hides_it_and_the_graph_brings_it_back(chrome, located, tmp_pat
     visual.write(located, tmp_path / "visual", messages=True)
     tab = chrome.open((tmp_path / "visual" / "index.html").as_uri() + "#node=1", size=(1440, 900))
     seen = tab.run(START + DOCK + """
-        const shown = () => [globe.state().showing, getComputedStyle(by("to-dock")).display !== "none"];
+        const shown = () => [globe.state().showing, by("to-dock").offsetWidth > 0];
         const linked = view.current() === "graph" && by("dock").hidden && Boolean(by("panel").querySelector("h2"));
         by("to-dock").click(); await wait(100);
         const out = [shown()];

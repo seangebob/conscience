@@ -13,8 +13,7 @@
     return spot;
   });
 
-  const toggle = el("button", { type: "button", id: "to-dock", "aria-expanded": "false", "aria-controls": "dock" }, "Globe");
-  document.getElementById("to-graph").parentElement.after(toggle);
+  const toggle = document.getElementById("to-dock");
   const shut = el("button", { type: "button", class: "dock-close", "aria-label": "Close the globe" }, "×");
   const box = el("div", { class: "dock-frame" });
   box.append(shut);
@@ -22,18 +21,25 @@
 
   const flying = () => document.documentElement.classList.contains("flying");
 
+  function mark(opened) {
+    const does = opened ? "Hide the globe" : "Show the globe";
+    toggle.setAttribute("aria-expanded", String(opened));
+    toggle.setAttribute("aria-label", does);
+    toggle.dataset.tip = does;
+  }
+
   function open() {
     if (!dock.hidden || flying() || window.CONSCIENCE_VIEW.current() !== "graph") return;
     box.prepend(...moved);
     dock.hidden = false;
-    toggle.setAttribute("aria-expanded", "true");
+    mark(true);
   }
 
   function close() {
     if (dock.hidden) return;
     dock.hidden = true;
     moved.forEach((node, i) => spots[i].after(node));
-    toggle.setAttribute("aria-expanded", "false");
+    mark(false);
   }
 
   toggle.addEventListener("click", () => { if (dock.hidden) open(); else close(); });
