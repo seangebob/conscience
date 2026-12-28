@@ -17,6 +17,17 @@ body {
 }
 header { display: flex; align-items: baseline; gap: 24px; padding: 12px 20px; border-bottom: 1px solid var(--line); background: var(--panel); flex-wrap: wrap; }
 .brand { font-size: 17px; margin: 0; letter-spacing: .02em; }
+/* The name is the way back to the globe. It looks like a heading until it is pointed at. */
+#to-home { font: inherit; letter-spacing: inherit; color: inherit; background: none; border: 0; border-radius: 6px; padding: 3px 8px; margin: -3px -8px; cursor: pointer; }
+#to-home:hover, #to-home:focus-visible { background: var(--chip); }
+#to-home:focus-visible { outline: 2px solid var(--place); outline-offset: 2px; }
+/* What a button does, as soon as it is pointed at or reached by keyboard. */
+[data-tip] { position: relative; }
+[data-tip]:enabled:is(:hover, :focus-visible)::after {
+  content: attr(data-tip); position: absolute; z-index: 5; top: calc(100% + 8px); left: 0; width: max-content; pointer-events: none;
+  font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; letter-spacing: 0;
+  color: var(--fg); background: var(--chip); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px;
+}
 .legend { margin: 0; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 10px; }
 .key.self { background: var(--self); } .key.person { background: var(--person); } .key.place { background: var(--place); }
@@ -76,7 +87,7 @@ footer { display: grid; grid-template-columns: auto 1fr 190px; gap: 14px; align-
 }
 [hidden] { display: none !important; }
 .views { display: flex; gap: 4px; }
-#to-home, .views button, .ex-filters button, #ex-pages button, button.more, button.open-in {
+.views button, .ex-filters button, #ex-pages button, button.more, button.open-in {
   font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--panel); color: var(--fg);
   border-radius: 6px; padding: 3px 10px; cursor: pointer;
 }
