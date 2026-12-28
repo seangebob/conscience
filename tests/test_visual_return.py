@@ -110,6 +110,27 @@ def test_it_flies_back_with_the_globe_frame_and_the_panel_open(fly, size):  # no
     assert tab.run(ENDED) == LANDED
 
 
+def test_the_graph_is_refitted_after_it_lands_not_on_the_way(fly):  # noqa: F811
+    # Closing the frame gives the graph more room. The full layout is slow with many people, and would stop the globe.
+    tab = fly(size=(1440, 900))
+    narrow = tab.run(BACK + """
+        toGraph(); by("to-dock").click(); await wait(900);
+        const real = window.layout;
+        window.calls = [];
+        window.layout = (...given) => { calls.push(flying()); return real(...given); };
+        return by("graph").clientWidth;
+    """)
+    assert tab.run(BACK + "back.click(); await until(() => !flying()); await wait(700); return calls;") == [False]
+    assert tab.run(ENDED) == LANDED
+    seen = tab.run(BACK + """
+        view.go("graph"); await wait(300);
+        const g = by("graph").getBoundingClientRect(), nodes = [...document.querySelectorAll("#graph .node circle")];
+        return { wide: g.width, nodes: nodes.length, outside: nodes.filter(n => { const b = n.getBoundingClientRect();
+          return b.left < g.left - 1 || b.right > g.right + 1 || b.top < g.top - 1 || b.bottom > g.bottom + 1; }).length };
+    """)
+    assert seen["wide"] > narrow + 300 and seen["nodes"] > 0 and seen["outside"] == 0
+
+
 @pytest.mark.parametrize("docked", [False, True])
 def test_with_a_place_chosen_it_ends_on_that_place(fly, docked):  # noqa: F811
     tab = fly()
