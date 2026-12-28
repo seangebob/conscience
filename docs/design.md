@@ -556,7 +556,13 @@ The handle on the side panel's edge. There is none in a narrow window, where the
 The globe beside the graph, opened with the **Globe** button. The page's one globe and its places move into a tall frame, and go back when it closes or you return to the opening view. While it is closed the globe isn't drawn. The button waits for the flight to end, and is hidden while Messages is open.
 
 ### `conscience/visual/page/dock.css`
-The look of that frame: 9:16 like a phone, and at most 440 pixels across with its margins. In a window 1100 pixels wide or less it lies over the graph, which keeps its size. It is never narrower than 280 pixels where there is room, so in a small window it can be wider than 9:16.
+The look of that frame: 9:16 like a phone, and at most 440 pixels across with its margins. It is never narrower than 280 pixels where there is room, so in a short window it can be wider than 9:16.
+
+| Window | What is open together |
+|---|---|
+| 904 pixels wide or more | The globe, the graph and the details, side by side. The globe leaves 320 pixels for the graph and 280 for the details. |
+| 624 to 903 | The globe beside the graph, or the details. Choosing someone closes the globe; opening the globe again hides the details until it closes. |
+| 623 or less | The same turns, but the globe covers the graph while it is open. |
 
 ### `conscience/visual/page/earth.js`
 The picture of the Earth, kept as text inside a script. A page opened from disk may not read the pixels of an image file, and the page's policy stays as strict as before. It is NASA Visible Earth's `land_shallow_topo_2048.jpg`, which NASA allows anyone to use, reduced to 1024×512 and saved as a JPEG at quality 75.

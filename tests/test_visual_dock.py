@@ -47,31 +47,67 @@ def test_globe_graph_and_panel_are_all_open_and_usable(ask, size):  # noqa: F811
     assert seen["frame"]["top"] >= seen["dock"]["top"] and seen["frame"]["bottom"] <= seen["dock"]["bottom"]
 
 
-@pytest.mark.parametrize("size", [(1100, 800), (1000, 800), (800, 900), (420, 800)])
-def test_on_a_narrow_window_it_goes_over_the_graph(ask, size):  # noqa: F811
-    seen = ask(DOCK + """
-        view.go("graph");
-        await wait(300);
-        const before = box(by("graph"));
-        by("to-dock").click();
-        button("toronto").click();
-        await wait(300);
-        const after = box(by("graph"));          // before the panel, which does take room, opens
-        const who = document.querySelector(".place-people .who"), name = who.textContent;
-        who.scrollIntoView({ block: "nearest" });
-        const node = places.find(n => n.label === "toronto"), at = globe.where(node.where.lat, node.where.lon);
-        const clear = box(by("globe")).top + at.y - 9 >= box(by("places")).bottom;      // its ring too
-        const usable = reach(who), way = reach(document.querySelector(".dock-close"));
-        who.click();
-        await wait(300);
-        return { before, after, graph: box(by("graph")), frame: box(frame), usable, way, clear, panel: reach(by("panel").querySelector("h2")),
-          person: by("panel").querySelector("h2").textContent === name, showing: globe.state().showing };
+# Opens the globe and a place, then chooses someone from its list, and notes what is in reach at each step.
+TURNS = DOCK + """
+const circles = () => [...document.querySelectorAll("#graph .node circle")];
+const look = () => ({ globe: !by("dock").hidden, panel: by("panel").offsetWidth > 0, all: circles().every(reach),
+  none: !circles().some(reach), graph: box(by("graph")), dock: box(by("dock")), side: box(by("panel")) });
+view.go("graph");
+by("to-dock").click();
+button("toronto").click();
+await wait(400);
+const node = places.find(n => n.label === "toronto"), at = globe.where(node.where.lat, node.where.lon);
+const who = document.querySelector(".place-people .who"), name = who.textContent;
+who.scrollIntoView({ block: "nearest" });
+const opened = { ...look(), usable: reach(who), way: reach(document.querySelector(".dock-close")), frame: box(frame),
+  clear: box(by("globe")).top + at.y - 9 >= box(by("places")).bottom };      // the place's ring too
+who.focus();
+who.click();
+await wait(400);
+const person = () => by("panel").querySelector("h2").textContent === name;
+const chosen = { ...look(), person: person(), focus: by("panel").contains(document.activeElement) };
+"""
+
+
+@pytest.mark.parametrize("size", [(1100, 800), (1024, 650), (904, 700)])
+def test_the_globe_never_covers_the_graph_when_all_three_fit(ask, size):  # noqa: F811
+    seen = ask(TURNS + "return { opened, chosen };", size=size, still=True)
+    opened, chosen = seen["opened"], seen["chosen"]
+    assert opened["usable"] and opened["way"] and opened["clear"] and opened["all"] and opened["frame"]["width"] >= 280
+    assert chosen["globe"] and chosen["panel"] and chosen["person"] and chosen["all"]
+    assert chosen["dock"]["right"] <= chosen["graph"]["left"] and chosen["graph"]["right"] <= chosen["side"]["left"]
+    assert chosen["graph"]["width"] >= 320 and chosen["side"]["width"] >= 280 and chosen["side"]["right"] <= size[0]
+
+
+@pytest.mark.parametrize("size", [(903, 700), (800, 900), (624, 800), (623, 800), (390, 844), (390, 650)])
+def test_on_a_narrow_window_the_globe_and_the_details_take_turns(ask, size):  # noqa: F811
+    seen = ask(TURNS + """
+        by("to-dock").click(); await wait(400);
+        const again = look();
+        document.querySelector(".dock-close").click(); await wait(400);
+        return { opened, chosen, again, closed: { ...look(), person: person() } };
     """, size=size, still=True)
-    graph, frame = seen["graph"], seen["frame"]
-    assert seen["usable"] and seen["way"] and seen["clear"] and seen["panel"] and seen["person"] and seen["showing"]
-    assert seen["before"] == seen["after"]
-    assert graph["left"] <= frame["left"] and frame["right"] <= graph["right"]
-    assert graph["top"] <= frame["top"] and frame["bottom"] <= graph["bottom"]
+    opened, chosen, again, closed = (seen[step] for step in ("opened", "chosen", "again", "closed"))
+    beside = size[0] >= 624           # a phone has no room for even two
+    assert opened["usable"] and opened["way"] and opened["clear"] and opened["frame"]["width"] >= 280
+    # Choosing someone closes the globe, so the graph and the details are both in reach.
+    assert (chosen["globe"], chosen["panel"], chosen["person"], chosen["all"], chosen["focus"]) == (False, True, True, True, True)
+    # The globe can be opened again, and closing it brings the same details back.
+    assert (again["globe"], again["panel"], again["all"], again["none"]) == (True, False, beside, not beside)
+    assert (closed["globe"], closed["panel"], closed["person"], closed["all"]) == (False, True, True, True)
+    if beside:
+        assert again["dock"]["right"] <= again["graph"]["left"] and again["graph"]["width"] >= 320
+
+
+def test_making_the_window_narrow_keeps_the_details_and_closes_the_globe(chrome, page):  # noqa: F811
+    tab = chrome.open((page / "index.html").as_uri(), size=(1440, 900), still=True)
+    assert tab.run(START + TURNS + "return [chosen.globe, chosen.panel];") == [True, True]
+    tab.call("Emulation.setDeviceMetricsOverride", width=390, height=844, deviceScaleFactor=1, mobile=False)
+    seen = tab.run(START + DOCK + """await wait(500);
+        return [by("dock").hidden, reach(by("panel").querySelector("h2")), [...document.querySelectorAll("#graph .node circle")].every(reach)];""")
+    assert tab.errors() == []
+    tab.close()
+    assert seen == [True, True, True]
 
 
 @pytest.mark.parametrize("way", [".dock-close", "#to-dock", "#to-home"])

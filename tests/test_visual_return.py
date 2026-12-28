@@ -97,10 +97,10 @@ def test_it_flies_back_from_messages(fly, located, page):  # noqa: F811
     assert tab.run(ENDED) == LANDED
 
 
-@pytest.mark.parametrize("size", [(1440, 900), (800, 900)])      # the frame beside the graph, and over it
+@pytest.mark.parametrize("size", [(1440, 900), (390, 844)])      # the frame beside the graph, and over it
 def test_it_flies_back_with_the_globe_frame_and_the_panel_open(fly, size):  # noqa: F811
     tab = fly(size=size)
-    ready = tab.run(BACK + """toGraph(); by("to-dock").click(); choose(person()); await wait(400);
+    ready = tab.run(BACK + """toGraph(); choose(person()); await wait(50); by("to-dock").click(); await wait(400);
         return [!by("dock").hidden, !by("panel").hidden, by("dock").contains(box)];""")
     assert ready == [True, True, True]
     seen = tab.run(BACK + "return watch();")
