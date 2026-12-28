@@ -46,15 +46,19 @@
   #dock { grid-row: 2; width: var(--dock-width); border-right: 1px solid var(--line); border-bottom: 0; }
   #graph-view:has(#dock:not([hidden])) #graph { grid-column: 2; }
 }
-/* A phone has no room beside the graph either: the globe covers it until it is closed. */
-@media (max-width: 623px) {
-  #dock { position: absolute; grid-area: 2 / 1 / 3 / 2; inset: 0; width: auto; padding: 0; border: 0; container-type: size; justify-content: start; }
-  .dock-frame { width: max(min(280px, 100cqw), min(100cqw, 100cqh * 9 / 16)); height: 100cqh; background: var(--bg); }
-}
 /* A short frame, as on a phone: the places and who named them scroll together. */
 @container (max-height: 460px) {
   .dock-frame #places { display: block; overflow-y: auto; bottom: 48%; }
   .dock-frame .place-list { max-height: 76px; }
   .dock-frame .place-panel { overflow: visible; }
   .dock-close { background: var(--bg); }
+}
+/* A phone has no room beside the graph, so the globe takes the half above it, with its places on the left. */
+@media (max-width: 623px) {
+  #dock { width: auto; height: 50cqh; box-sizing: border-box; padding: 0; place-content: stretch; }
+  .dock-frame { width: auto; height: auto; border: 0; border-radius: 0; }
+  .dock-frame #globe { left: 50%; mask-image: linear-gradient(to right, transparent, #000 32px); }   /* no hard edge */
+  .dock-frame #places { display: block; inset: 0 50% 0 0; padding: 10px 8px 0 12px; overflow-y: auto; }
+  .dock-frame #places > h2 { margin-right: 0; }
+  .dock-frame .place-panel { overflow: visible; }
 }
