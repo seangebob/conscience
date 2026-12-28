@@ -26,14 +26,12 @@
   color: var(--muted); background: none; border: 0; border-radius: 50%; cursor: pointer;
 }
 .dock-close:hover { color: var(--fg); }
-.dock-close:focus-visible, #to-dock:focus-visible { outline: 2px solid var(--place); outline-offset: 2px; }
-#to-dock {
-  font: inherit; font-size: 13px; border: 1px solid var(--line); background: var(--panel); color: var(--fg);
-  border-radius: 6px; padding: 3px 10px; cursor: pointer;
-}
+.dock-close:focus-visible { outline: 2px solid var(--place); outline-offset: 2px; }
+/* The button that opens it, above the play button and the same size. */
+#to-dock { padding: 0; display: grid; place-items: center; }
+#to-dock svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.2; }
+#to-dock:hover:enabled { border-color: var(--muted); }
 #to-dock[aria-expanded="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
-#to-dock:disabled { opacity: .35; cursor: default; }
-#app:has(#graph-view[hidden]) #to-dock { display: none; }      /* Messages is open */
 /* No room for all three (304 + 320 + 280): the globe and the details take turns. Choosing someone closes
    the globe (dock.js), and closing the globe shows the details again. */
 @media (max-width: 903px) {

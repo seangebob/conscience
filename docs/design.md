@@ -553,10 +553,10 @@ The side panel's width: dragged by its left edge, moved with the arrow keys, and
 The handle on the side panel's edge. There is none in a narrow window, where the panel is under the graph.
 
 ### `conscience/visual/page/dock.js`
-The globe beside the graph, opened with the **Globe** button. The page's one globe and its places move into a tall frame, and go back when it closes or you return to the opening view. While it is closed the globe isn't drawn. The button waits for the flight to end, and is hidden while Messages is open.
+The globe beside the graph, opened and closed with the globe icon above the play button. The page's one globe and its places move into a tall frame, and go back when it closes or you return to the opening view. While it is closed the globe isn't drawn. The icon waits for the flight to end, and is hidden with the timeline while Messages is open.
 
 ### `conscience/visual/page/dock.css`
-The look of that frame: 9:16 like a phone, and at most 440 pixels across with its margins. It is never narrower than 280 pixels where there is room, so in a short window it can be wider than 9:16.
+The look of that frame and of the icon that opens it. The frame is 9:16 like a phone, and at most 440 pixels across with its margins. It is never narrower than 280 pixels where there is room, so in a short window it can be wider than 9:16.
 
 | Window | What is open together |
 |---|---|
@@ -568,7 +568,7 @@ The look of that frame: 9:16 like a phone, and at most 440 pixels across with it
 The picture of the Earth, kept as text inside a script. A page opened from disk may not read the pixels of an image file, and the page's policy stays as strict as before. It is NASA Visible Earth's `land_shallow_topo_2048.jpg`, which NASA allows anyone to use, reduced to 1024×512 and saved as a JPEG at quality 75.
 
 ### `conscience/visual/page/style.css`
-The page's look. It is always dark, whatever the system's theme, because both views sit on the night sky. The graph view has three columns: the globe (once opened), the graph and the panel (once someone is chosen). The name in the top bar is a button that looks like a heading. It shows what it does in a small label, on hover and on keyboard focus. No web fonts, since nothing is fetched.
+The page's look. It is always dark, whatever the system's theme, because both views sit on the night sky. The graph view has three columns: the globe (once opened), the graph and the panel (once someone is chosen). The name in the top bar is a button that looks like a heading. It and the globe icon show what they do in a small label, on hover and on keyboard focus. No web fonts, since nothing is fetched.
 
 ## Made-up data
 

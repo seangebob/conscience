@@ -20,7 +20,7 @@ header { display: flex; align-items: baseline; gap: 24px; padding: 12px 20px; bo
 /* The name is the way back to the globe. It looks like a heading until it is pointed at. */
 #to-home { font: inherit; letter-spacing: inherit; color: inherit; background: none; border: 0; border-radius: 6px; padding: 3px 8px; margin: -3px -8px; cursor: pointer; }
 #to-home:hover, #to-home:focus-visible { background: var(--chip); }
-#to-home:focus-visible { outline: 2px solid var(--place); outline-offset: 2px; }
+#to-home:focus-visible, #to-dock:focus-visible { outline: 2px solid var(--place); outline-offset: 2px; }
 /* What a button does, as soon as it is pointed at or reached by keyboard. */
 [data-tip] { position: relative; }
 [data-tip]:enabled:is(:hover, :focus-visible)::after {
@@ -28,6 +28,7 @@ header { display: flex; align-items: baseline; gap: 24px; padding: 12px 20px; bo
   font: 12px/1.4 -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif; letter-spacing: 0;
   color: var(--fg); background: var(--chip); border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px;
 }
+footer [data-tip]:enabled:is(:hover, :focus-visible)::after { top: 50%; left: calc(100% + 8px); transform: translateY(-50%); }
 .legend { margin: 0; color: var(--muted); font-size: 13px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-left: 10px; }
 .key.self { background: var(--self); } .key.person { background: var(--person); } .key.place { background: var(--place); }
@@ -69,8 +70,10 @@ button.cite[aria-expanded="true"] { outline: 1px solid var(--person); }
 .flag { color: var(--flag); font-size: 12px; margin-left: 6px; }
 blockquote.message { margin: 6px 0 4px; padding: 6px 10px; border-left: 3px solid var(--person); background: var(--chip); font-size: 14px; }
 blockquote.message .meta { display: block; color: var(--muted); font-size: 12px; }
-footer { display: grid; grid-template-columns: auto 1fr 190px; gap: 14px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--panel); }
-#play { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+footer { display: grid; grid-template-columns: auto 1fr 190px; gap: 6px 14px; align-items: center; padding: 10px 20px; border-top: 1px solid var(--line); background: var(--panel); }
+.timeline, #when { grid-row: 1 / 3; }
+.timeline { grid-column: 2; } #when { grid-column: 3; }
+#play, #to-dock { grid-column: 1; width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
 .timeline { position: relative; }
 #spark { width: 100%; height: 26px; display: block; }
 #spark rect { fill: var(--muted); opacity: .5; }
