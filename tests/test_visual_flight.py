@@ -153,6 +153,7 @@ def test_it_flies_again_after_coming_back(fly):
         button("toronto").click();
         open.click(); await wait(500); view.go("graph");
         document.getElementById("to-home").click();
+        await until(() => !flying());
         await wait(50);
         const words = ["home-title", "home-foot"].map(c => getComputedStyle(document.querySelector("." + c)).opacity);
         const back = { words, showing: globe.state().showing, chosen: button("toronto").getAttribute("aria-pressed") };
