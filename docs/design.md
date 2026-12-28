@@ -487,7 +487,7 @@ The page's markup, with a policy that forbids fetching anything.
 The page's two views, the globe ("home") and the graph, in one window over the same stars. `CONSCIENCE_VIEW.go()` is the only way between them, and each switch fires `viewchange`. The hidden view keeps its size, so the graph is laid out before it is seen. A link to someone opens straight on the graph.
 
 ### `conscience/visual/page/app.js`
-The graph, timeline and side panel, with no libraries. Text is only ever inserted as text, so a message can't become code. The layout is worked out once and comes out the same every time; it is redone 200 ms after the graph's own space stops changing, whether the window or a side column changed it. A name that has no room on the right of its circle goes on the left. The panel is hidden until someone is chosen; closing it puts the keyboard back on them.
+The graph, timeline and side panel, with no libraries. Text is only ever inserted as text, so a message can't become code. The layout is worked out once and comes out the same every time; it is redone 200 ms after the graph's own space stops changing, whether the window or a side column changed it. A name that has no room on the right of its circle goes on the left. The panel is hidden until someone is chosen; closing it puts the keyboard back on them. Playing through time pauses when you leave the graph, for the globe or for Messages, and stays on the week it had reached.
 
 ### `conscience/visual/page/explore.js`
 The message search. It loads files as needed and draws 100 messages at a time, so a very long history stays usable. It follows the rules in `messages.py`, and tests compare the two.

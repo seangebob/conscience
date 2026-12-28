@@ -110,6 +110,30 @@ def test_it_flies_back_with_the_globe_frame_and_the_panel_open(fly, size):  # no
     assert tab.run(ENDED) == LANDED
 
 
+@pytest.mark.parametrize("still", [False, True])
+@pytest.mark.parametrize("way", ["to-home", "to-messages", "a message"])
+def test_leaving_the_graph_pauses_the_timeline_on_its_week(fly, located, page, way, still):  # noqa: F811
+    visual.write(located, page, messages=True)
+    tab = fly(still=still)
+    leave = "window.EXPLORER.show()" if way == "a message" else f"by('{way}').click()"      # as a cited message does
+    seen = tab.run(BACK + """
+        const week = by("week"), play = by("play"), at = () => Number(week.value);
+        toGraph(); week.value = 0; play.click();
+        await until(() => at() >= 3);
+        const playing = play.textContent, left = at();
+        """ + leave + """;
+        await wait(300);
+        const soon = [at() - left, play.textContent];
+        await until(() => !flying()); await wait(300);
+        const away = at() - left;
+        view.go("graph"); await wait(300);
+        const again = at() - left;
+        play.click(); await until(() => at() > left);
+        return { playing, soon, away, again, resumed: at() > left && at() <= left + 2, back: play.textContent };
+    """)
+    assert seen == {"playing": "❚❚", "soon": [0, "▶"], "away": 0, "again": 0, "resumed": True, "back": "❚❚"}
+
+
 def test_the_graph_is_refitted_after_it_lands_not_on_the_way(fly):  # noqa: F811
     # Closing the frame gives the graph more room. The full layout is slow with many people, and would stop the globe.
     tab = fly(size=(1440, 900))

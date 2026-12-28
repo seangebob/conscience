@@ -347,12 +347,26 @@ function empty() {
 }
 
 let timer = null;
-play.addEventListener("click", ev => {
-  if (timer) { clearInterval(timer); timer = null; ev.target.textContent = "▶"; return; }
+
+function pause() {
+  clearInterval(timer);
+  timer = null;
+  play.textContent = "▶";
+}
+
+// Still looking at the graph: not in Messages, on the globe, or on the way back to it (flight.js).
+function onGraph() {
+  return !document.getElementById("graph-view").hidden && document.body.dataset.view !== "home"
+    && document.documentElement.dataset.flight !== "back";
+}
+
+play.addEventListener("click", () => {
+  if (timer) { pause(); return; }
   if (Number(slider.value) >= DATA.weeks - 1) slider.value = 0;
-  ev.target.textContent = "❚❚";
+  play.textContent = "❚❚";
   timer = setInterval(() => {
-    if (Number(slider.value) >= DATA.weeks - 1) { clearInterval(timer); timer = null; ev.target.textContent = "▶"; return; }
+    // Asked each time, before the week moves, so every way of leaving keeps the place.
+    if (!onGraph() || Number(slider.value) >= DATA.weeks - 1) { pause(); return; }
     slider.value = Number(slider.value) + 1;
     fade();
   }, 90);
