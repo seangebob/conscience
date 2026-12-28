@@ -521,20 +521,22 @@ The stars behind both views, and the globe: the Earth turning, with a light on e
 The opening view's look. The bottom is darkened so the words there stay readable over land.
 
 ### `conscience/visual/page/flight.js`
-What the **Open memory graph** button does: the words fade, the globe spins up, sinks and fades at the bottom, the stars rush past, and the graph fades in over them. It only sets the globe's pose, frame by frame, and switches the view.
+What **Open memory graph** and **Back to the globe** do. Going out, the words fade, the globe spins up, sinks and fades at the bottom, the stars rush past, and the graph fades in over them. Coming back is the same course flown backwards: the whole graph view fades, then the globe rises and the words return. It only sets the globe's pose, frame by frame, and switches the view.
 
 - It goes by the clock, not by frames, so a slow Mac drops frames but takes no longer.
-- Pressing the button again does nothing, and nothing else on the globe's view can be pressed on the way out. A click or Escape skips to the end; so does any other change of view.
-- With reduced motion there is no flight: the graph is simply there.
-- However it ends, the globe is left at rest, so the next thing to show it starts from there. While it runs, `<html>` has the class `flying`.
+- Pressing the button again does nothing, and nothing else in the view being left can be pressed on the way. Coming back, neither can the globe's view until the end, because its buttons can't be seen yet. A click or Escape skips to the end; so does any other change of view.
+- With reduced motion there is no flight: the other view is simply there. The same goes for anything else that calls `CONSCIENCE_VIEW.go()`.
+- Coming back, the globe is left alone until the view changes, because it may be in its frame beside the graph. If a place is chosen, the globe comes round to it before the end.
+- However it ends, the globe is left at rest, so the next thing to show it starts from there. While it runs, `<html>` has the class `flying`, and `data-flight` says which way: `out` or `back`.
 
 | Threshold | Value | Why |
 |---|---|---|
-| `SWITCH`, `LAND` | `1900`, `2500` | Milliseconds until the graph appears, and until it is over. Long enough to follow, short enough not to wait for. Judgement. |
+| `SWITCH`, `LAND` | `1900`, `2500` | Milliseconds until the graph appears, and until it is over. Coming back, the view changes `LAND` - `SWITCH` (600) in. Long enough to follow, short enough not to wait for. Judgement. |
 | `SETTLE` | `400` | Milliseconds. A click sooner than this is the second half of a double click, not a skip. |
+| `WIND`, `ROUND` | `1500`, `190` | Coming back to a chosen place, the globe is wound this many degrees at this many times its usual speed, while it is too faint to see. Past half way, it comes round to the place in one direction. |
 
 ### `conscience/visual/page/flight.css`
-How the words fade out and the graph fades in. Its times go with `SWITCH` and `LAND`.
+How the words and the graph fade, each way. Its times go with `SWITCH` and `LAND`.
 
 ### `conscience/visual/page/resize.js`
 The side panel's width: dragged by its left edge, moved with the arrow keys, and reset by a double-click. It is remembered in the browser where a page opened from disk may do that; only the number is kept. The panel gives way when the globe opens beside the graph or the window shrinks, and goes back to the width that was chosen when there is room. The graph refits by itself, in `app.js`.

@@ -21,6 +21,4 @@
   }
 
   window.CONSCIENCE_VIEW = { go, current: () => view };
-  const back = document.getElementById("to-home");
-  if (back) back.addEventListener("click", () => go("home"));
 })();
